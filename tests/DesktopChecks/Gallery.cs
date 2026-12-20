@@ -5,6 +5,46 @@ using FormControl = System.Windows.Forms.Control;
 
 internal static class Gallery
 {
+    [DllImport("user32.dll")] private static extern IntPtr GetActiveWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr dialog,uint what);
+    [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr dialog,int id);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr dialog,out Rectangle bounds);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr dialog,uint code,IntPtr param,IntPtr detail);
+    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr dialog,uint code,IntPtr param,IntPtr detail);
+
+    // Ask only this test thread's own modal message box to paint itself into
+    // a bitmap. Never read pixels from a display. Always answer No or OK.
+    private static void ExampleDialog(Form owner,string name,Action show,int answer=7)
+    {
+        owner.Activate();
+        using var capture=new System.Windows.Forms.Timer { Interval=250 };
+        bool completed=false;
+        capture.Tick+=(_,_)=>{
+            var dialog=GetActiveWindow();
+            if(dialog==IntPtr.Zero || dialog==owner.Handle || GetWindow(dialog,4)!=owner.Handle ||
+               GetDlgItem(dialog,answer)==IntPtr.Zero) return;
+            capture.Stop();
+            try
+            {
+                if(!GetWindowRect(dialog,out var rect)) throw new Exception("No dialog bounds");
+                // Win32 RECT contains left, top, right and bottom.
+                using var bitmap=new Bitmap(rect.Width-rect.X,rect.Height-rect.Y);
+                using(var g=Graphics.FromImage(bitmap))
+                {
+                    g.Clear(Color.White);
+                    var dc=g.GetHdc();
+                    try { SendMessageW(dialog,0x0317,dc,(IntPtr)0x001E); } // WM_PRINT
+                    finally { g.ReleaseHdc(dc); }
+                }
+                bitmap.Save("screens/"+name+".png",System.Drawing.Imaging.ImageFormat.Png);
+                completed=true;
+            }
+            finally { PostMessageW(dialog,0x0111,(IntPtr)answer,IntPtr.Zero); }
+        };
+        capture.Start();
+        show();
+        if(!completed) throw new Exception("Expected a sample dialog for "+name);
+    }
     private static IEnumerable<T> Find<T>(FormControl root) where T:FormControl
     {
         foreach(FormControl control in root.Controls)
@@ -79,6 +119,26 @@ internal static class Gallery
                 };
                 capture.Start();
                 ActionButton(page,"Edit schedule").PerformClick();
+                ExampleDialog(parent,"admin-visibility",ActionButton(page,"Live View").PerformClick);
+            }
+            if(i==1)
+            {
+                var requests=Find<ListView>(page).Single();
+                requests.Items[0].Selected=true;
+                ExampleDialog(parent,"admin-approve",ActionButton(page,"Approve").PerformClick);
+                requests.Items[0].Selected=true;
+                ExampleDialog(parent,"admin-decline",ActionButton(page,"Decline").PerformClick);
+                Find<ComboBox>(parent).Single(c=>c.AccessibleName=="Child").SelectedIndex=0;
+            }
+            if(i==2)
+            {
+                ExampleDialog(parent,"admin-browsing",ActionButton(page,"Approved sites only").PerformClick);
+            }
+            if(i==6)
+            {
+                // Reproduce the pairing dialog with a placeholder instead of issuing a code.
+                ExampleDialog(parent,"admin-pair",()=>MessageBox.Show(parent,
+                    "https://demo.example.test:8443\n\n0000  0000  0000\n\nOne use within ten minutes.","Pair a phone"),1);
             }
         }
         tabs.SelectedIndex=0;
@@ -115,6 +175,10 @@ internal static class Gallery
         else Console.WriteLine("Sign-in permission unavailable in this hosted test session");
         child.SetSharing("off");
         Display(child,"child-off");
+        child.Display(view with {Enforce=true, Reason="limit", Remaining=0, Restricted=["mspaint"]});
+        Display(child,"child-limit");
+        child.Display(view with {Enforce=true, StorageBlocked=false, WebMode="blocked", Approved=[]});
+        Display(child,"child-allowed");
         child.SetSharing("signin");
     }
 }
