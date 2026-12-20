@@ -18,8 +18,38 @@ internal static class ControlsChecks
         if (!ok) throw new Exception("Controls: " + label);
     }
 
-    public static void Run(ChildView view)
+    public static void Run(ChildView view,Files files)
     {
+        var device=files.LoadDevice();
+        var policy=files.LoadPolicy(device);
+        using (var review=new PolicyReview(device,policy,policy))
+        {
+            review.Show();
+            Application.DoEvents();
+            Check(!Find<Button>(review).Single(b=>b.Text=="Apply changes").Enabled,"unchanged settings cannot be applied");
+            review.Close();
+        }
+        using (var review=new PolicyReview(device,policy,policy with {Computer=new(HardwareStatus:true)}))
+        {
+            review.Show();
+            Application.DoEvents();
+            Check(Find<Button>(review).Single(b=>b.Text=="Apply changes").Enabled &&
+                Find<ListView>(review).Single().Items.Count==1 && review.DialogResult==DialogResult.None,
+                "settings review shows changed rows without applying anything");
+            review.Close();
+        }
+        using (var sharing=new SharingOptions("Demo","signin"))
+        {
+            sharing.Show();
+            Application.DoEvents();
+            var choices=Find<RadioButton>(sharing).ToDictionary(r=>r.Text);
+            Check(choices.Count==3 && choices["Once per sign-in"].Checked,"sharing loads current preference");
+            choices["Off"].Checked=true;
+            Check(sharing.SelectedMode=="off" && choices.Values.Count(r=>r.Checked)==1,"direct sharing off choice");
+            choices["Ask every time"].Checked=true;
+            Check(sharing.SelectedMode=="ask","choose per-visit permission");
+            sharing.Close();
+        }
         using (var editor=new OptionsEditor("Demo",new ChildOptions(IdleLockMinutes:12),new(),false))
         {
             editor.Show();

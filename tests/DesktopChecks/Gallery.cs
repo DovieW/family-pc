@@ -123,6 +123,22 @@ internal static class Gallery
             Display(pc,"admin-pc");
             pc.Close();
         }
+        using (var review=new PolicyReview(new Device("Family PC","demo.example.test","192.168.1.20","UTC",false,
+            [new("mia","Mia","S-1-5-21-1-2-3-1001"),new("noah","Noah","S-1-5-21-1-2-3-1002")]),ReviewDemo(false),ReviewDemo(true)))
+        {
+            review.Show();
+            Display(review,"admin-review");
+            review.Close();
+        }
+        static Policy ReviewDemo(bool change)
+        {
+            var example=new Rule(new(90,"07:00","19:30"),new(120,"08:00","20:00"),["typing.com"]);
+            var mia=change ? example with {
+                Options=new ChildOptions(IdleLockMinutes:10,AskInstall:false),
+                Apps=new(){["mspaint"]=30}, Sites=["typing.com","library.example"], BlockedSites=["games.example"] } : example;
+            var noah=change ? example with { ShareMode="off", School=new(75,"08:00","18:00") } : example;
+            return new Policy(change?16:15,new(){["mia"]=mia,["noah"]=noah},new(HardwareStatus:change));
+        }
         string[] names=["today","requests","sites","apps","history","programs","health"];
         for(int i=0;i<names.Length;i++)
         {
@@ -139,6 +155,11 @@ internal static class Gallery
                     ("typing",["Typing Practice","Example Learning","1.5"])
                 ]);
             }
+            if (i==6)
+            {
+                var status=Find<ListView>(page).Single();
+                status.Items.Cast<ListViewItem>().Single(item=>item.Text=="Database").SubItems[1].Text=@"C:\ProgramData\FamilyPC\reports\family.db";
+            }
             Display(parent,"admin-"+names[i]);
             if(i==0)
             {
@@ -152,7 +173,10 @@ internal static class Gallery
                 };
                 capture.Start();
                 ActionButton(page,"Edit schedule").PerformClick();
-                ExampleDialog(parent,"admin-visibility",ActionButton(page,"Live View").PerformClick);
+                using var modes=new SharingOptions("Mia","signin");
+                modes.Show();
+                Display(modes,"admin-visibility");
+                modes.Close();
             }
             if(i==1)
             {

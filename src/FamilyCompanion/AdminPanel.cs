@@ -54,11 +54,7 @@ internal sealed class AdminPanel : Form
                 Apply("webMode",mode:mode);
         });
         usb=Ui.Button("Storage",()=>Apply("usb",paused:!selected!.StorageBlocked(DateTimeOffset.UtcNow)));
-        sharing = Ui.Button("Live View",()=> {
-            var next = selected!.ShareMode switch { "signin" => "ask", "ask" => "off", _ => "signin" };
-            string description = next switch { "ask"=>"Ask before every visit", "off"=>"Disable Live View", _=>"Allow sharing once per sign-in" };
-            if (Confirm(description+" for this account?")) Apply("shareMode",mode:next);
-        });
+        sharing=Ui.Button("Live View",EditSharing);
         extra15=Ui.Button("+15 min",()=>Apply("bonus",15));
         extra30=Ui.Button("+30 min",()=>Apply("bonus",30));
         var live = Ui.Stack(1,allowance,current, Ui.Row(pause,extra15,extra30,
@@ -89,7 +85,9 @@ internal sealed class AdminPanel : Form
             Ui.Text("Machine-wide uninstall registrations only. Per-user apps and portable programs may be absent.",9));
         var diagnostics = Ui.Stack(0,health,Ui.Row(Ui.Button("Refresh",RefreshData),
             Ui.Button("Pair a phone",Pair),Ui.Button("Windows services",()=>Start("services.msc")),
-            Ui.Button("Event log",()=>Start("eventvwr.msc"))));
+            Ui.Button("Event log",()=>Start("eventvwr.msc"))),
+            Ui.Row(Ui.Button("Export settings",()=>SettingsFile(true)),Ui.Button("Review settings file",()=>SettingsFile(false)),
+                Ui.Text("Private JSON for all profiles. No activity or pairing data.",9)));
         tabs.AddPages([Ui.Page("Today",live),Ui.Page("Requests",wishes),Ui.Page("Websites",browsing),
             Ui.Page("App limits",limits),Ui.Page("History",days),Ui.Page("Programs",inventory),Ui.Page("PC health",diagnostics)]);
         people.Anchor=AnchorStyles.Left;
@@ -120,6 +118,19 @@ internal sealed class AdminPanel : Form
         Shown+=(_,_)=>{ RefreshData(); refresh.Start(); };
     }
 
+    private void EditSharing()
+    {
+        if (selected==null) return;
+        refresh.Stop();
+        try
+        {
+            using var form=new SharingOptions(people.Text,selected.ShareMode);
+            if (form.ShowDialog(this)==DialogResult.OK && form.SelectedMode!=selected.ShareMode)
+                Apply("shareMode",mode:form.SelectedMode);
+        }
+        finally { refresh.Start(); }
+    }
+
     private void Preferences(bool forComputer)
     {
         if (selected==null) { feedback.Text="Wait for the PC settings."; return; }
@@ -133,6 +144,40 @@ internal sealed class AdminPanel : Form
     }
 
     private bool Confirm(string message) => MessageBox.Show(this,message,"Family PC · "+people.Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;
+    private void SettingsFile(bool export)
+    {
+        refresh.Stop();
+        try
+        {
+            using FileDialog picker=export
+                ? new SaveFileDialog { FileName=$"family-pc-r{revision}.json", Title="Export to a new private file", OverwritePrompt=false }
+                : new OpenFileDialog { Title="Review a Family PC settings file", CheckFileExists=true };
+            picker.Filter="Family PC settings (*.json)|*.json";
+            picker.DefaultExt="json";
+            picker.RestoreDirectory=true;
+            picker.AddToRecent=false;
+            if (picker.ShowDialog(this)!=DialogResult.OK) return;
+            var current=files.LoadPolicy(device);
+            if (export)
+            {
+                Files.Write(picker.FileName,FamilySettings.From(current),overwrite:false);
+                feedback.Text=$"Exported revision {current.Revision}. Keep the file private.";
+                return;
+            }
+            var settings=FamilySettings.Read(picker.FileName);
+            var proposed=settings.Merge(current,device);
+            using var review=new PolicyReview(device,current,proposed);
+            if (review.ShowDialog(this)!=DialogResult.OK) return;
+            // Apply the exact values reviewed even if the selected file changed.
+            parent.Import(settings,current.Revision);
+            feedback.Text=device.Enforce ? "Settings saved. Check the next worker report." : "Settings saved in preview.";
+        }
+        catch (StalePolicyException) { feedback.Text="Rules changed elsewhere. Review the file again."; }
+        catch (System.Text.Json.JsonException) { feedback.Text="Incomplete settings file. Compare it with a fresh export."; }
+        catch (IOException) { feedback.Text=export ? "Choose a new file in a writable folder." : "Cannot read this settings file."; }
+        catch (Exception e) { feedback.Text=e.Message; }
+        finally { RefreshData(); refresh.Start(); }
+    }
     private void Start(string path)
     {
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute=true })?.Dispose(); }
@@ -296,16 +341,22 @@ internal sealed class AdminPanel : Form
             {
                 var checks = new List<(string,string[])>();
                 void Add(string name,string text) => checks.Add((name,[name,text]));
+                if (fresh && usage.Health!=null)
+                    foreach(var item in usage.Health.Where(p=>p.Value.StartsWith("Check ·",StringComparison.Ordinal)))
+                        Add(item.Key,item.Value);
                 Add("Dashboard","https://"+device.Host+":8443");
                 Add("Worker",sync);
                 Add("Browser rules",fresh ? active?.Web ?? "Unknown":"Stale");
                 Add("Storage policy",fresh ? active?.Storage ?? "Unknown":"Stale");
-                Add("App companion",fresh && active?.Companion==true ? "Reporting":"No current connection");
+                Add("App companion",!options.Activity ? "Activity tracking off" :
+                    fresh && active?.Companion==true ? "Reporting":"No current connection");
                 Add("Last issue",active?.Warning??"None reported");
                 Add("Database",files.PathOf("reports/family.db"));
                 Add("Activity retention","Permanent on this PC");
                 if (!fresh) Add("System checks","Waiting for a current worker report");
-                else if (usage.Health != null) foreach (var check in usage.Health.OrderByDescending(p=>p.Value.StartsWith("Check ·"))) Add(check.Key,check.Value);
+                else if (usage.Health!=null)
+                    foreach(var item in usage.Health.Where(p=>!p.Value.StartsWith("Check ·",StringComparison.Ordinal)))
+                        Add(item.Key,item.Value);
                 Ui.Rows(health,checks);
             }
         }

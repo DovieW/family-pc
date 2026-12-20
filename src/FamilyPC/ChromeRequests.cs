@@ -41,7 +41,7 @@ public static class ChromeRequests
             controls.CanAsk("time"), controls.CanAsk("site"), controls.CanAsk("remind"),
             controls.Activity && controls.DailyLimit);
         if (!options.Enabled)
-            return new("", false, "off", 0, "off", [], [], [], "Chrome requests are off.", options);
+            return new("", false, "off", 0, "off", [], [], [], "Chrome requests are off.", new(false,false,false,false,false));
         Wish[] Inbox() => history.Requests(child.Id, rule.Answers)
             .Where(w => w.Kind is "site" or "time").ToArray();
 
@@ -53,7 +53,8 @@ public static class ChromeRequests
             history.Submit(child.Id, request.Action, request.Value, now);
         var wishes = Inbox().Select(w => new ChromeWish(w.Id, w.Kind, w.Target, w.Status, w.Reminders,
             Math.Clamp((int)Math.Ceiling((w.Updated.AddMinutes(15) - now).TotalSeconds), 0, 900))).ToArray();
-        return new(child.Name, enforce, decision.Reason, decision.Remaining, rule.WebMode,
+        return new(child.Name, enforce, decision.Reason, options.HasLimit ? decision.Remaining : 0,
+            options.Site ? rule.WebMode : "off",
             options.Site ? rule.Sites : [], options.Site ? rule.BlockedSites ?? [] : [], wishes, feedback, options);
     }
 }

@@ -35,7 +35,7 @@ internal static class Screens
                 form.DrawToBitmap(bitmap,new Rectangle(Point.Empty,form.Size));
                 bitmap.Save("screens/"+label+".png",System.Drawing.Imaging.ImageFormat.Png);
             }
-            ControlsChecks.Run(view);
+            ControlsChecks.Run(view,files);
             Render(parent,"parent");
             Render(kids,"child");
             Gallery.Take(parent,kids,view,Render);

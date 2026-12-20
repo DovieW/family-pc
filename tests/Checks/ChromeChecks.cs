@@ -71,6 +71,35 @@ internal static class ChromeChecks
             "parent decision is visible before archival");
         Reject(()=>Send("remind",site.Id,1900));
         check(db.Requests("noah").Single()==other, "popup leaves other profiles untouched");
+        var before=db.Requests(child.Id);
+        var waiting=before.Single(w=>w.Kind=="time");
+        void Set(ChildOptions options) => control.Apply(child.Id,
+            new(files.LoadPolicy(device).Revision,"options",Options:options));
+        Set(new(ChromeRequests:false));
+        check(Send("site","secret.example") is { Name:"", Enforce:false, Remaining:0, WebMode:"off", Reason:"off",
+            Approved.Length:0,Blocked.Length:0,Requests.Length:0,
+            Options: { Enabled:false, Site:false, Time:false, Reminders:false, HasLimit:false } },
+            "disabled Chrome popup supplies no name, status, rules or requests");
+        Set(new(Requests:false));
+        check(!Send("time").Options.Enabled && !Send("remind",waiting.Id,2400).Options.Enabled,
+            "disabling requests also disables Chrome");
+        Set(new(AskSite:false,AskTime:false));
+        check(Send("site","secret.example") is { Options: {Enabled:true,Site:false,Time:false},Approved.Length:0,
+            Requests.Length:2,Feedback:"Your family turned off this kind of request." } &&
+            Send("time").Feedback!=History.RequestSent,"disable both actions while retaining replies");
+        Reject(()=>Send("remind",waiting.Id,2400));
+        Set(new(Reminders:false));
+        check(Send("remind",waiting.Id,2400) is {Options.Reminders:false,Feedback:"Your family turned off this kind of request."},
+            "reminders independently disabled in the worker");
+        Set(new(Activity:false));
+        check(Send("status") is { Remaining:0, Options: { Time:false, HasLimit:false, Site:true } },"activity off hides time in Chrome");
+        Set(new(DailyLimit:false));
+        check(Send("status").Options is { Time:false, HasLimit:false, Site:true },"no time action with an unlimited budget");
+        Set(new(Websites:false));
+        check(Send("site","secret.example") is { WebMode:"off", Options: {Site:false, Time:true, HasLimit:true}, Approved.Length:0 },
+            "no site action or website rules when filtering is off");
+        check(db.Requests(child.Id).SequenceEqual(before),"disabled popup actions leave history unchanged");
+        Set(new());
 
         const string origin="chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
         const string exe=@"C:\Program Files\FamilyPC\build\FamilyPC.exe";

@@ -159,8 +159,14 @@ internal sealed class TimeBanner : Control
         g.Restore(state);
         int left=Px(25), width=Width-left-artWidth-Px(8);
         int row=Height/2;
-        PaintText.Draw(g,greeting,Ui.Face(12,true),Ui.Mint,new(left,row-Px(61),width,Px(25)));
-        PaintText.Draw(g,time,Ui.Face(26,true),Color.White,new(left,row-Px(36),width,Px(46)));
+        var face=Ui.Face(9,true);
+        int chip=TextRenderer.MeasureText(mode,face).Width+Px(17);
+        int x=Width-artWidth-chip-Px(14);
+        bool badgeVisible=mode.Length>0 && x>left+Px(220);
+        int greetingWidth=badgeVisible ? x-left-Px(10) : width;
+        PaintText.Draw(g,greeting,Ui.Face(12,true),Ui.Mint,new(left,row-Px(61),greetingWidth,Px(25)));
+        var title=Ui.Face(TextRenderer.MeasureText(time,Ui.Face(26,true)).Width>width ? 21:26,true);
+        PaintText.Draw(g,time,title,Color.White,new(left,row-Px(36),width,Px(46)));
         if (percent>=0)
         {
             int rail=Math.Min(width,Px(395));
@@ -168,11 +174,7 @@ internal sealed class TimeBanner : Control
             if (percent>0) Art.Shape(g,new Rectangle(left,row+Px(17),Math.Max(Px(7),rail*percent/100),Px(8)),Px(4),Ui.Warm);
         }
         PaintText.Draw(g,schedule,Ui.Face(10),Color.FromArgb(227,241,233),new(left,row+Px(30),width+Px(15),Px(26)));
-        if (mode.Length==0) return;
-        var face=Ui.Face(9,true);
-        int chip=TextRenderer.MeasureText(mode,face).Width+Px(17);
-        int x=Width-artWidth-chip-Px(14);
-        if (x>left+Px(220))
+        if (badgeVisible)
         {
             var badge=new Rectangle(x,Px(17),chip,Px(26));
             Art.Shape(g,badge,Px(13),Color.FromArgb(48,94,85));

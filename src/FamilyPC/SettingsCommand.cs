@@ -24,6 +24,7 @@ public static class SettingsCommand
             var computer = store.LoadDevice();
             var policy = store.LoadPolicy(computer);
             var revision = policy.Revision;
+            int? changes = null;
             string file = Path.GetFullPath(args[2]);
             if (action == "export-settings")
             {
@@ -37,9 +38,9 @@ public static class SettingsCommand
                     new Control(computer, store, TimeProvider.System, false).Import(settings, expected);
                     revision = checked(expected + 1);
                 }
-                else _ = settings.Merge(policy, computer);
+                else changes = SettingsDiff.Between(policy,settings.Merge(policy,computer)).Count;
             }
-            output.WriteLine(JsonSerializer.Serialize(new { action, revision, profiles = computer.Children.Length }));
+            output.WriteLine(JsonSerializer.Serialize(new { action, revision, profiles = computer.Children.Length, changes }));
             return 0;
         }
         catch (StalePolicyException)

@@ -177,6 +177,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                     var decision = rule.At(local.DateTime, used);
                     var reading = fresh ? usage.Now.GetValueOrDefault(c.Id) : null;
                     if (demo && decision.Reason != "available") reading = new Reading("locked", "preview");
+                    if (!rule.Controls.Activity && reading?.App != null) reading = reading with { App=null };
                     return new
                     {
                         c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused, rule.ShareMode, options = rule.Controls,

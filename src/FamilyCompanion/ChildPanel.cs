@@ -8,6 +8,7 @@ internal sealed class ChildPanel : Form
     private readonly ChildList access = new("My access"), wishes = new("My requests");
     private readonly Label feedback = Ui.Text("",9), hint = Ui.Text("",9), privacy = Ui.Text("",9);
     private readonly Label reminderNote = Ui.Text("",9);
+    private readonly Label sharingNote = Ui.Text("Choose a display to share until you stop or lock.",9);
     private readonly TextBox target = new() { Dock=DockStyle.Fill, MaxLength=60, AccessibleName="Site or program name",
         Font=Ui.Face(11), Margin=new Padding(4,8,4,4) };
     private readonly SoftButton accessTab = Tile("My access","check",true), requestsTab = Tile("My requests","message",true);
@@ -142,7 +143,6 @@ internal sealed class ChildPanel : Form
         screen.ColumnStyles[2]=new ColumnStyle(SizeType.AutoSize);
         screenChoice.Anchor=AnchorStyles.Left;
         screenChoice.Margin=new Padding(8,0,8,0);
-        var sharingNote=Ui.Text("Parents can see this display until you stop or lock.",9);
         sharingNote.AutoSize=false;
         sharingNote.TextAlign=ContentAlignment.MiddleLeft;
         sharingNote.Dock=DockStyle.Fill;
@@ -262,13 +262,19 @@ internal sealed class ChildPanel : Form
         }
         screenChoice.Enabled = false;
         share.Text = "Stop sharing";
+        sharingNote.Text="Parents can view this display until you stop or lock.";
     }
     private void Track(SharePrompt form)
     {
         sharing=form;
         form.Disposed += (_,_) => {
             sharing=null;
-            if (!IsDisposed) { screenChoice.Enabled=true; share.Text="Share for this sign-in"; }
+            if (!IsDisposed)
+            {
+                screenChoice.Enabled=true;
+                share.Text="Share for this sign-in";
+                sharingNote.Text="Choose a display to share until you stop or lock.";
+            }
         };
     }
     internal SharePrompt? BeginVisit(CancellationTokenSource visit)

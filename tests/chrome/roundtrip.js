@@ -56,7 +56,31 @@ async original=>{
  await click(parent,'Rules');await see(parent);
  await waitText(parent,'biology.example');
  verify(!(await see(parent)).includes('stadium.example'),'declined domain entered rules');
+ const preference=async(name,value)=>{
+   await parent.getByRole('button',{name:/^Child controls/}).click({timeout:3600});await see(parent);
+   const toggle=parent.getByRole('switch',{name,exact:true});
+   await toggle.evaluate(el=>el.scrollIntoView({block:'center'}));
+   await toggle.setChecked(value,{timeout:3400});
+   await see(parent);
+   await click(parent,'Save controls');
+   await parent.locator('#sheet').waitFor({state:'hidden',timeout:3500});
+   await click(popup,'Refresh');
+   await popup.locator('#refresh:enabled').waitFor({timeout:3500});
+   await see(popup);
+ };
+ await preference('Chrome popup',false);
+ await waitText(popup,'Chrome requests are off');
+ verify(!(await see(popup)).includes('biology.example') && !await popup.locator('main').isVisible(),'disabled popup contents');
+ await preference('Chrome popup',true);
+ await waitText(popup,'biology.example');
+ await preference('Record activity',false);
+ await click(popup,'Ask a parent');
+ await waitText(popup,'No daily limit');
+ verify(!await button(popup,'Ask for 15 more minutes').count() && await popup.getByRole('textbox').count()===1,'disabled time action');
+ await preference('Filter websites',false);
+ await waitText(popup,'New requests are off. You can still check previous replies.');
+ verify(!await popup.getByRole('textbox').count(),'disabled website action');
  verify(errors.length===0,errors.join(';'));
- return {start,end,passed:'Packaged popup, native frames, named pipe, temporary SQLite, PWA, time and domain approvals, declined domain'};
+ return {start,end,passed:'Packaged popup, native frames, named pipe, temporary SQLite, PWA, approvals, decline and independent controls'};
  }finally{await ctx.close()}
 }

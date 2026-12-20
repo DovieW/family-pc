@@ -70,6 +70,7 @@ internal static class Network
             check((await client.GetAsync("/api/home")).StatusCode == HttpStatusCode.Forbidden, "header required");
             client.DefaultRequestHeaders.Add("X-Family-PC","1");
             check((await client.GetAsync("/api/home")).StatusCode == HttpStatusCode.Unauthorized, "pairing required");
+            check((await client.GetAsync("/api/options")).StatusCode == HttpStatusCode.Unauthorized,"pair before viewing controls");
             using (var blocked = new HttpRequestMessage(HttpMethod.Post,"/api/live/request") { Content=JsonContent.Create(new Invite("mia")) })
             {
                 blocked.Headers.Add("Origin",origin);
@@ -91,6 +92,13 @@ internal static class Network
             var path = "/api/children/mia";
             check((await client.PostAsJsonAsync(path,edit)).IsSuccessStatusCode,"authenticated change");
             check((await client.PostAsJsonAsync(path,edit)).StatusCode == HttpStatusCode.Conflict,"HTTP version conflict");
+            var current=edit.Revision+1;
+            check((await client.GetAsync("/api/options")).IsSuccessStatusCode,"paired phone can load control labels");
+            check((await client.PostAsJsonAsync(path,new {revision=current,action="options",options=new {activity=false}}))
+                .StatusCode==HttpStatusCode.BadRequest,"incomplete phone settings cannot reset the other switches");
+            var policy=new Change(current,"options",Options:new ChildOptions(IdleLockMinutes:6,BlockIncognito:false));
+            check((await client.PostAsJsonAsync(path,policy)).IsSuccessStatusCode &&
+                files.LoadPolicy(enrolled).Rules["mia"].Controls==policy.Options,"phone writes the same settings used by Windows");
             var phone = pairing.Find(handler.CookieContainer.GetCookies(client.BaseAddress)["__Host-family-pc"]?.Value)!;
             check((await client.PostAsJsonAsync("/api/phones/" + phone.Id + "/revoke",new {})).IsSuccessStatusCode,"sign out");
             check((await client.GetAsync("/api/home")).StatusCode == HttpStatusCode.Unauthorized, "revocation takes effect");

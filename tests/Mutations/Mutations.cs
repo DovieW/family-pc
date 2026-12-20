@@ -21,6 +21,11 @@ static class Mutations
         ("Windows.cs","rule.WebMode == \"approved\"","rule.WebMode != \"approved\""),
         ("Windows.cs","[\"*\", ..blocks]","[\"*\"]"),
         ("Windows.cs","\"https://\" + site","site"),
+        ("Settings.cs","IdleLockMinutes).Ticks","IdleLockMinutes - 1).Ticks"),
+        ("Settings.cs","\"usb\" => AskUsb","\"usb\" => AskInstall"),
+        ("Settings.cs","\"remind\" => Reminders","\"remind\" => Requests"),
+        ("Settings.cs","ShareMode = ShareMode, Options = Options","ShareMode = ShareMode, Options = current.Options"),
+        ("Control.cs","change.Computer : policy.Computer","change.Computer : null"),
         // Reintroduce each verified defect in isolation to check the regression suite.
         ("Meter.cs","unbilled = sample.Unbilled.AddSeconds(elapsed);","unbilled = now;"),
         ("History.cs","day.ToString(\"yyyy-MM-dd\",CultureInfo.InvariantCulture)","day.ToString(\"yyyy-MM-dd\")"),
@@ -73,7 +78,8 @@ static class Mutations
             "Meter.cs" or "History.cs" or "Requests.cs" or "Sharing.cs"=>name!=null,
             "Model.cs"=>node.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text
                 is "Plan" or "Rule" or "Policy" or "Guard",
-            "Control.cs"=>name is "Apply" or "Dashboard" or "HistoryFor",
+            "Control.cs"=>name is "Apply" or "Dashboard" or "HistoryFor" or "Import",
+            "Settings.cs"=>name is "CanAsk" or "LocksAfter" or "Validate" or "Merge" or "Apply",
             "CompanionLink.cs"=>name=="Calculate",
             "ServiceLoop.cs"=>name=="ExecuteAsync",
             "ReleaseFeed.cs"=>name=="Ready",

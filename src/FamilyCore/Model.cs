@@ -63,14 +63,14 @@ public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused
         Guard.That(WebMode is "approved" or "blocked", "Unknown browser mode.");
         Guard.That(ShareMode is "signin" or "ask" or "off","Unknown screen sharing option.");
         var blocked = BlockedSites ?? [];
-        Guard.That(blocked.Length <= 200 && blocked.All(v => v == Guard.Domain(v)) &&
+        Guard.That(blocked.Length <= 200 && blocked.All(v => v != null && v == Guard.Domain(v)) &&
             blocked.Distinct().Count() == blocked.Length && !blocked.Intersect(Sites).Any(), "Check blocked domains.");
         Guard.That(Apps is null || Apps.Count <= 100 && Apps.All(k => Guard.App(k.Key) == k.Key &&
             k.Value is >= 0 and <= 1440 && !Guard.ProtectedApps.Contains(k.Key)), "Check application limits.");
         School.Validate();
         Weekend.Validate();
         Guard.That(BonusMinutes is >= 0 and <= 1440 && Sites.Length <= 200 &&
-            Sites.Distinct().Count() == Sites.Length && Sites.All(site => Guard.Domain(site) == site),
+            Sites.Distinct().Count() == Sites.Length && Sites.All(site => site != null && Guard.Domain(site) == site),
             "Use up to 200 distinct domain names.");
     }
 
