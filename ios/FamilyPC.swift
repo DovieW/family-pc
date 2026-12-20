@@ -1,6 +1,7 @@
 import SwiftUI
 import Charts
 import Foundation
+import UIKit
 
 struct Home: Decodable {
     let name: String
@@ -10,7 +11,7 @@ struct Home: Decodable {
     let health: [String:String]?
 }
 struct Child: Decodable, Identifiable {
-    struct Reading: Decodable { let state: String; let app: String?; let companion: Bool }
+    struct Reading: Decodable { let state: String; let app: String?; let companion: Bool; let shareReady: Bool? }
     struct Decision: Decodable { let remaining, budget: Int; let reason: String }
     struct Day: Decodable { let date: String; let seconds: Int }
     struct Wish: Decodable, Identifiable {
@@ -27,6 +28,11 @@ struct Child: Decodable, Identifiable {
         }
     }
     let id, name, firstDay, webMode: String
+    let shareMode: String?
+    var canView: Bool {
+        guard let r=reading, r.companion, !paused, r.state=="active" || r.state=="idle" else { return false }
+        return shareMode=="ask" || shareMode=="signin" && r.shareReady==true
+    }
     let used: Int
     let paused, storageBlocked: Bool
     let reading: Reading?
@@ -67,7 +73,7 @@ struct ClientError: LocalizedError {
     }()
     var child: Child? { home?.children.first(where: { $0.id == selected }) }
     private var origin: String { "https://\(host):8443" }
-    private func send(_ path: String, _ body: [String:Any]? = nil) async throws -> Data {
+    fileprivate func send(_ path: String, _ body: [String:Any]? = nil) async throws -> Data {
         let parts = host.split(separator:".").compactMap { UInt8($0) }
         guard parts.count == 4, parts.map({String($0)}).joined(separator:".") == host,
               parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && (16...31).contains(parts[1]),
@@ -88,6 +94,15 @@ struct ClientError: LocalizedError {
             throw ClientError(message:"Pair this device with a fresh code from Family PC.")
         }
         if http.statusCode == 409 { throw ClientError(message:"Rules changed. Refresh and review them.") }
+        if path.hasPrefix("live/") {
+            switch http.statusCode {
+            case 410: throw ClientError(message:"Sharing ended, expired or was declined.")
+            case 422: throw ClientError(message:"Unlock the PC and enable sharing on the child dashboard.")
+            case 423: throw ClientError(message:"Another parent is already viewing.")
+            case 429: throw ClientError(message:"Wait a moment before asking again.")
+            default: break
+            }
+        }
         guard (200..<300).contains(http.statusCode) else { throw ClientError(message:"Could not save. Check the values or retry later.") }
         return data
     }
@@ -152,6 +167,7 @@ struct PairView: View {
 struct Today: View {
     @ObservedObject var parent: Parent
     let child: Child
+    @State private var showingLive = false
     var body: some View {
         List {
             Section(child.reading?.app ?? child.reading?.state ?? "No fresh reading") {
@@ -165,6 +181,14 @@ struct Today: View {
                     }
                     Button("Remove extra time") { parent.change("resetBonus") }
                 }
+            }
+            Section {
+                Button { showingLive = true } label: { Label("Live View",systemImage:"display") }
+                    .disabled(!child.canView || parent.home?.fresh != true)
+            } footer: {
+                Text(child.shareMode=="off" ? "Disabled in Rules" : child.canView ?
+                    (child.shareMode=="ask" ? "Ask to share the display." : "The PC shows when you are viewing.") :
+                    "Waiting for an unlocked session with sharing enabled.")
             }
             ForEach(child.requests.filter { $0.status=="pending" }) { wish in
                 Section("Request · \(wish.reminders) reminders") {
@@ -184,6 +208,100 @@ struct Today: View {
                 }
             }
         }.refreshable { await parent.refresh() }
+        .fullScreenCover(isPresented:$showingLive) { LiveDisplay(parent:parent,child:child) }
+    }
+}
+struct LiveDisplay: View {
+    private struct Invitation: Decodable { let id:String }
+    @ObservedObject var parent: Parent
+    let child: Child
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var frame: UIImage?
+    @State private var note = "Connecting to the PC…"
+    @State private var quality = "auto"
+    @State private var scale = 1.0
+    @State private var zoomBase = 1.0
+    @State private var stopped = false
+    @State private var pauseAlert = false
+    @State private var sheet = false
+
+    @MainActor private func receive() async {
+        var id: String?
+        defer {
+            frame=nil
+            if let id { Task { _ = try? await parent.send("live/stop",["id":id]) } }
+        }
+        do {
+            let bytes = try await parent.send("live/request",["child":child.id])
+            let key = try JSONDecoder().decode(Invitation.self,from:bytes).id
+            id=key
+            var slow=false
+            let clock=ContinuousClock()
+            while !Task.isCancelled && phase == .active && !stopped {
+                let started=clock.now
+                let mode = quality == "auto" && slow ? "low" : quality
+                let picture=try await parent.send("live/frame",["id":key,"mode":mode])
+                try Task.checkCancellation()
+                guard phase == .active && !stopped else { return }
+                if picture.isEmpty {
+                    note="Waiting for permission on the PC…"
+                    try await Task.sleep(for:.milliseconds(600))
+                } else {
+                    guard picture.count<=1048576, let decoded=UIImage(data:picture) else { throw URLError(.cannotDecodeContentData) }
+                    frame=decoded
+                    note="Live · No recording"
+                    let elapsed=started.duration(to:clock.now)
+                    if elapsed > .milliseconds(450) { slow=true }
+                    if elapsed < .milliseconds(170) { slow=false }
+                    try await Task.sleep(for:.milliseconds(mode=="low" ? 550 : mode=="detail" ? 300 : 210))
+                }
+            }
+        } catch { if !Task.isCancelled { note=error.localizedDescription } }
+    }
+    private func close() { stopped=true; frame=nil; dismiss() }
+    var body: some View {
+        NavigationStack {
+            VStack {
+                GeometryReader { area in
+                    if let frame, phase == .active {
+                        ScrollView([.vertical,.horizontal]) {
+                            Image(uiImage:frame).resizable().scaledToFit()
+                                .frame(width:area.size.width*scale,height:area.size.height*scale)
+                                .accessibilityLabel("Shared display for "+child.name)
+                        }
+                        .simultaneousGesture(MagnifyGesture().onChanged { value in
+                            scale=max(1,min(4,zoomBase*value.magnification))
+                        }.onEnded { _ in zoomBase=scale })
+                        .onTapGesture(count:2) { scale=scale>1 ? 1 : 2; zoomBase=scale }
+                    } else { Color.black }
+                }
+                Text(note).font(.footnote).multilineTextAlignment(.center)
+                Picker("Quality",selection:$quality) {
+                    Text("Data saver").tag("low")
+                    Text("Auto").tag("auto")
+                    Text("Detail").tag("detail")
+                }.pickerStyle(.segmented).padding(.horizontal)
+                HStack {
+                    Button("Pause PC") { pauseAlert=true }
+                    Button("+15 min") { parent.change("bonus",["minutes":15]) }
+                    Button("Rules") { sheet=true }
+                }.buttonStyle(.bordered).disabled(frame==nil || parent.busy)
+            }
+            .navigationTitle(child.name+" · Live View").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("End",role:.cancel) { close() } }
+            .alert("Pause this PC session?",isPresented:$pauseAlert) {
+                Button("Cancel",role:.cancel) {}
+                Button("Pause",role:.destructive) { parent.change("pause",["paused":true]); close() }
+            }
+            .sheet(isPresented:$sheet) {
+                if let current=parent.child { Rules(parent:parent,child:current) }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .task { await receive() }
+        .onChange(of:phase) { _,value in if value != .active { close() } }
+        .onChange(of:child.canView) { _,ready in if !ready { close() } }
     }
 }
 struct Rules: View {
@@ -227,6 +345,15 @@ struct Rules: View {
             Section("Removable storage") {
                 Button(child.storageBlocked ? "Allow storage" : "Block storage") { parent.change("usb",["paused":!child.storageBlocked]) }
                 Button("Allow 15 minutes") { parent.change("usb",["minutes":15]) }
+            }
+            Section("Live View") {
+                Picker("Screen sharing",selection:Binding(get:{child.shareMode ?? "off"},
+                  set:{parent.change("shareMode",["mode":$0])})) {
+                    Text("Once per sign-in").tag("signin")
+                    Text("Ask every time").tag("ask")
+                    Text("Off").tag("off")
+                }
+                Text("A child can enable sharing from their desktop. Locking or switching users ends permission.")
             }
         }.sheet(isPresented:$editing) { ScheduleEditor(parent:parent,school:child.school,weekend:child.weekend) }
     }
