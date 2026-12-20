@@ -30,6 +30,7 @@ try
     var device = files.LoadDevice();
     var policy = files.LoadPolicy(device);
     var rule = policy.Rules["mia"];
+    BrowserChecks.Run(rule,Check,mutant);
     Check(ChromePrivacy.Disabled == 1 && ChromePrivacy.Policy == "IncognitoModeAvailability" &&
         ChromePrivacy.Path == @"Software\Policies\Google\Chrome", "Chrome per-user Incognito policy");
     Check(ChromePrivacy.Plan(false,false,null)==PrivacyAction.Ignore,"preview leaves a new profile unchanged");
@@ -181,6 +182,7 @@ try
     MutationRegressions.Run(dir.FullName,Check);
     Boundaries.Run(dir.FullName,Check);
     InboxChecks.Run(dir.FullName,Check);
+    await ChromeChecks.Run(dir.FullName,Check);
     ReadOnlyHistory.Run(dir.FullName,Check);
     if (!mutant) await Network.Test(files,device,Check);
     Console.WriteLine($"{checks} checks passed");

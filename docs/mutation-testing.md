@@ -43,7 +43,8 @@ The runner checks the original build and a clean recompilation of each target. I
 | [Initial tests](https://github.com/DovieW/family-pc/commit/c9faed83efab10e15e5243c8ebb435fe506cff2b) | 149 | 95 | 14 | 0 |
 | Expanded tests and three defect replays | 253 | 1 | 15 | 0 |
 | With service recovery checks | 255 | 1 | 15 | 0 |
+| With Chrome requests, Incognito and URL list checks | 279 | 1 | 15 | 0 |
 
-The operator set grew between runs. The last run detected 255 of 256 compilable changes. The remaining change replaces `StartHour < EndHour` with `StartHour <= EndHour`. It changes behavior only when the hours are equal, which the update settings validator rejects. The report keeps the survivor visible.
+The operator set grew between runs. The last run detected 279 of 280 compilable changes, including all 24 targeting Chrome requests, Incognito and browser lists. A surviving change in an earlier Chrome run led to a stricter test distinguishing oversized messages from incomplete input. The original implementation passed that test, so the finding count stays at three. The remaining change replaces `StartHour < EndHour` with `StartHour <= EndHour`. It changes behavior only when the hours are equal, which the update settings validator rejects. The report keeps the survivor visible.
 
 The scope includes account rules, time, SQLite history, requests, app decisions, synthetic display transport and session timing, service failures and quiet windows. Linux additionally checks the close mode of temporary SQLite file handles. These results do not measure the Windows policy engine, desktop capture on real hardware, all application code, SwiftUI or browser coverage.

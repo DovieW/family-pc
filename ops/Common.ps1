@@ -22,6 +22,33 @@ function Confirm-FamilyPCRelease([string]$Path) {
         throw 'Unexpected release path.'
     }
 }
+function Update-FamilyPCChromeHosts([string]$Release) {
+    # The optional popup must follow both activation and rollback. Manifests
+    # live outside the versioned directories, under protected Program Files.
+    $folder = Join-Path $program 'chrome'
+    if (-not [IO.Directory]::Exists($folder)) { return }
+    Confirm-FamilyPCRelease $Release
+    $exe = Join-Path $Release 'FamilyPC.exe'
+    foreach ($file in Get-ChildItem -LiteralPath $folder -File -Filter '*.json') {
+        if ($file.BaseName -cnotmatch '\AS-1-5-21-(?:[0-9]{1,10}-){3}[0-9]{1,10}\z' -or
+            $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { continue }
+        try {
+            $entry = [IO.File]::ReadAllText($file.FullName) | ConvertFrom-Json
+            if ($entry.name -cne 'app.family_pc.requests' -or $entry.type -cne 'stdio' -or
+                @($entry.allowed_origins).Count -ne 1 -or
+                $entry.allowed_origins[0] -cnotmatch '\Achrome-extension://[a-p]{32}/\z') {
+                throw 'Unexpected Chrome host.'
+            }
+            if ($entry.path -ine $exe) {
+                $entry.path = $exe
+                Save-FamilyPCText $file.FullName ($entry | ConvertTo-Json -Depth 5 -Compress)
+            }
+        } catch {
+            # Keep core services recoverable even if an optional host is broken.
+            Write-Warning 'A Chrome request host needs repair. Check PC health.'
+        }
+    }
+}
 function Publish-FamilyPCActive([string]$Release) {
     Confirm-FamilyPCRelease $Release
     $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\FamilyPC')
@@ -81,6 +108,7 @@ function Set-FamilyPCRelease([string]$Release) {
     $shortcut.Arguments = '--admin'
     $shortcut.WorkingDirectory = $Release
     $shortcut.Save()
+    Update-FamilyPCChromeHosts $Release
     Save-FamilyPCText "$root\current.txt" $Release
 }
 function Copy-FamilyPCRelease {

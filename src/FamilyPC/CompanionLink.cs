@@ -88,7 +88,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
                 await server.WaitForConnectionAsync(token);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(3));
-                var buffer = new byte[1024];
+                var buffer = new byte[ChromeRequests.MaxInput + 2];
                 int count = 0;
                 while (count < buffer.Length)
                 {
@@ -99,7 +99,16 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
                 }
                 if (count <= 1 || buffer[count-1] != 10) continue;
                 string output;
-                if (buffer[0] == (byte)'{')
+                if (buffer[0] == ChromeRequests.Prefix)
+                {
+                    // A popup must never refresh the PC companion heartbeat or
+                    // replace its foreground app or screen-sharing permission.
+                    if (!rules.TryGetValue(child.Id, out var status)) continue;
+                    var answer = ChromeRequests.Handle(buffer.AsSpan(1,count-2), files.History, child,
+                        device.Enforce, status.Rule, status.Decision, DateTimeOffset.UtcNow);
+                    output = JsonSerializer.Serialize(answer, ChromeRequests.Json);
+                }
+                else if (buffer[0] == (byte)'{')
                 {
                     var message = JsonSerializer.Deserialize<ChildMessage>(buffer.AsSpan(0,count-1), Files.Json);
                     if (message == null) continue;
@@ -114,6 +123,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
             catch (JsonException) { }
+            catch (InvalidDataException) { }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
             {
                 log.LogWarning("Companion connection unavailable");

@@ -1,0 +1,51 @@
+using System.Text.Json;
+
+namespace FamilyPC;
+
+// Browser requests have no caller-supplied user ID, program name or screen-sharing state.
+public sealed record ChromeRequest(string Action, string? Value = null);
+public sealed record ChromeWish(string Id, string Kind, string Target, string Status,
+    int Reminders, int WaitSeconds);
+public sealed record ChromeStatus(string Name, bool Enforce, string Reason, int Remaining,
+    string WebMode, string[] Approved, string[] Blocked, ChromeWish[] Requests, string? Feedback);
+
+public static class ChromeRequests
+{
+    public const byte Prefix = (byte)'@';
+    public const int MaxInput = 1024;
+    public static readonly JsonSerializerOptions Json = new(Files.Json)
+    {
+        PropertyNameCaseInsensitive = false, WriteIndented = false, MaxDepth = 8
+    };
+
+    public static ChromeRequest Parse(ReadOnlySpan<byte> data)
+    {
+        if (data.Length is < 1 or > MaxInput) throw new InvalidDataException();
+        var request = JsonSerializer.Deserialize<ChromeRequest>(data, Json) ?? throw new InvalidDataException();
+        return request.Action switch
+        {
+            "status" or "time" when request.Value == null => request,
+            "site" => new("site", Guard.Domain(request.Value ?? "")),
+            "remind" when Guid.TryParseExact(request.Value, "N", out _) => request,
+            _ => throw new InvalidDataException("Unknown browser request.")
+        };
+    }
+
+    public static ChromeStatus Handle(ReadOnlySpan<byte> data, History history, Child child, bool enforce,
+        Rule rule, Decision decision, DateTimeOffset now)
+    {
+        var request = Parse(data);
+        Wish[] Inbox() => history.Requests(child.Id, rule.Answers)
+            .Where(w => w.Kind is "site" or "time").ToArray();
+
+        if (request.Action == "remind" && !Inbox().Any(w => w.Id == request.Value && w.Status == "pending"))
+            throw new InvalidDataException("Request is no longer pending.");
+
+        string? feedback = request.Action == "status" ? null :
+            history.Submit(child.Id, request.Action, request.Value, now);
+        var wishes = Inbox().Select(w => new ChromeWish(w.Id, w.Kind, w.Target, w.Status, w.Reminders,
+            Math.Clamp((int)Math.Ceiling((w.Updated.AddMinutes(15) - now).TotalSeconds), 0, 900))).ToArray();
+        return new(child.Name, enforce, decision.Reason, decision.Remaining, rule.WebMode,
+            rule.Sites, rule.BlockedSites ?? [], wishes, feedback);
+    }
+}

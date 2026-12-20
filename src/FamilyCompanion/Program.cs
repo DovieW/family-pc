@@ -58,7 +58,9 @@ internal sealed class Companion : ApplicationContext
     private Companion(string sid, bool refresh)
     {
         pipe = "FamilyPC-" + sid;
-        dashboard = new ChildPanel();
+        var manifest = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "FamilyPC", "chrome", sid + ".json");
+        dashboard = new ChildPanel(File.Exists(manifest));
         dashboard.Send += async (kind,value) => await Poll(kind,value);
         icon = new NotifyIcon { Icon = SystemIcons.Information, Text = "Family PC · Activity is measured", Visible = true };
         icon.Click += async (_,_) => { dashboard.Show(); dashboard.Activate(); await Poll(); };
