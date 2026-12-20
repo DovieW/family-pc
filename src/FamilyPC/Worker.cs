@@ -3,9 +3,9 @@ using System.Runtime.Versioning;
 namespace FamilyPC;
 
 [SupportedOSPlatform("windows")]
-public sealed class Worker(Device device, Files files, CompanionLink link, ILogger<Worker> log) : BackgroundService
+public sealed class Worker(Device device, Files files, CompanionLink link, ILogger<Worker> log) : ServiceLoop(log)
 {
-    protected override async Task ExecuteAsync(CancellationToken cancellationToken)
+    protected override async Task RunLoop(CancellationToken cancellationToken)
     {
         var zone = device.Zone();
         var usage = files.LoadUsage();
@@ -101,6 +101,15 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 pending.Clear();
                 prior = readings;
             }
-        } while (await timer.WaitForNextTickAsync(cancellationToken));
+        } while (await WaitForSample(timer,cancellationToken));
+        // Commit the last measured slices on an orderly service stop or upgrade.
+        if (pending.Count>0)
+            files.History.Save(usage,pending,DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,zone).Date));
+    }
+
+    private static async Task<bool> WaitForSample(PeriodicTimer timer,CancellationToken token)
+    {
+        try { return await timer.WaitForNextTickAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
     }
 }

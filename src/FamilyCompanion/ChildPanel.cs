@@ -32,6 +32,7 @@ internal sealed class ChildPanel : Form
         {
             target.Visible = kind.SelectedIndex is 1 or 2 or 3;
             target.Clear();
+            target.MaxLength = kind.SelectedIndex switch { 1=>253, 2=>75, _=>60 };
             target.PlaceholderText = kind.SelectedIndex switch { 1 => "example.org", 2 => "App name, like mspaint", _ => "Program name" };
         };
         kind.SelectedIndex=0;
@@ -114,6 +115,12 @@ internal sealed class ChildPanel : Form
         return prompt;
     }
     internal void Feedback(string message) => status.Text=message;
+    internal void Sent(string? requestKind,string? text)
+    {
+        // A request may be submitted just before an update. Discard only the
+        // acknowledged text, preserving any new draft entered in the meantime.
+        if (requestKind==kinds[kind.SelectedIndex] && text==target.Text) target.Clear();
+    }
 
     internal void Display(ChildView view)
     {

@@ -58,6 +58,7 @@ static class Mutations
                 is "Plan" or "Rule" or "Policy" or "Guard",
             "Control.cs"=>name is "Apply" or "Dashboard" or "HistoryFor",
             "CompanionLink.cs"=>name=="Calculate",
+            "ServiceLoop.cs"=>name=="ExecuteAsync",
             "ReleaseFeed.cs"=>name=="Ready",
             "Releases.cs"=>name=="InWindow",
             "LiveView.cs"=>name is "Check" or "Ask" or "Frame" or "Pause" or "Stop",

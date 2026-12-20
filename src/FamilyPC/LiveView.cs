@@ -47,7 +47,7 @@ internal sealed class LocalDisplay(Child child) : ILiveSource
 // The viewer must request each frame. No queue, video files, LAN listener
 // or background capture. Dropped requests release the Windows pipe.
 public sealed class LiveView(TimeProvider time, Func<Child,bool> eligible, Func<Child,ILiveSource> connect,
-    bool demo = false) : BackgroundService
+    bool demo = false) : ServiceLoop
 {
     private sealed class Session(Child child, string owner, long created, ILiveSource source)
     {
@@ -150,7 +150,7 @@ public sealed class LiveView(TimeProvider time, Func<Child,bool> eligible, Func<
         lock (gate) if (current?.Child.Id == child) End();
     }
     public bool InUse { get { lock (gate) { Check(); return current != null; } } }
-    protected override async Task ExecuteAsync(CancellationToken token)
+    protected override async Task RunLoop(CancellationToken token)
     {
         using var tick = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try { while (await tick.WaitForNextTickAsync(token)) lock (gate) Check(); }

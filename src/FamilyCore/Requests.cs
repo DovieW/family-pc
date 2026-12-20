@@ -35,6 +35,7 @@ public record ChildReply(int Remaining, bool Minimize, string? Feedback = null, 
 
 public sealed partial class History
 {
+    public const string RequestSent = "Request sent.";
     private const string RequestTables = """
         CREATE TABLE IF NOT EXISTS requests (
             id TEXT PRIMARY KEY, child TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL,
@@ -100,7 +101,7 @@ public sealed partial class History
         cmd.Parameters.AddWithValue("$now", now.ToUnixTimeSeconds());
         int changed = cmd.ExecuteNonQuery();
         if (kind == "remind") return changed == 1 ? "Reminder sent." : "Wait 15 minutes between reminders or check the reply.";
-        return changed == 1 ? "Request sent." : "Check pending requests before asking again.";
+        return changed == 1 ? RequestSent : "Check pending requests before asking again.";
     }
 
     public void RecordAnswers(Policy policy)

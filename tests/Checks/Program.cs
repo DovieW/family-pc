@@ -32,6 +32,7 @@ try
     Check(rule.ShareMode == "signin","default sharing requires local sign-in choice");
     Reject<InvalidDataException>(() => (rule with {ShareMode="invalid"}).Validate(),"sharing mode allowlist");
     await LiveChecks.Run(device,Check);
+    await ServiceChecks.Run(Check);
     await ReleaseTests.Run(dir.FullName,Check,mutant);
     Reject<InvalidDataException>(()=>new CheckSettings(device.Children[0].Sid).Validate(device),"child identity cannot be the maintenance account");
     new CheckSettings("S-1-5-21-1-2-3-5555",@"\Family\CLI").Validate(device);

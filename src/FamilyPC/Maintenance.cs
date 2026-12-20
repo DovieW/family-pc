@@ -6,7 +6,7 @@ namespace FamilyPC;
 // Independent recovery supervisor. It stays up while the two replaceable
 // services stop. Its trusted recovery script lives with its own executable.
 [SupportedOSPlatform("windows")]
-internal sealed class Maintenance(Files files, ILogger<Maintenance> log) : BackgroundService
+internal sealed class Maintenance(Files files, ILogger<Maintenance> log) : ServiceLoop(log)
 {
     private string Status => files.PathOf("update-status.json");
     private string Trust => files.PathOf("updates.json");
@@ -137,7 +137,7 @@ internal sealed class Maintenance(Files files, ILogger<Maintenance> log) : Backg
         }
     }
 
-    protected override async Task ExecuteAsync(CancellationToken token)
+    protected override async Task RunLoop(CancellationToken token)
     {
         using var http=ReleaseFeed.CreateClient();
         using var timer=new PeriodicTimer(TimeSpan.FromSeconds(20));

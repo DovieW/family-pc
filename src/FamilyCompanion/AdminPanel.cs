@@ -192,6 +192,9 @@ internal sealed class AdminPanel : Form
             var active = usage.Now.GetValueOrDefault(Id);
             string sync = !fresh ? "No recent worker report" : usage.Revision==revision ? "Worker current" : "Waiting for worker";
             state.Text = (device.Enforce ? "Enforcement enabled" : "Preview only") + "   ·   " + sync + "   ·   " + device.Name;
+            int warnings = fresh ? usage.Health?.Values.Count(v=>v.StartsWith("Check ·",StringComparison.Ordinal)) ?? 0 : 0;
+            tabs.TabPages[6].Text = warnings>0 ? $"PC health ({warnings})" : "PC health";
+            if (warnings>0) state.Text += $"   ·   {warnings} health {(warnings==1 ? "alert" : "alerts")}";
             pause.Text=selected.Paused ? "Resume":"Pause";
             usb.Text = selected.StorageBlocked(now) ? "Allow removable storage":"Block removable storage";
             web.Text = selected.WebMode=="approved" ? "Approved sites only · change":"Allow except blocked · change";
@@ -238,7 +241,8 @@ internal sealed class AdminPanel : Form
                 Add("Last issue",active?.Warning??"None reported");
                 Add("Database",files.PathOf("reports/family.db"));
                 Add("Activity retention","Permanent on this PC");
-                if (usage.Health != null) foreach (var check in usage.Health.OrderByDescending(p=>p.Value.StartsWith("Check ·"))) Add(check.Key,check.Value);
+                if (!fresh) Add("System checks","Waiting for a current worker report");
+                else if (usage.Health != null) foreach (var check in usage.Health.OrderByDescending(p=>p.Value.StartsWith("Check ·"))) Add(check.Key,check.Value);
                 Ui.Rows(health,checks);
             }
         }

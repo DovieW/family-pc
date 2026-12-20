@@ -127,6 +127,7 @@ internal sealed class Companion : ApplicationContext
             dashboard.SetSharing(reply.ShareMode);
             if (reply.Panel != null) dashboard.Display(reply.Panel);
             if (reply.Feedback != null) dashboard.Feedback(reply.Feedback);
+            if (reply.Feedback == History.RequestSent) dashboard.Sent(kind,value);
             if (kind == null) RefreshRelease();
             if (reply.Minimize && window != IntPtr.Zero && window == GetForegroundWindow())
             {

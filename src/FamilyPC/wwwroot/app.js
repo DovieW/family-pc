@@ -146,6 +146,7 @@ async function refresh(force = false) {
     }
     if (!force && !offline && data && tab !== 'devices' && tab !== 'history' &&
         next.revision === data.revision && next.fresh === data.fresh && next.applied === data.applied &&
+        next.enforce === data.enforce && JSON.stringify(next.health) === JSON.stringify(data.health) &&
         JSON.stringify(next.children) === JSON.stringify(data.children)) {
       data.updated = next.updated;
       return;
@@ -375,7 +376,7 @@ function devices() {
     if (needsReview(value)) item.classList.add('checkWarning');
     health.append(item);
   }
-  if (!data.health) health.append(info(data.demo ? 'The installed worker checks power, SSH, Tailscale, available disk space and Windows application control.' : 'No current health report.'));
+  if (!data.health) health.append(info(data.demo ? 'The installed worker checks startup, Codex, SSH, Tailscale, sleep, updates, disk space and Windows application control.' : 'No current health report.'));
   const app = el('section','card rows', installed()
     ? row('home-add','Home Screen app','Opens in its own window')
     : row('home-add','Add to Home Screen','Launch Family PC like an app',installGuide));

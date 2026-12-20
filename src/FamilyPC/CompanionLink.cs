@@ -23,7 +23,7 @@ public record AppState(int Remaining, HashSet<string> Restricted)
 }
 
 [SupportedOSPlatform("windows")]
-public sealed class CompanionLink(Device device, Files files, ILogger<CompanionLink> log) : BackgroundService
+public sealed class CompanionLink(Device device, Files files, ILogger<CompanionLink> log) : ServiceLoop(log)
 {
     private readonly ConcurrentDictionary<string,(DateTimeOffset At, string? App, bool ShareReady)> reports = new();
     private readonly ConcurrentDictionary<string, (AppState Limits, Rule Rule, Decision Decision)> rules = new();
@@ -59,8 +59,15 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             rule.Paused || (device.Enforce && decision.Reason != "available") ? "off" : rule.ShareMode);
     }
 
-    protected override Task ExecuteAsync(CancellationToken token) =>
-        Task.WhenAll(device.Children.Select(c => Listen(c, token)));
+    protected override async Task RunLoop(CancellationToken token)
+    {
+        // Do not leave one child disconnected forever behind healthy siblings.
+        using var group=CancellationTokenSource.CreateLinkedTokenSource(token);
+        var listeners=device.Children.Select(c=>Listen(c,group.Token)).ToArray();
+        await Task.WhenAny(listeners);
+        await group.CancelAsync();
+        await Task.WhenAll(listeners);
+    }
 
     private async Task Listen(Child child, CancellationToken token)
     {

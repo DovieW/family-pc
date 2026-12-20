@@ -61,6 +61,24 @@ internal static class Screens
             }
             Console.WriteLine("PASS sharing defaults, decline and three synthetic screen qualities");
             using var proc = Process.GetCurrentProcess();
+            long encoderBefore = GC.GetTotalMemory(true);
+            uint handlesBefore = GetGuiResources(proc.Handle,0);
+            var watch = Stopwatch.StartNew();
+            for (int session=0;session<10;session++)
+            {
+                using var repeated = new ReadingFrames();
+                for (int frame=0;frame<30;frame++)
+                {
+                    var bytes=repeated.Encode(sample,(byte)(frame/10+1));
+                    if (bytes.Length is < 4 or > Sharing.MaxBytes || bytes.Span[0]!=255 || bytes.Span[^1]!=217)
+                        throw new Exception("Unexpected encoded frame");
+                }
+            }
+            long encoderAfter = GC.GetTotalMemory(true);
+            uint handlesAfter = GetGuiResources(proc.Handle,0);
+            Console.WriteLine($"300 synthetic frames in {watch.Elapsed.TotalSeconds:F1}s. Managed bytes {encoderBefore} to {encoderAfter}. GDI objects {handlesBefore} to {handlesAfter}.");
+            if (encoderAfter > encoderBefore+4_000_000 || handlesAfter>handlesBefore+15)
+                throw new Exception("Unexpected encoder resource growth after closing sessions");
             long before = GC.GetTotalMemory(true);
             uint gdi = GetGuiResources(proc.Handle,0);
             for (int i=0;i<1000;i++)
