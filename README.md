@@ -8,6 +8,8 @@ A Windows family computer with controls on a parent's iPhone. The PC hosts its o
   <img src="docs/preview/history.png" width="30%" alt="Activity by hour and application">
 </p>
 
+Preview the native Windows [administrator dashboard](docs/preview/parent.png) and [child dashboard](docs/preview/child.png). Each screenshot shows a separate fictional test session.
+
 **Early preview.** Start with fictional profiles, then verify the Windows installation in preview mode. Keep existing safeguards in place until you have checked effective policies in each child's account.
 
 - See who is using the physical console, their active app and time remaining.
