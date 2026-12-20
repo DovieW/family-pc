@@ -1,0 +1,24 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+  AB0000000000000000000001 = {isa = PBXProject; buildConfigurationList = AB0000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en,Base); mainGroup = AB0000000000000000000003; productRefGroup = AB0000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (AB0000000000000000000005,); };
+  AB0000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (AB0000000000000000000006,AB0000000000000000000007,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  AB0000000000000000000003 = {isa = PBXGroup; children = (AB0000000000000000000008,AB0000000000000000000004,); sourceTree = "<group>"; };
+  AB0000000000000000000004 = {isa = PBXGroup; name = Products; children = (AB0000000000000000000009,); sourceTree = "<group>"; };
+  AB0000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = AB000000000000000000000A; buildPhases = (AB000000000000000000000B,); buildRules = (); dependencies = (); name = FamilyPC; productName = FamilyPC; productReference = AB0000000000000000000009; productType = "com.apple.product-type.application"; };
+  AB0000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+  AB0000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+  AB0000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyPC.swift; sourceTree = "<group>"; };
+  AB0000000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FamilyPC.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  AB000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (AB000000000000000000000C,AB000000000000000000000D,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  AB000000000000000000000B = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB000000000000000000000E,); runOnlyForDeploymentPostprocessing = 0; };
+  AB000000000000000000000C = {isa = XCBuildConfiguration; baseConfigurationReference = AB000000000000000000000F; buildSettings = {}; name = Debug; };
+  AB000000000000000000000D = {isa = XCBuildConfiguration; baseConfigurationReference = AB000000000000000000000F; buildSettings = {}; name = Release; };
+  AB000000000000000000000E = {isa = PBXBuildFile; fileRef = AB0000000000000000000008; };
+  AB000000000000000000000F = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = FamilyPC.xcconfig; sourceTree = SOURCE_ROOT; };
+ };
+ rootObject = AB0000000000000000000001;
+}

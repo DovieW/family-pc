@@ -18,3 +18,7 @@ node_modules/
 device.json
 policy.json
 accounts.txt
+ios/build/
+xcuserdata/
+*.xcuserstate
+DerivedData/

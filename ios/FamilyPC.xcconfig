@@ -1,0 +1,11 @@
+PRODUCT_NAME = FamilyPC
+PRODUCT_BUNDLE_IDENTIFIER = org.example.FamilyPC
+TARGETED_DEVICE_FAMILY = 1
+GENERATE_INFOPLIST_FILE = YES
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+INFOPLIST_KEY_CFBundleDisplayName = Family PC
+INFOPLIST_KEY_NSLocalNetworkUsageDescription = Connect to your family computer on home Wi-Fi to see activity and change rules.
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+CODE_SIGN_STYLE = Automatic

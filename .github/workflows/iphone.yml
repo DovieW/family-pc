@@ -1,0 +1,15 @@
+name: Compile iPhone client
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile and link without signing or installing
+        run: |
+          xcodebuild -project ios/FamilyPC.xcodeproj -target FamilyPC -configuration Debug -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
