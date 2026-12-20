@@ -2,39 +2,55 @@ namespace FamilyPC;
 
 public sealed class Meter(Usage usage, TimeZoneInfo zone)
 {
-    private readonly Dictionary<string, (DateTimeOffset time, int session, string app)> last = new();
+    private readonly record struct SamplePoint(DateTimeOffset Time, DateTimeOffset Unbilled, int Session, string App);
+    private readonly Dictionary<string,SamplePoint> last = new();
 
     public int Sample(string id, DateTimeOffset now, int? activeSession, string? app = null, List<Slice>? pending = null)
     {
-        var local = TimeZoneInfo.ConvertTime(now, zone);
-        var date = DateOnly.FromDateTime(local.Date);
+        var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).Date);
         if (!usage.Days.TryGetValue(id, out var days))
             usage.Days[id] = days = [];
         foreach (var day in days.Keys.Where(d => d < date.AddDays(-6) || d > date).ToArray())
             days.Remove(day);
-        if (last.Remove(id, out var sample) && sample.session == activeSession)
+
+        var unbilled = now;
+        if (last.Remove(id, out var sample) && sample.Session == activeSession)
         {
-            // Never charge a restart, a suspended machine or an unattended gap.
-            var elapsed = (int)(now - sample.time).TotalSeconds;
-            if (elapsed is > 0 and <= 15)
+            // Test the real interval first. Carry fractional time only within a
+            // continuous active session so a slightly early poll never loses a second.
+            var gap = now - sample.Time;
+            if (gap > TimeSpan.Zero && gap <= TimeSpan.FromSeconds(15))
             {
-                // Split a sample on the PC's local hour boundary, including DST changes.
-                if (pending != null)
-                {
-                    foreach (var chunk in Enumerable.Range(1, elapsed)
-                        .Select(i => TimeZoneInfo.ConvertTime(now.AddSeconds(-i), zone))
-                        .GroupBy(instant => (instant.Date, instant.Hour)))
-                    {
-                        pending.Add(new(id, DateOnly.FromDateTime(chunk.Key.Date), chunk.Key.Hour, sample.app, chunk.Count()));
-                    }
-                }
-                var prior = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(sample.time, zone).Date);
-                var today = prior == date ? elapsed : Math.Min(elapsed, (int)local.TimeOfDay.TotalSeconds);
-                days[date] = days.GetValueOrDefault(date) + today;
-                if (today < elapsed) days[prior] = days.GetValueOrDefault(prior) + elapsed - today;
+                int elapsed = (int)(now - sample.Unbilled).TotalSeconds;
+                unbilled = sample.Unbilled.AddSeconds(elapsed);
+                if (elapsed > 0) Charge(id, days, sample, elapsed, pending);
             }
         }
-        if (activeSession.HasValue) last[id] = (now, activeSession.Value, app ?? "");
+        if (activeSession.HasValue) last[id] = new(now, unbilled, activeSession.Value, app ?? "");
         return days.GetValueOrDefault(date);
+    }
+
+    private void Charge(string id, Dictionary<DateOnly,int> days, SamplePoint sample, int elapsed, List<Slice>? pending)
+    {
+        // Bucket the same seconds for the time limit and SQLite. Use the first
+        // instant of each second, including across midnight and DST transitions.
+        var local = TimeZoneInfo.ConvertTime(sample.Unbilled,zone);
+        int begin = 0;
+        void Save(int end)
+        {
+            var day = DateOnly.FromDateTime(local.Date);
+            int seconds = end - begin;
+            days[day] = days.GetValueOrDefault(day) + seconds;
+            pending?.Add(new(id,day,local.Hour,sample.App,seconds));
+        }
+        for (int i = 1; i < elapsed; i++)
+        {
+            var next = TimeZoneInfo.ConvertTime(sample.Unbilled.AddSeconds(i),zone);
+            if (local.Date == next.Date && local.Hour == next.Hour) continue;
+            Save(i);
+            local = next;
+            begin = i;
+        }
+        Save(elapsed);
     }
 }

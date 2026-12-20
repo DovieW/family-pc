@@ -83,7 +83,10 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 var answers = (rule.Answers ?? []).OrderByDescending(kv => kv.Value.At).Take(31).ToDictionary();
                 answers[request.Id] = new(accept ? request.Kind == "install" ? "adult needed" : "approved" : "declined", clock.GetUtcNow());
                 rule = rule with { Answers = answers };
-                change = accept ? request.Approval(change.Revision) : new(change.Revision,"manual");
+                // A pending 15-minute request may predate a permanent grant.
+                // Record the answer without shortening access an adult already allowed.
+                bool alreadyAllowed = request.Kind == "usb" && !rule.BlockStorage;
+                change = accept && !alreadyAllowed ? request.Approval(change.Revision) : new(change.Revision,"manual");
             }
             var blocked = rule.BlockedSites ?? [];
             var apps = new Dictionary<string,int>(rule.Apps ?? []);

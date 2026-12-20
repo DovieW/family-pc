@@ -8,12 +8,13 @@ static class Mutations
 {
     private static readonly (string File,string From,string To)[] special =
     [
-        ("Meter.cs","(int)(now - sample.time).TotalSeconds","(int)Math.Round((now - sample.time).TotalSeconds)"),
+        ("Meter.cs","(int)(now - sample.Unbilled).TotalSeconds","(int)Math.Round((now - sample.Unbilled).TotalSeconds)"),
+        ("Meter.cs","unbilled = sample.Unbilled.AddSeconds(elapsed);","unbilled = now;"),
         ("Meter.cs","date.AddDays(-6)","date.AddDays(-5)"),
         ("Meter.cs","date.AddDays(-6)","date.AddDays(-7)"),
         ("Meter.cs","days.Remove(day);",";"),
-        ("Meter.cs","Enumerable.Range(1, elapsed)","Enumerable.Range(0, elapsed)"),
-        ("Meter.cs","sample.app, chunk.Count()","app ?? string.Empty, chunk.Count()"),
+        ("Meter.cs","sample.Unbilled.AddSeconds(i)","sample.Unbilled.AddSeconds(i - 1)"),
+        ("Meter.cs","sample.App,seconds","string.Empty,seconds"),
         ("History.cs","seconds=seconds+excluded.seconds","seconds=excluded.seconds"),
         ("History.cs","ORDER BY day LIMIT","ORDER BY day DESC LIMIT"),
         ("History.cs","AND day=$day","AND day<=$day"),

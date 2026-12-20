@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Globalization;
 using System.Text.Json;
 
 namespace FamilyPC;
@@ -9,6 +10,8 @@ public sealed record HistoryDay(DateOnly Date, AppTime[] Apps, int[] Hours);
 
 public sealed partial class History(string path)
 {
+    private static string DayKey(DateOnly day) => day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+
     private SqliteConnection Open(bool writable)
     {
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -53,7 +56,7 @@ public sealed partial class History(string path)
             if (s.Seconds <= 0) continue;
             cmd.Parameters.Clear();
             cmd.Parameters.AddWithValue("$child", s.Child);
-            cmd.Parameters.AddWithValue("$day", s.Day.ToString("yyyy-MM-dd"));
+            cmd.Parameters.AddWithValue("$day", DayKey(s.Day));
             cmd.Parameters.AddWithValue("$hour", s.Hour);
             cmd.Parameters.AddWithValue("$app", s.App);
             cmd.Parameters.AddWithValue("$seconds", s.Seconds);
@@ -92,7 +95,7 @@ public sealed partial class History(string path)
             using var cmd = db.CreateCommand();
             cmd.CommandText = "SELECT app,hour,seconds FROM activity WHERE child=$id AND day=$day";
             cmd.Parameters.AddWithValue("$id", id);
-            cmd.Parameters.AddWithValue("$day", date.ToString("yyyy-MM-dd"));
+            cmd.Parameters.AddWithValue("$day", DayKey(date));
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {

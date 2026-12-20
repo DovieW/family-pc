@@ -118,8 +118,9 @@ public static class Guard
     public static string App(string input)
     {
         var value = input.Trim().ToLowerInvariant();
-        if (value.EndsWith(".exe")) value = value[..^4];
+        if (value.EndsWith(".exe",StringComparison.Ordinal)) value = value[..^4];
         That(Regex.IsMatch(value, @"\A[a-z0-9_-][a-z0-9_. -]{0,70}\z") &&
+            !value.EndsWith(".exe",StringComparison.Ordinal) &&
             !value.EndsWith('.') && !value.EndsWith(' '), "Use a Windows application name like msedge.");
         return value;
     }
