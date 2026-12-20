@@ -16,6 +16,8 @@ See the [administrator dashboard](docs/preview/parent.png), [child dashboard](do
 
 - **Parents** can see who's active, time remaining, the foreground app and a family request inbox. Review any day by hour and app. Activity history stays on the PC indefinitely.
 - **Time and access** include weekday and weekend hours, daily budgets, same-day bonuses, pause and resume, and per-app limits. Use an approved list or a block list for managed Edge and Chrome.
+- **Chrome Incognito** is disabled for enrolled child accounts during enforcement. Verify the effective policy on Windows. Guest mode and other browsers have separate controls.
+- **[Chrome extension](docs/chrome.md)** lets a child ask for a site or more time, see replies and remind a parent. The popup suggests a domain locally when opened. Only a submitted domain goes into the request inbox. Site blocking works independently.
 - **Children** can see their own allowance, rules and requests. They can ask for time, sites, apps, temporary storage access or help installing a program. A reminder moves a pending request back up the list.
 - **Windows administrators** can review installed programs, stage installer and launch restrictions, manage removable storage and check Windows services, update status, power, SSH, Tailscale and Codex startup.
 - **Live View** shows an enrolled child's selected display with a visible status and Stop control. By default, the child chooses **Share for this sign-in** on the PC. Parents can reconnect without another prompt until the child stops, locks or switches accounts. Each profile can instead require a [prompt on every visit](docs/preview/prompt.png) or disable sharing.
@@ -46,6 +48,8 @@ dotnet restore --locked-mode
 dotnet build -c Release --no-restore
 dotnet run --project tests/Checks -c Release --no-build
 dotnet run --project tests/Mutations -c Release --no-build
+node --test tests/chrome/domain.test.mjs
+python3 ops/Build-Chrome.py
 ```
 
 Read the [mutation test record](docs/mutation-testing.md) for reproducible bugs, the counting rule and coverage limits. The [Windows preview check](https://github.com/DovieW/family-pc/actions/runs/50677647388) builds the software and runs the rule tests, synthetic UI and frame rendering, policy generation and simulated recovery. The [iPhone check](https://github.com/DovieW/family-pc/actions/runs/50675247554) compiles the unsigned SwiftUI client. These manual checks leave service installation, real display sharing, physical storage devices and enforcement on target hardware for separate verification.

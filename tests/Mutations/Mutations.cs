@@ -8,6 +8,19 @@ static class Mutations
 {
     private static readonly (string File,string From,string To)[] special =
     [
+        ("ChromePrivacy.cs","current is Disabled","current is 0"),
+        ("ChromePrivacy.cs","managed ? Action.Retained : Action.Ignore","Action.Ignore"),
+        ("ChromePrivacy.cs","return Action.Apply;","return Action.Ignore;"),
+        ("ChromeRequests.cs","w.Kind is \"site\" or \"time\"","w.Kind is \"site\""),
+        ("ChromeRequests.cs","w.Updated.AddMinutes(15)","w.Updated.AddMinutes(14)"),
+        ("ChromeRequests.cs","0, 900","0, 901"),
+        ("ChromeRequests.cs","history.Requests(child.Id, rule.Answers)","history.Requests(child.Id)"),
+        ("ChromeHost.cs","origins.GetArrayLength() == 1","origins.GetArrayLength() >= 1"),
+        ("ChromeHost.cs","length is < 1 or > ChromeRequests.MaxInput","length < 1"),
+        ("ChromeHost.cs","BinaryPrimitives.WriteInt32LittleEndian","BinaryPrimitives.WriteInt32BigEndian"),
+        ("Windows.cs","rule.WebMode == \"approved\"","rule.WebMode != \"approved\""),
+        ("Windows.cs","[\"*\", ..blocks]","[\"*\"]"),
+        ("Windows.cs","\"https://\" + site","site"),
         // Reintroduce each verified defect in isolation to check the regression suite.
         ("Meter.cs","unbilled = sample.Unbilled.AddSeconds(elapsed);","unbilled = now;"),
         ("History.cs","day.ToString(\"yyyy-MM-dd\",CultureInfo.InvariantCulture)","day.ToString(\"yyyy-MM-dd\")"),
@@ -53,6 +66,10 @@ static class Mutations
         var name=node.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.Text;
         return file switch
         {
+            "ChromePrivacy.cs"=>name=="Plan",
+            // Avoid non-compiling pattern intersections and DateTimeOffset addition.
+            "ChromeRequests.cs"=>name=="Handle" && node is not BinaryPatternSyntax &&
+                node is not BinaryExpressionSyntax { Right: IdentifierNameSyntax { Identifier.Text: "now" } },
             "Meter.cs" or "History.cs" or "Requests.cs" or "Sharing.cs"=>name!=null,
             "Model.cs"=>node.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text
                 is "Plan" or "Rule" or "Policy" or "Guard",

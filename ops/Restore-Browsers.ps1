@@ -13,6 +13,16 @@ foreach ($child in $device.children) {
     }
     foreach ($browser in @('Microsoft\Edge','Google\Chrome')) {
         $path = "$hive\Software\Policies\$browser"
+        if ($browser -eq 'Google\Chrome' -and (Test-Path -LiteralPath $path)) {
+            $values = Get-ItemProperty -LiteralPath $path
+            if ($values.FamilyPCManagedIncognito -eq 1 -and
+                $PSCmdlet.ShouldProcess("Chrome for $($child.name)", 'Remove Family PC Incognito restriction')) {
+                if ($values.IncognitoModeAvailability -is [int] -and $values.IncognitoModeAvailability -eq 1) {
+                    Remove-ItemProperty -LiteralPath $path -Name IncognitoModeAvailability
+                }
+                Remove-ItemProperty -LiteralPath $path -Name FamilyPCManagedIncognito
+            }
+        }
         if ((Get-ItemProperty -LiteralPath $path -Name FamilyPCManaged -ErrorAction SilentlyContinue).FamilyPCManaged -ne 1) { continue }
         if ($PSCmdlet.ShouldProcess("$browser for $($child.name)", 'Remove the two Family PC managed URL lists')) {
             foreach ($list in @('URLBlocklist','URLAllowlist')) {

@@ -24,7 +24,7 @@ internal sealed class ChildPanel : Form
     internal bool SafeToRefresh => sharing == null && target.TextLength == 0 && !ContainsFocus;
     public event Action<string,string?>? Send;
 
-    public ChildPanel()
+    public ChildPanel(bool chromeRequests = false)
     {
         Ui.Window(this,"Family PC · My time",new Size(810,580));
         kind.Items.AddRange(["15 more minutes","Open a website","Use an app","Install a program","Use a USB drive"]);
@@ -48,7 +48,10 @@ internal sealed class ChildPanel : Form
             if (id == null) Feedback("Choose a pending request first.");
             else Send?.Invoke("remind",id);
         });
-        tabs.TabPages.Add(Ui.Page("My access",Ui.Stack(0,access,Ui.Text("Double-click a listed app or website to ask about it."))));
+        var tip = chromeRequests
+            ? "Double-click an item here or ask from Chrome → Extensions → Family PC."
+            : "Double-click a listed app or website to ask about it.";
+        tabs.TabPages.Add(Ui.Page("My access",Ui.Stack(0,access,Ui.Text(tip))));
         tabs.TabPages.Add(Ui.Page("My requests",Ui.Stack(0,wishes,Ui.Row(remind,Ui.Text("One reminder every 15 minutes.")))));
         access.DoubleClick += (_,_) =>
         {

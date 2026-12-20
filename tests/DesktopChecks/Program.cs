@@ -21,7 +21,7 @@ internal static class Screens
             files.History.Save(usage, [],DateOnly.FromDateTime(DateTime.UtcNow));
             Gallery.Example(files);
             using var parent = new AdminPanel(files);
-            using var kids = new ChildPanel();
+            using var kids = new ChildPanel(chromeRequests:true);
             kids.SetSharing("signin");
             var view = new ChildView("Noah",false,"available",3150,"08:00","19:30","approved",
                 ["typing.com","math.example"],["games.example"],new(){["mspaint"]=30},true,[],files.History.Requests("noah"),90);

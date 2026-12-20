@@ -26,6 +26,21 @@ public sealed record CheckSettings(string AdminSid,string? CodexTask=null,string
 [SupportedOSPlatform("windows")]
 internal static class ReadOnlyChecks
 {
+    internal static string ChromeRequests(string sid)
+    {
+        var path = ChromeHost.ManifestPath(sid);
+        var manifest = Files.Read<System.Text.Json.JsonElement>(path);
+        string? origin = manifest.GetProperty("allowed_origins")[0].GetString();
+        if (origin == null || Environment.ProcessPath is not { } exe || !ChromeHost.Matches([origin], manifest, exe))
+            return "Check · Chrome request host needs repair";
+        using var hive = Registry.Users.OpenSubKey(sid);
+        if (hive == null) return "Waiting for Windows sign-in to check the request host";
+        using var key = hive.OpenSubKey(@"Software\Google\Chrome\NativeMessagingHosts\" + ChromeHost.Name);
+        return string.Equals(key?.GetValue("") as string, path, StringComparison.OrdinalIgnoreCase)
+            ? "Host registered · Open the Chrome extension to verify"
+            : "Check · Chrome request host registration is missing or has changed";
+    }
+
     [DllImport("kernel32.dll")] private static extern SafeProcessHandle OpenProcess(uint rights,bool inherit,int id);
     [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(SafeProcessHandle process,uint access,out SafeAccessTokenHandle token);
 

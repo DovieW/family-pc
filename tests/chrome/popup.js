@@ -1,0 +1,93 @@
+async page => {
+  const url=new URL(page.url());
+  if(url.hostname!=='127.0.0.1'||url.pathname!=='/popup.html')throw Error('Only the local extension preview is supported');
+  const context=await page.context().browser().newContext({viewport:{width:372,height:600},deviceScaleFactor:2});
+  try {
+    page=await context.newPage();
+    const quiet=[];
+    page.on('pageerror',e=>quiet.push(e.message));
+    await page.route('**/*',r=>new URL(r.request().url()).origin===url.origin ? r.continue() : r.abort());
+    await page.addInitScript(()=>{
+      window.chrome??={};
+      const flags = new URL(location.href).searchParams;
+      const profile={name:'Mia',remaining:4560,reason:'available',webMode:'approved',approved:['typing.com','math.example'],
+        blocked:['games.example'],requests:[],enforce:true};
+      const tab=flags.has('restricted')?'chrome://settings':'https://science.example/lesson/2?q=private#test';
+      window.sent=[];
+      if(flags.has('responses'))profile.requests=[
+        {kind:'site',target:'science.example',status:'pending',id:'a',reminders:0,waitSeconds:0},
+        {kind:'time',target:'',status:'approved',id:'b',reminders:0,waitSeconds:0},
+        {kind:'site',target:'games.example',status:'declined',id:'c',reminders:0,waitSeconds:0}];
+      Object.defineProperty(window.chrome,'tabs',{value:{query:async()=>[{url:tab}]}});
+      Object.defineProperty(window.chrome,'runtime',{value:{
+        sendNativeMessage:async(host,message)=>{
+          if(flags.has('offline') || host!=='app.family_pc.requests')throw Error('offline');
+          window.sent.push(message);
+          if(message.action==='remind'){
+            const w=profile.requests.find(r=>r.id===message.value);
+            w.waitSeconds=900;w.reminders++;
+          }else if(message.action!=='status'){
+            profile.requests.push({kind:message.action,target:message.value,id:'d',status:'pending',reminders:0,waitSeconds:900});
+          }
+          profile.feedback=message.action==='status'?null:message.action==='remind'?'Reminder sent.':'Request sent.';
+          return structuredClone(profile);
+        }
+      }});
+    });
+    const ensure=(b,msg)=>{if(!b)throw Error(msg)};
+    const snap=async()=>page.locator('body').ariaSnapshot();
+    const shot=async name=>{
+      await snap();
+      await page.locator('body').screenshot({path:'artifacts/extension/'+name+'.png',animations:'disabled',caret:'hide'});
+    };
+    const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
+    const hit=async name=>{await button(name).click({timeout:2500});await snap()};
+    const go=async args=>{
+      await page.goto(url.href+args);
+      await snap();
+      await button(args==='?offline'?'Try again':'Ask a parent').waitFor({timeout:2500});
+    };
+    const field=page.getByLabel('Website');
+    await go('');
+    ensure(await field.inputValue()==='science.example','suggestion omitted or wrong');
+    ensure(JSON.stringify(await page.evaluate(()=>window.sent))===JSON.stringify([{action:'status',value:null}]),'unrequested URL sent');
+    await shot('ask');
+    await hit('Ask to open this site');
+    ensure((await snap()).includes('Request sent.'),'send confirmation missing');
+    ensure(JSON.stringify(await page.evaluate(()=>window.sent[1]))===JSON.stringify({action:'site',value:'science.example'}),'wrong request');
+    await shot('sent');
+    await hit('Ask a parent');
+    ensure(await button('Waiting for a reply').isDisabled(),'duplicate request');
+    await field.fill('books.math.example');
+    ensure(await button('Already approved').isDisabled(),'approval hint missing');
+    await shot('approved');
+    await field.fill('games.example');
+    await shot('blocked');
+    await field.fill('games.example/a?q=secret');
+    ensure(await button('Ask to open this site').isDisabled(),'invalid input');
+    await hit('Ask for 15 more minutes');
+    ensure((await snap()).includes('15 more minutes'),'time request not sent');
+    await hit('Ask a parent');
+    ensure(await button('Extra time requested').isDisabled(),'duplicate time request');
+    await go('?responses');
+    await hit(/^My requests/);
+    await shot('replies');
+    await hit('Remind a parent');
+    ensure(await button('Remind a parent').isDisabled() && (await snap()).includes('Reminder sent.'),'reminder did not enter cooldown');
+    await shot('remind');
+    await go('?restricted');
+    ensure(await field.inputValue()==='','internal URL not ignored');
+    await shot('manual');
+    await hit(/^My requests/);
+    await shot('empty');
+    await go('?offline');
+    await shot('offline');
+    await hit('Try again');
+    ensure((await snap()).includes('Can’t reach Family PC'),'offline retry');
+    await page.emulateMedia({colorScheme:'dark'});
+    await go('');
+    await shot('dark');
+    ensure(!quiet.length,quiet.join('\n'));
+    return 'PASS domain-only requests, time, duplicate handling, replies, reminders, unavailable tabs, reconnect and dark mode';
+  }finally{await context.close()}
+}

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Family PC · My time</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="icon" href="icon32.png">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <img width="32" height="32" alt="" src="icon48.png">
+    <h1>Family PC</h1>
+    <button class="refresh" type="button" id="refresh" title="Refresh my time and requests" aria-label="Refresh">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
+    </button>
+  </header>
+  <p id="notice" role="status" aria-live="polite">Checking your time…</p>
+  <section class="card" id="offline" hidden>
+    <h2>Can’t reach Family PC</h2>
+    <p>Use your Windows child account. Ask a parent to check the Family PC service and Chrome connection.</p>
+    <p>Check My requests before sending anything again.</p>
+    <button class="primary" id="retry">Try again</button>
+  </section>
+  <main hidden>
+    <section class="hero">
+      <div id="person"></div>
+      <h2 id="time"></h2>
+      <div id="state"></div>
+    </section>
+    <nav aria-label="My time">
+      <button id="ask" aria-pressed="true">Ask a parent</button>
+      <button id="inbox" aria-pressed="false">My requests <span id="count"></span></button>
+    </nav>
+    <section id="compose">
+      <form id="site" class="card">
+        <label for="domain">Website</label>
+        <input id="domain" placeholder="example.org" required maxlength="253" autocomplete="off" spellcheck="false" autocapitalize="none">
+        <p id="rule"></p>
+        <button class="primary" id="send">Ask to open this site</button>
+      </form>
+      <button id="extra">Ask for 15 more minutes</button>
+      <p class="fine">Only the domain you submit goes to your family. Requests stay on this PC. This extension doesn’t save browsing history.</p>
+    </section>
+    <section id="requests" hidden>
+      <div id="list"></div>
+      <p class="fine">You can send one reminder every 15 minutes. Refresh to check for a reply.</p>
+    </section>
+  </main>
+</body>
+</html>

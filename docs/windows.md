@@ -107,6 +107,8 @@ The Windows companion shares one selected monitor on an enrolled standard accoun
 | Controls | After enabling enforcement, test a short schedule, a pause, resume and bonus. Disconnect returns to sign-in with work preserved. Repeated sign-in while blocked may briefly show the desktop before the next five-second check. |
 | Apps | Set a foreground limit for a test program. Confirm it minimizes, then remove the limit. If the companion stops, the phone should flag the missing connection. |
 | Browsers | Check effective URLBlocklist and URLAllowlist values in edge://policy and chrome://policy in each child's actual profile. Test allowed and disallowed navigation, including subdomains and embedded content. A written registry value is not proof of browser enforcement. |
+| Chrome requests | Optionally [connect the child request popup](chrome.md). Check PC health, then open the popup and verify that a test request reaches the correct family inbox. Verify site blocking with the popup closed. |
+| Chrome Incognito | During enforcement check that chrome://policy shows [IncognitoModeAvailability](https://chromeenterprise.google/policies/incognito-mode-availability/) set to 1 with status OK for each enrolled child. Restart Chrome, try Ctrl+Shift+N and verify the administrator remains unaffected. Check Guest mode and other browsers separately. |
 | Other clients | Review other browsers, installed web wrappers and networked applications. Use Windows application control where stronger launch restrictions are needed. Do not remove an existing filter until all required paths are covered. |
 | Continuity | Restart the PC with the phone disconnected. Confirm services, policy and day totals return. Connect from home Wi-Fi and check Devices. |
 
@@ -116,7 +118,17 @@ Enforcement is enabled only from an elevated PC session. Use the scripts in the 
 .\Set-Mode.ps1 -Computer $computer -Mode Enforce
 ```
 
+## Identify the signed-in child
+
+Activity is attributed to the enrolled Windows account. A person taking over an unlocked session inherits that account's budget. Encourage each child to lock the PC with Win+L before switching users.
+
+The optional inspection report lists present cameras, imaging devices and sensors under `signInHardware` using [Get-PnpDevice](https://learn.microsoft.com/en-us/powershell/module/pnpdevice/get-pnpdevice). It never opens a camera. A scanner can also appear under imaging devices. A device name alone cannot confirm facial sign-in support.
+
+On the PC, check **Settings → Accounts → Sign-in options → Facial recognition** for each account. [Windows Hello face sign-in](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/windows-hello-face-authentication) requires a compatible infrared camera. On supported hardware, review [Windows presence sensing](https://support.microsoft.com/en-gb/windows/privacy/managing-presence-sensing-settings-in-windows-11) and verify whether leaving the desk actually locks the session. Display power and computer sleep are separate settings. Family PC does not capture faces or infer who is in the room.
+
 ## Recovery and updates
+
+Chrome Incognito is disabled for enrolled children during enforcement. Family PC preserves pre-existing settings and reports a conflict for incompatible values or URL exceptions. Check the effective machine and user policies, including IncognitoModeUrlAllowlist. Switching to preview stops new writes. The restore script clears only a Family PC-owned Incognito restriction that still has the disabled value.
 
 For an immediate return to preview, run the following as the recovery administrator. Restore browser policies while the child's hive is loaded. Switch users without signing out if needed. Restore operates only on browser keys marked as owned by Family PC. Check for policies added later by another administrator before proceeding.
 

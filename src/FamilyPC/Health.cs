@@ -76,6 +76,9 @@ internal static class Health
         Read("Family PC dashboard",()=>Service("FamilyPC"));
         Read("Family PC worker",()=>Service("FamilyPCWorker"));
         Read("Child dashboard",ReadOnlyChecks.CompanionStartup);
+        foreach (var child in files.LoadDevice().Children)
+            if (File.Exists(ChromeHost.ManifestPath(child.Sid)))
+                Read("Chrome requests · " + child.Name, () => ReadOnlyChecks.ChromeRequests(child.Sid));
         Read("Update service",()=>Service("FamilyPCMaintenance"));
         Read("Update version",()=>RefreshSupervisor.Current(files) ? "Matches the running release" : "Check · Waiting for updater refresh");
         Read("Automatic updates",()=>UpdateSummary(files));

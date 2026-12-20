@@ -82,10 +82,20 @@ public sealed record ConsoleSession(int Id, string Sid, string State)
     }
 }
 
+public sealed record BrowserLists(string[] Blocked, string[] Allowed)
+{
+    public static BrowserLists From(Rule rule)
+    {
+        var blocks = rule.BlockedSites ?? [];
+        return new(rule.WebMode == "approved" ? ["*", ..blocks] : blocks,
+            rule.Sites.Select(site => "https://" + site).ToArray());
+    }
+}
+
 [SupportedOSPlatform("windows")]
 public static class Browsers
 {
-    private static readonly string[] Paths = [@"Software\Policies\Microsoft\Edge", @"Software\Policies\Google\Chrome"];
+    private static readonly string[] Paths = [@"Software\Policies\Microsoft\Edge", ChromePrivacy.Path];
     private const string Owner = "FamilyPCManaged";
     private static readonly string[] Lists = ["URLBlocklist", "URLAllowlist"];
 
@@ -95,6 +105,12 @@ public static class Browsers
     {
         using var hive = Registry.Users.OpenSubKey(profile.Sid, writable: enforce);
         if (hive is null) return "pending";
+        return Apply(hive, rule, enforce);
+    }
+
+    public static string Apply(RegistryKey hive, Rule rule, bool enforce)
+    {
+        var privacy = ChromePrivacy.Sync(hive, enforce);
         foreach (var path in Paths)
         {
             using var existing = hive.OpenSubKey(path);
@@ -103,19 +119,19 @@ public static class Browsers
                 return "conflict";
             if (Owned(existing) && !enforce) return "retained";
         }
-        if (!enforce) return "preview";
+        if (!enforce) return privacy == ChromePrivacy.Action.Retained ? "retained" : "preview";
+        var lists = BrowserLists.From(rule);
         foreach (var path in Paths)
         {
             using var browser = hive.CreateSubKey(path);
             if (!Owned(browser)) browser.SetValue(Owner, 1);
             // Restrict first. A partial update must never clear the block rule.
             using var deny = browser.CreateSubKey(Lists[0]);
-            var blocks = rule.BlockedSites ?? [];
-            Replace(deny, rule.WebMode == "approved" ? ["*", .. blocks] : blocks);
+            Replace(deny, lists.Blocked);
             using var allow = browser.CreateSubKey(Lists[1]);
-            Replace(allow, rule.Sites.Select(site => "https://" + site).ToArray());
+            Replace(allow, lists.Allowed);
         }
-        return "written";
+        return privacy == ChromePrivacy.Action.Conflict ? "conflict" : "written";
     }
 
     private static void Replace(RegistryKey list, string[] entries)

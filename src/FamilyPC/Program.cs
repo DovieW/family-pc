@@ -2,6 +2,8 @@ using System.Net;
 using FamilyPC;
 
 var action = args.FirstOrDefault();
+if (action?.StartsWith("chrome-extension://", StringComparison.Ordinal) == true)
+    return await ChromeHost.MainAsync(args);
 if (args is ["release-key",var folder,var repository])
 {
     ReleaseInfo.NewKey(Path.GetFullPath(folder),repository);
