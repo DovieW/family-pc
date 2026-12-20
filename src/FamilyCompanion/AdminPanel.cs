@@ -13,9 +13,10 @@ internal sealed class AdminPanel : Form
     private readonly ComboBox people = new() { DropDownStyle=ComboBoxStyle.DropDownList, Width=190, AccessibleName="Child" };
     private readonly Label title = Ui.Text("Family PC",20,true);
     private readonly Label state = Ui.Text("Checking Windows…");
+    private readonly ProgressBar allowance = new() { Dock=DockStyle.Fill,Height=9,Maximum=100,AccessibleName="Time used today" };
     private readonly Label feedback = Ui.Text("");
-    private readonly ListView requests = Ui.List(("Request",330),("Status",130),("Updated",180),("Reminders",100));
-    private readonly ListView current = Ui.List(("Account",160),("State",120),("App",175),("Used",100),("Left",100),("Access",120));
+    private readonly ListView requests = Ui.List(("Child",115),("Request",300),("Status",120),("Updated",165),("Reminders",95));
+    private readonly ListView current = Ui.List(("Account",160),("State",120),("App",175),("Used",100),("Left",100),("Access",115),("Requests",90));
     private readonly ListView sites = Ui.List(("Website",380),("Access",180));
     private readonly ListView apps = Ui.List(("Program",360),("Limit",160),("Active today",180));
     private readonly ListView history = Ui.List(("Application",330),("Time",140));
@@ -48,7 +49,7 @@ internal sealed class AdminPanel : Form
                 Apply("webMode",mode:mode);
         });
         usb=Ui.Button("Storage",()=>Apply("usb",paused:!selected!.StorageBlocked(DateTimeOffset.UtcNow)));
-        var live = Ui.Stack(0,current, Ui.Row(pause,Ui.Button("+15 min",()=>Apply("bonus",15)),
+        var live = Ui.Stack(1,allowance,current, Ui.Row(pause,Ui.Button("+15 min",()=>Apply("bonus",15)),
             Ui.Button("+30 min",()=>Apply("bonus",30)),Ui.Button("Reset extra time",()=>Apply("resetBonus")),
             Ui.Button("Edit schedule",EditHours)),Ui.Row(usb,Ui.Button("Allow storage for 15 min",()=>Apply("usb",15))),
             Ui.Text("Select a child before changing rules. USB policy changes may need reconnecting the drive.",9));
@@ -58,7 +59,7 @@ internal sealed class AdminPanel : Form
                 people.SelectedIndex=Array.FindIndex(device.Children,c=>c.Id==id);
         };
         var wishes = Ui.Stack(0,requests,Ui.Row(Ui.Button("Approve",()=>Decide(true),true),
-            Ui.Button("Decline",()=>Decide(false))),Ui.Text("Installation requests still require an adult to install the software.",9));
+            Ui.Button("Decline",()=>Decide(false))),Ui.Text("Requests from all children. An approved installation still requires an adult to install the program.",9));
         var browsing = Ui.Stack(1,Ui.Row(web),sites,Ui.Row(domain,Ui.Button("Approve",()=>Apply("addSite",site:domain.Text),true),
             Ui.Button("Block",()=>Apply("blockSite",site:domain.Text)),Ui.Button("Remove rule",()=>
             {
@@ -105,10 +106,14 @@ internal sealed class AdminPanel : Form
     private void Decide(bool allow)
     {
         if (Ui.Selected(requests) is not { } id) { feedback.Text="Select a pending request."; return; }
-        var wish = files.History.Requests(Id,selected?.Answers).FirstOrDefault(w=>w.Id==id && w.Status=="pending");
+        var pieces = id.Split(':',2);
+        var who = Array.FindIndex(device.Children,c=>c.Id==pieces[0]);
+        if (who < 0 || pieces.Length!=2) return;
+        people.SelectedIndex=who;
+        var wish = files.History.Requests(Id,selected?.Answers).FirstOrDefault(w=>w.Id==pieces[1] && w.Status=="pending");
         if (wish == null) { feedback.Text="Already answered."; return; }
         if (Confirm((allow ? "Approve" : "Decline")+" this request?\n"+wish.Description()))
-            Apply(allow?"approve":"decline",request:id);
+            Apply(allow?"approve":"decline",request:wish.Id);
     }
 
     private void Apply(string action, int? amount=null, bool? paused=null,string? site=null,string? program=null,
@@ -185,16 +190,23 @@ internal sealed class AdminPanel : Form
             pause.Text=selected.Paused ? "Resume":"Pause";
             usb.Text = selected.StorageBlocked(now) ? "Allow removable storage":"Block removable storage";
             web.Text = selected.WebMode=="approved" ? "Approved sites only · change":"Allow except blocked · change";
-            var inbox=files.History.Requests(Id,selected.Answers);
-            tabs.TabPages[1].Text="Requests ("+inbox.Count(w=>w.Status=="pending")+")";
-            Ui.Rows(requests,inbox.Select(w=>(w.Id,new[]{w.Description(),w.Status,w.Updated.LocalDateTime.ToString("g"),w.Reminders.ToString()})));
+            var inbox = device.Children.SelectMany(c => files.History.Requests(c.Id,policy.Rules[c.Id].Answers)
+                .Select(w => (Child:c,Wish:w))).OrderByDescending(x=>x.Wish.Status=="pending").ThenByDescending(x=>x.Wish.Updated).ToList();
+            int total = inbox.Count(x=>x.Wish.Status=="pending");
+            tabs.TabPages[1].Text=$"Requests ({total})";
+            Ui.Rows(requests,inbox.Select(x=>(x.Child.Id+":"+x.Wish.Id,new[]{x.Child.Name,x.Wish.Description(),x.Wish.Status,
+                x.Wish.Updated.LocalDateTime.ToString("g"),x.Wish.Reminders.ToString()})));
+            var time = selected.At(local,usage.Seconds(Id,today));
+            allowance.Value=Math.Clamp(100*usage.Seconds(Id,today)/Math.Max(1,time.Budget*60),0,100);
+            if (total>0) state.Text += $"   ·   {total} pending across the family";
             if (tabs.SelectedIndex==0)
                 Ui.Rows(current,device.Children.Select(c=>
                 {
                     int used=usage.Seconds(c.Id,today);
                     var decision=policy.Rules[c.Id].At(local,used);
                     var live=fresh?usage.Now.GetValueOrDefault(c.Id):null;
-                    return (c.Id,new[]{c.Name,live?.State??"Unknown",live?.App??"—",Ui.Minutes(used),Ui.Minutes(decision.Remaining),decision.Reason});
+                    return (c.Id,new[]{c.Name,live?.State??"Unknown",live?.App??"—",Ui.Minutes(used),Ui.Minutes(decision.Remaining),decision.Reason,
+                        inbox.Count(x=>x.Child.Id==c.Id && x.Wish.Status=="pending").ToString()});
                 }));
             if (tabs.SelectedIndex==2)
                 Ui.Rows(sites,selected.Sites.Select(s=>(s,new[]{s,"Approved"})).Concat((selected.BlockedSites??[]).Select(s=>(s,new[]{s,"Blocked"}))));

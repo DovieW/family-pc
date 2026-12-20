@@ -2,15 +2,25 @@
 
 A Windows family computer with controls on a parent's iPhone. The PC hosts its own HTTPS dashboard, stores activity locally in SQLite and continues applying rules without a phone connected.
 
+<p>
+  <img src="docs/preview/today.png" width="30%" alt="Active time and controls for a fictional profile">
+  <img src="docs/preview/request.png" width="30%" alt="A child asks for a website and a parent decides">
+  <img src="docs/preview/history.png" width="30%" alt="Activity by hour and application">
+</p>
+
 **Early preview.** Start with fictional profiles, then verify the Windows installation in preview mode. Keep existing safeguards in place until you have checked effective policies in each child's account.
 
 - See who is using the physical console, their active app and time remaining.
 - Explore seven-day totals and permanent hourly app history. Locked time and periods after three idle minutes are excluded.
 - Set weekday and weekend windows, daily budgets and same-day bonus time. Pause and resume without closing work.
 - Choose approved-only browsing or a block list for managed Edge and Chrome. Add daily limits for foreground apps.
+- Use native Windows parent and child dashboards to ask, remind, approve and decline.
+- Stage AppLocker installer restrictions, manage removable drives and check Windows service health.
 - Pair and revoke phones on the home LAN. Administrative SSH access is separate from the parent dashboard.
 
 The visible Windows companion reports executable names. App restrictions minimize windows and depend on the companion running. Browser rules do not cover every internet client. This project does not capture screenshots, window titles, typed input or browsing history.
+
+The Home Screen web app works without Apple signing. An [optional native SwiftUI project](ios/) is available for a signed iPhone build.
 
 ## Try a local demo
 

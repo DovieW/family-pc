@@ -5,6 +5,7 @@ namespace FamilyCompanion;
 internal sealed class ChildPanel : Form
 {
     private readonly Label title = Ui.Text("Your computer time",20,true);
+    private readonly ProgressBar bar = new() { Dock=DockStyle.Fill, Height=10,Maximum=100, AccessibleName="Daily time remaining" };
     private readonly Label hours = Ui.Text("Connecting to Family PC…");
     private readonly Label status = Ui.Text("");
     private readonly ListView access = Ui.List(("Access",170),("What you can use",475));
@@ -48,7 +49,7 @@ internal sealed class ChildPanel : Form
             kind.SelectedIndex = parts[0] switch { "app"=>2, "site"=>1, _=>0 };
             target.Text = parts[1];
         };
-        Controls.Add(Ui.Stack(3,title,hours,Ui.Row(kind,target,ask),tabs,status,
+        Controls.Add(Ui.Stack(4,title,hours,bar,Ui.Row(kind,target,ask),tabs,status,
             Ui.Text("Your family can see app names and active time. History stays on this PC permanently.",9)));
         FormClosing += (_,e) =>
         {
@@ -63,6 +64,7 @@ internal sealed class ChildPanel : Form
     internal void Display(ChildView view)
     {
         title.Text = $"{view.Name}   ·   {(int)Math.Ceiling(view.Remaining/60.0)} minutes left";
+        bar.Value = Math.Clamp(view.Remaining*100/Math.Max(1,view.Budget*60),0,100);
         hours.Text = $"{view.Start} to {view.End}   ·   {view.Reason}   ·   " +
             (view.Enforce ? "Family rules enabled" : "Preview only");
         List<(string,string[])> rows =

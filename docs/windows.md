@@ -108,3 +108,33 @@ Back up ProgramData\\FamilyPC locally with the services stopped, using an admini
 This is a household tool for standard Windows accounts. It does not replace an operating system security boundary. It measures the physical console and the foreground process, without RDP accounting or page-level browser history. The two-second companion poll and five-second session sample are approximate. The worker stores hourly app totals and a current summary transactionally in SQLite, typically every 15 seconds. The phone reports stale data after 35 seconds. History stays on the PC indefinitely. A lost or disabled companion leaves app-level limits unavailable.
 
 Web controls write per-user policies for managed Chrome and Edge. Specific exceptions can override broader rules. [Microsoft’s Edge policy reference](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/urlblocklist) documents limitations including Microsoft-signed-in profiles. Allowlisting a site includes subdomains over HTTPS. Already-loaded pages, background processes, other apps and other browsers need separate consideration.
+
+## Native controls and requests
+
+The Start menu entry **Family PC Admin** opens the native Windows dashboard after an administrator elevation prompt. Its local controls work without the phone. It reads the same protected settings as the dashboard and uses an exclusive write lock plus a revision check to avoid overwriting a phone edit. A machine-wide installed-program list and a link to Windows settings let an administrator review and remove software. The inventory does not detect every portable or per-user program.
+
+For enrolled children, **My time** shows time left, scheduled hours, websites, app limits, removable-storage rules and requests. Closing the window leaves the visible tray icon available. The companion communicates with the worker over a local pipe restricted to that child's SID. It cannot select a different child's profile. A child can ask for extra time, a website, removal of a foreground app limit, 15 minutes of removable storage, or help installing a program.
+
+The parent can approve or decline on Windows or on the phone. The dashboard polls while open. A reminder updates the request after 15 minutes. It does not send a text or cloud notification. A child can have eight distinct pending requests. Installation approval means a parent agreed to take care of it. An adult still selects, verifies and runs the actual installer. Approving an app limit does not override a separate AppLocker denial.
+
+## Windows application control
+
+The standard installer does not modify AppLocker. Use the separate policy tool only on a supported standalone PC. Review the effective policy, preserve recovery access, inspect user-writable locations and test normal school software. This step is independent of the time-limit preview switch.
+
+```powershell
+.\Application-Control.ps1 -Computer $computer -Action Plan
+```
+
+Plan writes a proposed local policy, its checksum and the current local and effective policy under the protected store. The optional BlockedPrograms array names additional executables in Program Files to deny for the enrolled children. The generator keeps existing rules. For an empty collection it preserves the previous unrestricted default for other accounts and adds explicit denials for children. The proposed rules cover Windows Installer packages, scripts, the Microsoft Store, Desktop App Installer and executables outside Windows and Program Files, with extra denials for temporary folders. Check user-writable subdirectories, packaged apps, embedded browsers, interpreters and any software that can install its own extensions. This baseline cannot guarantee that every kind of installation is covered.
+
+For a clean PC, review the XML and supply the printed digest as ReviewedSHA256 to the Audit action first. Review the resulting AppLocker logs. Generate and review a fresh Plan before selecting Enforce. The generator refuses to downgrade existing controls to audit or to enable unrelated audit rules. Existing rules that prevent audit require separate review in a test environment. Validate both chosen child accounts and the unrestricted recovery administrator. Keep the original policy backup. The Restore action refuses to overwrite independent changes. It leaves the Application Identity service running.
+
+[Microsoft AppLocker rule behavior](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/understanding-applocker-rule-behavior) explains why explicit denials take precedence. Verify actual launches after policy refresh and reboot.
+
+## Storage, sleep and administrative access
+
+Enforcement applies the Windows per-user **All Removable Storage classes** policy to enrolled accounts by default. It covers more than USB flash drives, including other removable storage classes. Keyboards and mice are outside its scope. The worker leaves a pre-existing setting under another administrator's control. Check for policy conflicts, already-open files and devices that Windows classifies as fixed disks. Test read and write after sign-in, unplug and reconnect, and test the end of a temporary grant. A timer changing the registry cannot guarantee immediate disconnection of an already-open volume. See [Microsoft removable storage policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-removablestorage).
+
+The separate Set-DesktopPower.ps1 tool takes a Computer parameter. Its WhatIf switch previews disabling automatic sleep and hibernation on AC for the active power plan. It saves the original timeouts for its Restore switch. It leaves the screen, lock timer and battery settings alone. A manual shutdown or power loss can still interrupt administration.
+
+The health panel reads local SSH service and listener status, Tailscale service status, AC timeouts, AppLocker collection flags, disk space and worker reports. These signals do not establish remote connectivity or verify a specific user's effective policy. Independently verify key-based login and the tailnet rules from the designated admin workstation after a cold boot. Never expose the dashboard or port 22 through an internet-facing router.

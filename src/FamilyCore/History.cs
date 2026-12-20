@@ -16,8 +16,16 @@ public sealed partial class History(string path)
             DataSource = path, Pooling = false, DefaultTimeout = 3,
             Mode = writable ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadOnly
         }.ToString());
-        db.Open();
-        return db;
+        try
+        {
+            db.Open();
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
     }
 
     public void Save(Usage current, IEnumerable<Slice> slices, DateOnly today)

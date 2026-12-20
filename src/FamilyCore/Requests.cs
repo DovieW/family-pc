@@ -30,7 +30,7 @@ public record Outcome(string Status, DateTimeOffset At);
 public record ChildMessage(string? Program, string? Kind = null, string? Value = null, bool Panel = false);
 public record ChildView(string Name, bool Enforce, string Reason, int Remaining, string Start, string End,
     string WebMode, string[] Approved, string[] Blocked, Dictionary<string,int> Apps,
-    bool StorageBlocked, string[] Restricted, Wish[] Requests);
+    bool StorageBlocked, string[] Restricted, Wish[] Requests, int Budget = 0);
 public record ChildReply(int Remaining, bool Minimize, string? Feedback = null, ChildView? Panel = null);
 
 public sealed partial class History
@@ -41,6 +41,8 @@ public sealed partial class History
             created INTEGER NOT NULL, updated INTEGER NOT NULL, reminders INTEGER NOT NULL DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'pending');
         CREATE INDEX IF NOT EXISTS requests_child ON requests(child,updated DESC);
+        CREATE INDEX IF NOT EXISTS requests_inbox ON requests(child,(status='pending') DESC,updated DESC);
+        CREATE INDEX IF NOT EXISTS requests_creation ON requests(child,created DESC);
         CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON requests(child,kind,target) WHERE status='pending';
         """;
 

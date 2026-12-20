@@ -54,7 +54,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         }
         var panel = message.Panel ? new ChildView(child.Name, device.Enforce, decision.Reason, limits.Remaining,
             decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
-            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers)) : null;
+            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget) : null;
         return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel);
     }
 
