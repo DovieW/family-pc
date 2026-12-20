@@ -166,6 +166,7 @@ try
     var usb=files.LoadPolicy(device).Rules["mia"];
     Check(!usb.StorageBlocked(moment) && usb.StorageBlocked(moment.AddMinutes(15)), "temporary storage permission expires");
     Check(files.LoadPolicy(device).Rules["noah"].StorageBlocked(moment),"storage access isolated by child");
+    MutationRegressions.Run(dir.FullName,Check);
     if (!mutant) await Network.Test(files,device,Check);
     Console.WriteLine($"{checks} checks passed");
 }
