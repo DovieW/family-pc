@@ -19,6 +19,7 @@ internal static class Screens
             Demo.Create(files);
             var usage = files.LoadUsage() with { Updated = DateTimeOffset.UtcNow };
             files.History.Save(usage, [],DateOnly.FromDateTime(DateTime.UtcNow));
+            Gallery.Example(files);
             using var parent = new AdminPanel(files);
             using var kids = new ChildPanel();
             kids.SetSharing("signin");
@@ -36,6 +37,7 @@ internal static class Screens
             }
             Render(parent,"parent");
             Render(kids,"child");
+            Gallery.Take(parent,kids,view,Render);
             using var visit=new CancellationTokenSource();
             if (kids.ShareReady || kids.BeginVisit(visit)!=null) throw new Exception("Sign-in did not require a local choice.");
             kids.SetSharing("off");
