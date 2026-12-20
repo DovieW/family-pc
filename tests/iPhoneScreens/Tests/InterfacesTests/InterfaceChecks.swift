@@ -82,6 +82,27 @@ final class InterfaceChecks: XCTestCase {
             }
             try take(name)
             if let presented=host.presentedViewController {
+                // In the hostless runner the system creates a controller but
+                // supplies no presentation container or width. Give the real
+                // controller a detached test window to complete its layout.
+                let detached = UIViewController()
+                let overlay = UIWindow(frame:window.bounds)
+                overlay.overrideUserInterfaceStyle = .dark
+                overlay.rootViewController = detached
+                overlay.makeKeyAndVisible()
+                detached.view.backgroundColor = .systemGroupedBackground
+                let pane = presented.view!
+                detached.view.addSubview(pane)
+                let alert = name.hasSuffix("-pause")
+                pane.translatesAutoresizingMaskIntoConstraints = true
+                pane.frame = alert ? CGRect(x:36,y:320,width:321,height:210) : window.bounds
+                presented.beginAppearanceTransition(true,animated:false)
+                pane.setNeedsLayout()
+                pane.layoutIfNeeded()
+                presented.endAppearanceTransition()
+                try await Task.sleep(for:.milliseconds(750))
+                try take(name+"-pane",view:overlay)
+                defer { overlay.isHidden=true; overlay.rootViewController=nil }
                 print("VIEW modal \(name): \(presented.view.frame), container \(String(describing:presented.presentationController?.containerView?.frame))")
                 try take(name+"-sheet",view:presented.view)
                 if let stage=presented.presentationController?.containerView {
