@@ -62,6 +62,8 @@ meter::-moz-meter-bar { background:var(--accent); border-radius:5rem }
 .card.rows { padding:.2rem 1.05rem }
 .row { width:100%; text-align:left; padding:1rem 0; border-radius:0; font-weight:600; justify-content:flex-start }
 .row+.row { border-top:1px solid var(--line) }
+.checkWarning .sub { color:var(--error); font-weight:600 }
+.checkWarning .badge { color:#96431a; background:#ffebd6 }
 .row .desc { flex:1; min-width:0; overflow-wrap:anywhere }
 .row .sub { font-weight:450; display:block; margin-top:.24rem }
 .row>.badge { display:grid; place-items:center; background:#f0f4ef; border-radius:.85rem; width:2.6rem; height:2.6rem; flex:none }

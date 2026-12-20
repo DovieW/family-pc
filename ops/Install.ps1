@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$Computer, [Parameter(Mandatory)][string]$Co
 . "$PSScriptRoot\Common.ps1"
 Assert-FamilyPCMachine $Computer
 $Config = (Resolve-Path -LiteralPath $Config).Path
-if ((Test-Path $root) -or (Test-Path $program) -or (Get-Service $api,$worker -ErrorAction SilentlyContinue)) {
+if ((Test-Path $root) -or (Test-Path $program) -or (Get-Service $api,$worker,$care -ErrorAction SilentlyContinue)) {
     throw 'Existing installation or incomplete setup. Review first or use Update.ps1.'
 }
 if (Get-ItemProperty $runKey -Name FamilyPCCompanion -ErrorAction SilentlyContinue) { throw 'Startup entry already exists.' }

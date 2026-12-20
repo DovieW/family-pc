@@ -15,15 +15,15 @@ internal static class Health
 
     private static string Power()
     {
-        if (PowerGetActiveScheme(IntPtr.Zero,out var plan) != 0) return "Unable to read the active power plan";
+        if (PowerGetActiveScheme(IntPtr.Zero,out var plan) != 0) return "Check · Unable to read power plan";
         try
         {
             var group = new Guid("238c9fa8-0aad-41ed-83f4-97be242c8f20");
             var sleep = new Guid("29f6c1db-86da-48c5-9fdb-f2b67b1f44da");
             var hibernate = new Guid("9d7815a6-7ee4-497e-8888-515a05f02364");
             if (PowerReadACValueIndex(IntPtr.Zero,plan,ref group,ref sleep,out var standby) != 0 ||
-                PowerReadACValueIndex(IntPtr.Zero,plan,ref group,ref hibernate,out var deep) != 0) return "Check AC power settings";
-            return standby == 0 && deep == 0 ? "Sleep and hibernation disabled on AC" : "Automatic sleep or hibernation enabled";
+                PowerReadACValueIndex(IntPtr.Zero,plan,ref group,ref hibernate,out var deep) != 0) return "Check · AC power settings unreadable";
+            return standby == 0 && deep == 0 ? "Sleep and hibernation disabled on AC" : "Check · Automatic sleep or hibernation enabled";
         }
         finally { LocalFree(plan); }
     }
@@ -31,7 +31,8 @@ internal static class Health
     private static string Service(string name)
     {
         using var svc = new ServiceController(name);
-        return $"{svc.Status} · {svc.StartType}";
+        var message = $"{svc.Status} · {svc.StartType}";
+        return svc.Status == ServiceControllerStatus.Running && svc.StartType==ServiceStartMode.Automatic ? message : "Check · "+message;
     }
 
     private static string ApplicationPolicy()
@@ -42,20 +43,49 @@ internal static class Health
         if (key?.GetValue("EnforcementMode") is 1 && installer?.GetValue("EnforcementMode") is 1 &&
             apps?.GetValue("EnforcementMode") is 1)
             return "EXE, MSI and packaged app rules enabled. Check actual account coverage.";
-        return "Installer restrictions unverified. Review AppLocker.";
+        return "Check · Installer restrictions unverified. Review AppLocker.";
     }
 
-    public static Dictionary<string,string> Inspect()
+    private static string UpdateSummary(Files files)
+    {
+        if (File.Exists(files.PathOf("activation.json"))) return "Check · Activation or recovery in progress";
+        var value=Files.Read<UpdateReport>(files.PathOf("update-status.json"));
+        var age=DateTimeOffset.UtcNow-value.At;
+        var warning=age.TotalHours is < -1 or > 6 || value.State.Contains("failed") ||
+            value.State.Contains("required") || value.State.Contains("verification key") || value.State.Contains("Earlier version");
+        return (warning ? "Check · " : "") + value.State +
+            (value.Offered==null ? "" : " · v"+value.Offered) + " · " + value.At.LocalDateTime.ToString("g");
+    }
+
+    public static Dictionary<string,string> Inspect(Files files)
     {
         var report = new Dictionary<string,string>();
         void Read(string name, Func<string> get)
         {
             try { report[name] = get(); }
-            catch (Exception) { report[name] = "Unavailable or not configured"; }
+            catch (Exception) { report[name] = "Check · Unavailable or not configured"; }
         }
+        CheckSettings? settings=null;
+        if (File.Exists(files.PathOf("checks.json"))) Read("Account checks",()=>{
+            var input=Files.Read<CheckSettings>(files.PathOf("checks.json"));
+            input.Validate(files.LoadDevice());
+            settings=input;
+            return "Separate administrator selected";
+        });
+        Read("Family PC",()=> "v"+typeof(Health).Assembly.GetName().Version!.ToString(3));
+        Read("Family PC dashboard",()=>Service("FamilyPC"));
+        Read("Family PC worker",()=>Service("FamilyPCWorker"));
+        Read("Child dashboard",ReadOnlyChecks.CompanionStartup);
+        Read("Update service",()=>Service("FamilyPCMaintenance"));
+        Read("Update version",()=>RefreshSupervisor.Current(files) ? "Matches the running release" : "Check · Waiting for updater refresh");
+        Read("Automatic updates",()=>UpdateSummary(files));
+        Read("Codex CLI",()=>ReadOnlyChecks.Codex(settings));
+        Read("Codex startup",()=>ReadOnlyChecks.Startup(settings,settings?.CodexTask));
+        if (settings?.AdminTask!=null) Read("Administrator startup",()=>ReadOnlyChecks.Startup(settings,settings.AdminTask));
+        Read("Windows sign-in",ReadOnlyChecks.WindowsLogon);
         Read("OpenSSH",()=>Service("sshd"));
         Read("SSH listener",()=>IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e=>e.Port==22)
-            ? "Port 22 listening locally. Remote sign-in unverified." : "No TCP listener on port 22");
+            ? "Port 22 listening locally. Remote sign-in unverified." : "Check · No TCP listener on port 22");
         Read("Tailscale service",()=>Service("Tailscale"));
         Read("AC power",Power);
         Read("Application Identity",()=>Service("AppIDSvc"));

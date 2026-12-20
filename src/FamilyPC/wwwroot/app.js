@@ -369,7 +369,12 @@ function devices() {
       el('span','desc', p.current ? 'This device' : 'Paired phone', sub('Added ' + dateTime(p.paired))), icon('right')));
   }
   const health = el('section','card',el('h2','','PC health'));
-  for (const [label,value] of Object.entries(data.health ?? {})) health.append(row('devices',label,value));
+  const checks = Object.entries(data.health ?? {}).sort((a,b)=>Number(needsReview(b[1]))-Number(needsReview(a[1])));
+  for (const [label,value] of checks) {
+    const item = row('devices',label,value);
+    if (needsReview(value)) item.classList.add('checkWarning');
+    health.append(item);
+  }
   if (!data.health) health.append(info(data.demo ? 'The installed worker checks power, SSH, Tailscale, available disk space and Windows application control.' : 'No current health report.'));
   const app = el('section','card rows', installed()
     ? row('home-add','Home Screen app','Opens in its own window')
@@ -377,14 +382,17 @@ function devices() {
   if (document.documentElement.classList.contains('online-only')) app.append(info('Offline launch is unavailable in this browser.'));
   return [el('h1','','Devices'), app, pc, health, list, info('Usage history stays on the PC permanently. The PC shows when you’re viewing. Family PC does not save frames, keystrokes or browsing history.')];
 }
+const needsReview = value => value.startsWith('Check ·');
 function render() {
   if (!data) return;
   document.title = sectionNames[tab] + ' · Family PC';
   const focused = document.activeElement;
   const focusIndex = [...document.querySelectorAll('main button')].indexOf(focused);
   const status = $('#status');
-  status.dataset.stale = String(!data.fresh || offline);
-  status.textContent = offline ? 'Offline' : data.demo ? 'Local demo' : data.fresh ? 'PC online' : 'No report';
+  const alerts = Object.values(data.health ?? {}).filter(needsReview).length;
+  status.dataset.stale = String(!data.fresh || offline || alerts > 0);
+  status.textContent = offline ? 'Offline' : data.demo ? 'Local demo' : !data.fresh ? 'No report'
+    : alerts ? alerts + (alerts === 1 ? ' PC alert' : ' PC alerts') : 'PC online';
   const warnings = [];
   if (!data.demo && !data.enforce) warnings.push('Preview only. Time limits and new browser rules are off.');
   if (!data.fresh) warnings.push('No current Windows report. Changes may be pending.');

@@ -49,6 +49,7 @@ public static class Dashboard
         var app = builder.Build();
         string origin = demo ? $"http://127.0.0.1:{port}" : $"https://{device.Host}:{port}";
         const string CookieName = "__Host-family-pc";
+        long lastActivity = 0;
         app.Use(async (ctx, next) =>
         {
             var req = ctx.Request;
@@ -78,6 +79,14 @@ public static class Dashboard
                 var phone = phones.Find(req.Cookies[CookieName]);
                 if (phone is null) { res.StatusCode = 401; return; }
                 ctx.Items["phone"] = phone.Id;
+                var now=DateTime.UtcNow.Ticks;
+                if (now - Interlocked.Read(ref lastActivity) > 10*TimeSpan.TicksPerSecond)
+                {
+                    Interlocked.Exchange(ref lastActivity, now);
+                    // Coalesce activity marks. Never store the phone ID, page or image.
+                    try { Files.Write(files.PathOf("control/last-view.txt"),true); }
+                    catch (IOException) { Interlocked.Exchange(ref lastActivity,0); }
+                }
             }
             try { await next(); }
             catch (StalePolicyException) { res.StatusCode = 409; }

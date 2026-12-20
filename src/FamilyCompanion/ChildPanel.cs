@@ -21,6 +21,7 @@ internal sealed class ChildPanel : Form
     private string shareMode = "off";
     private SharePrompt? sharing;
     internal bool ShareReady => shareMode == "signin" && sharing is { Visible:true, Permit:not null };
+    internal bool SafeToRefresh => sharing == null && target.TextLength == 0 && !ContainsFocus;
     public event Action<string,string?>? Send;
 
     public ChildPanel()

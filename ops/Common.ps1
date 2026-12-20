@@ -4,6 +4,29 @@ $program = Join-Path $env:ProgramFiles 'FamilyPC'
 $runKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
 $api = 'FamilyPC'
 $worker = 'FamilyPCWorker'
+$care = 'FamilyPCMaintenance'
+function Save-FamilyPCText([string]$Path, [string]$Text) {
+    $temp = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::WriteAllText($temp,$Text,[Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::Replace($temp,$Path,"$temp.bak")
+            [IO.File]::Delete("$temp.bak")
+        }
+        else { [IO.File]::Move($temp,$Path) }
+    } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+}
+function Confirm-FamilyPCRelease([string]$Path) {
+    if ((Split-Path -Parent $Path) -ine $program -or (Split-Path -Leaf $Path) -cnotmatch '^[0-9a-f]{32}$' -or
+        (Get-Item -LiteralPath $Path).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected release path.'
+    }
+}
+function Publish-FamilyPCActive([string]$Release) {
+    Confirm-FamilyPCRelease $Release
+    $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\FamilyPC')
+    try { $key.SetValue('ActiveRelease',(Split-Path -Leaf $Release)) } finally { $key.Close() }
+}
 function Assert-FamilyPCMachine([string]$Computer) {
     if ($env:COMPUTERNAME -ine $Computer) { throw "Expected $Computer, found $env:COMPUTERNAME" }
     if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell.' }
@@ -42,6 +65,7 @@ function Stop-FamilyPCServices {
     }
 }
 function Set-FamilyPCRelease([string]$Release) {
+    Confirm-FamilyPCRelease $Release
     if (-not (Test-Path "$Release\FamilyPC.exe") -or -not (Test-Path "$Release\FamilyCompanion.exe")) { throw 'Incomplete release.' }
     foreach ($name in @($api,$worker)) {
         $mode = if ($name -eq $api) { 'serve' } else { 'worker' }
@@ -57,12 +81,16 @@ function Set-FamilyPCRelease([string]$Release) {
     $shortcut.Arguments = '--admin'
     $shortcut.WorkingDirectory = $Release
     $shortcut.Save()
-    Set-Content "$root\current.txt" -Encoding UTF8 -Value $Release
+    Save-FamilyPCText "$root\current.txt" $Release
 }
 function Copy-FamilyPCRelease {
     $release = Join-Path $program ([guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory $release)
     Copy-Item "$PSScriptRoot\app\*" $release -Recurse
+    [void](New-Item -ItemType Directory "$release\support")
+    foreach ($file in 'Common.ps1','Release.ps1','Update.ps1','Refresh-Maintenance.ps1') {
+        Copy-Item -LiteralPath "$PSScriptRoot\$file" -Destination "$release\support"
+    }
     $device = Get-Content "$root\device.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     Set-Content "$release\accounts.txt" -Value @($device.children | ForEach-Object { $_.sid }) -Encoding ASCII
     Invoke-FamilyNative "$release\FamilyPC.exe" @('validate',$root)
@@ -75,23 +103,33 @@ function Install-FamilyPCRuntime([string]$Source, [bool]$GenerateCertificate) {
     [void](New-Item -ItemType Directory "$root\control","$root\reports")
     Copy-Item "$Source\device.json" $root
     Copy-Item "$Source\control\policy.json" "$root\control"
+    foreach ($file in 'updates.json','checks.json') {
+        if (Test-Path -LiteralPath "$Source\$file") { Copy-Item -LiteralPath "$Source\$file" -Destination $root }
+    }
     $release = Copy-FamilyPCRelease
     if ($GenerateCertificate) { Invoke-FamilyNative "$release\FamilyPC.exe" @('certificate',$root) }
     else { Copy-Item "$Source\server.pfx" $root }
     # The LAN service has a separate virtual account. It can change rules but cannot write activity, executable files or the enrolled account list.
     $serveCmd = '"{0}\FamilyPC.exe" serve "{1}"' -f $release,$root
     $workCmd = '"{0}\FamilyPC.exe" worker "{1}"' -f $release,$root
+    $careCmd = '"{0}\FamilyPC.exe" care "{1}"' -f $release,$root
     [void](New-Service -Name $worker -DisplayName 'Family PC time and browser controls' -BinaryPathName $workCmd -StartupType Automatic)
     [void](New-Service -Name $api -DisplayName 'Family PC parent dashboard' -BinaryPathName $serveCmd -StartupType Manual)
+    [void](New-Service -Name $care -DisplayName 'Family PC release recovery' -BinaryPathName $careCmd -StartupType Manual)
     Invoke-FamilyNative sc.exe @('config',$api,'obj=',"NT SERVICE\$api",'start=','delayed-auto')
     Invoke-FamilyNative sc.exe @('sidtype',$api,'unrestricted')
     Invoke-FamilyNative icacls.exe @($root, '/grant', "NT SERVICE\${api}:(OI)(CI)RX")
     Invoke-FamilyNative icacls.exe @("$root\control", '/grant', "NT SERVICE\${api}:(OI)(CI)M")
-    foreach ($name in @($worker,$api)) {
+    foreach ($name in @($worker,$api,$care)) {
         Invoke-FamilyNative sc.exe @('failure',$name,'reset=','86400','actions=','restart/10000/restart/30000/restart/60000')
         Invoke-FamilyNative sc.exe @('failureflag',$name,'1')
     }
     Set-FamilyPCRelease $release
     Start-FamilyPCServices
+    Publish-FamilyPCActive $release
+    Save-FamilyPCText "$root\supervisor.txt" $release
+    Invoke-FamilyNative sc.exe @('config',$care,'start=','delayed-auto')
+    Start-Service $care
+    (Get-Service $care).WaitForStatus('Running',[timespan]::FromSeconds(35))
     return $release
 }

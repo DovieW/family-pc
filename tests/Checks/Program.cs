@@ -21,6 +21,7 @@ void Reject<T>(Action action, string label) where T : Exception
 }
 
 var dir = Directory.CreateTempSubdirectory();
+var mutant = args is ["--mutant"];
 try
 {
     var files = new Files(dir.FullName);
@@ -31,6 +32,10 @@ try
     Check(rule.ShareMode == "signin","default sharing requires local sign-in choice");
     Reject<InvalidDataException>(() => (rule with {ShareMode="invalid"}).Validate(),"sharing mode allowlist");
     await LiveChecks.Run(device,Check);
+    await ReleaseTests.Run(dir.FullName,Check,mutant);
+    Reject<InvalidDataException>(()=>new CheckSettings(device.Children[0].Sid).Validate(device),"child identity cannot be the maintenance account");
+    new CheckSettings("S-1-5-21-1-2-3-5555",@"\Family\CLI").Validate(device);
+    Reject<InvalidDataException>(()=>new CheckSettings("S-1-5-21-1-2-3-5555",@"\\other\task").Validate(device),"health checks stay local");
     DateTime mon = new(2026, 12, 21, 7, 0, 0);
     Check(rule.At(mon.AddSeconds(-1), 0).Reason == "schedule", "before start");
     Check(rule.At(mon, 0).Remaining == 5400 && rule.At(mon, 0).Reason == "available", "start inclusive");
@@ -161,8 +166,13 @@ try
     var usb=files.LoadPolicy(device).Rules["mia"];
     Check(!usb.StorageBlocked(moment) && usb.StorageBlocked(moment.AddMinutes(15)), "temporary storage permission expires");
     Check(files.LoadPolicy(device).Rules["noah"].StorageBlocked(moment),"storage access isolated by child");
-    await Network.Test(files,device,Check);
+    if (!mutant) await Network.Test(files,device,Check);
     Console.WriteLine($"{checks} checks passed");
+}
+catch (Exception error) when (mutant)
+{
+    Console.Error.WriteLine("TEST FAILURE "+error.GetType().Name+" "+error.Message);
+    Environment.ExitCode=1;
 }
 finally { dir.Delete(true); }
 

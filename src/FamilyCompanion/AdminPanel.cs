@@ -238,7 +238,7 @@ internal sealed class AdminPanel : Form
                 Add("Last issue",active?.Warning??"None reported");
                 Add("Database",files.PathOf("reports/family.db"));
                 Add("Activity retention","Permanent on this PC");
-                if (usage.Health != null) foreach (var check in usage.Health) Add(check.Key,check.Value);
+                if (usage.Health != null) foreach (var check in usage.Health.OrderByDescending(p=>p.Value.StartsWith("Check ·"))) Add(check.Key,check.Value);
                 Ui.Rows(health,checks);
             }
         }

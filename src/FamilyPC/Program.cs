@@ -2,9 +2,20 @@ using System.Net;
 using FamilyPC;
 
 var action = args.FirstOrDefault();
-if (action is not ("demo" or "validate" or "certificate" or "pair" or "serve" or "worker"))
+if (args is ["release-key",var folder,var repository])
 {
-    Console.Error.WriteLine("FamilyPC demo [port] | validate <store> | certificate <store> | pair <store> | serve <store> | worker <store>");
+    ReleaseInfo.NewKey(Path.GetFullPath(folder),repository);
+    Console.WriteLine("Keep signing.pem on the publishing computer. Only updates.json goes to the PC.");
+    return 0;
+}
+if (args is ["sign", var key, var archive])
+{
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(ReleaseInfo.Sign(Path.GetFullPath(key),Path.GetFullPath(archive))));
+    return 0;
+}
+if (action is not ("demo" or "validate" or "certificate" or "pair" or "serve" or "worker" or "care" or "quiet" or "health"))
+{
+    Console.Error.WriteLine("FamilyPC demo [port] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
     return 2;
 }
 var demo = action == "demo";
@@ -13,10 +24,35 @@ if (!demo && (args.Length != 2 || !Path.IsPathFullyQualified(args[1])))
 var scratch = demo ? Directory.CreateTempSubdirectory("family-pc-") : null;
 var files = new Files(scratch?.FullName ?? args[1]);
 if (demo) Demo.Create(files);
+if (action == "care")
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+    var supervisor = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory, Args = [] });
+    supervisor.Services.AddWindowsService(o => o.ServiceName = "FamilyPCMaintenance");
+    supervisor.Services.AddSingleton(files);
+    supervisor.Services.AddHostedService<Maintenance>();
+    await supervisor.Build().RunAsync();
+    return 0;
+}
+if (action == "health")
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(Health.Inspect(files)));
+    return 0;
+}
 var device = files.LoadDevice();
 _ = files.LoadPolicy(device);
+if (action == "quiet")
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+    var config=Files.Read<UpdateSettings>(files.PathOf("updates.json"));
+    config.Validate();
+    return config.InWindow(TimeZoneInfo.ConvertTime(DateTimeOffset.Now,device.Zone()).Hour) && !WindowsIdle.Busy(files,config) ? 0 : 75;
+}
 if (action == "validate")
 {
+    if (File.Exists(files.PathOf("checks.json"))) Files.Read<CheckSettings>(files.PathOf("checks.json")).Validate(device);
+    if (File.Exists(files.PathOf("updates.json"))) Files.Read<UpdateSettings>(files.PathOf("updates.json")).Validate();
     Console.WriteLine("{\"valid\":true}");
     return 0;
 }
@@ -44,6 +80,7 @@ if (action == "worker")
     host.Services.AddSingleton<CompanionLink>();
     host.Services.AddHostedService(sp => OperatingSystem.IsWindows() ? sp.GetRequiredService<CompanionLink>() : throw new PlatformNotSupportedException());
     host.Services.AddHostedService<Worker>();
+    host.Services.AddHostedService<RefreshSupervisor>();
     await host.Build().RunAsync();
     return 0;
 }

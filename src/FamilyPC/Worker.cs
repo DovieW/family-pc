@@ -24,7 +24,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
             var now = DateTimeOffset.UtcNow;
             if (now >= nextHealth)
             {
-                usage = usage with { Health = Health.Inspect() };
+                usage = usage with { Health = Health.Inspect(files) };
                 nextHealth = now.AddMinutes(1);
             }
             var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;

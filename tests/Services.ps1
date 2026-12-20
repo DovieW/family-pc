@@ -5,7 +5,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $path = (Resolve-Path 'artifacts').Path
 Copy-Item 'ops\*.ps1' $path
 . "$path\Common.ps1"
-if ((Test-Path $root) -or (Test-Path $program) -or (Get-Service $api,$worker -ErrorAction SilentlyContinue)) { throw 'Dirty machine.' }
+if ((Test-Path $root) -or (Test-Path $program) -or (Get-Service $api,$worker,$care -ErrorAction SilentlyContinue)) { throw 'Dirty machine.' }
 $ip = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Where-Object {
     $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'
 } | Select-Object -First 1 -ExpandProperty IPAddress
@@ -41,7 +41,7 @@ try {
       Where-Object { $_.Message -match 'FamilyPC' } | Select-Object -First 4 -ExpandProperty Message
     throw
 } finally {
-    foreach ($name in @($api,$worker)) {
+    foreach ($name in @($care,$api,$worker)) {
         if (Get-Service $name -ErrorAction SilentlyContinue) {
             Stop-Service $name -ErrorAction SilentlyContinue
             sc.exe delete $name

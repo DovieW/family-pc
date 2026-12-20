@@ -5,6 +5,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using FamilyPC;
+using Microsoft.Win32;
 
 namespace FamilyCompanion;
 
@@ -21,6 +22,7 @@ internal sealed class Companion : ApplicationContext
     private DateTime reminded;
     private bool running, disposed;
     private readonly CancellationTokenSource shutdown = new();
+    private DateTime nextReleaseCheck;
 
     [STAThread]
     private static void Main(string[] args)
@@ -42,13 +44,18 @@ internal sealed class Companion : ApplicationContext
         }
         string roster = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "accounts.txt");
         if (sid == null || !File.Exists(roster) || !File.ReadLines(roster).Contains(sid)) return;
-        using var single = new Mutex(true, @"Local\FamilyPCCompanion", out var first);
-        if (!first) return;
-        using var app = new Companion(sid);
-        Application.Run(app);
+        using var single = new Mutex(false, @"Local\FamilyPCCompanion");
+        try { if (!single.WaitOne(args is ["--refresh"] ? 12000 : 0)) return; }
+        catch (AbandonedMutexException) { /* The previous companion exited. */ }
+        try
+        {
+            using var app = new Companion(sid, args is ["--refresh"]);
+            Application.Run(app);
+        }
+        finally { single.ReleaseMutex(); }
     }
 
-    private Companion(string sid)
+    private Companion(string sid, bool refresh)
     {
         pipe = "FamilyPC-" + sid;
         dashboard = new ChildPanel();
@@ -57,10 +64,32 @@ internal sealed class Companion : ApplicationContext
         icon.Click += async (_,_) => { dashboard.Show(); dashboard.Activate(); await Poll(); };
         timer.Tick += async (_,_) => await Poll();
         timer.Start();
-        dashboard.Show();
+        if (!refresh) dashboard.Show();
+        else _ = dashboard.Handle;
         var sessionToken = shutdown.Token;
         _ = Task.Run(() => ScreenSharing.Listen(sid,dashboard,sessionToken),sessionToken);
-        icon.ShowBalloonTip(12000, "Family PC", "Your family can see time and app names. History stays on this PC permanently. Click here for your dashboard.", ToolTipIcon.Info);
+        if (!refresh) icon.ShowBalloonTip(12000, "Family PC", "Your family can see time and app names. History stays on this PC permanently. Click here for your dashboard.", ToolTipIcon.Info);
+    }
+
+    private void RefreshRelease()
+    {
+        if (DateTime.UtcNow < nextReleaseCheck || !dashboard.SafeToRefresh) return;
+        nextReleaseCheck = DateTime.UtcNow.AddSeconds(25);
+        try
+        {
+            using var config = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\FamilyPC");
+            if (config?.GetValue("ActiveRelease") is not string id || !Guid.TryParseExact(id,"N",out _)) return;
+            // The registry pointer is written by the installer only after the
+            // replacement passed its health checks. No pipe input can choose a path.
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"FamilyPC");
+            var path = Path.Combine(root,id,"FamilyCompanion.exe");
+            if (path.Equals(Application.ExecutablePath,StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(path) || !File.Exists(Path.Combine(root,id,"accounts.txt"))) return;
+            using var next = Process.Start(new ProcessStartInfo(path,"--refresh") { UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(path)! });
+            if (next != null) ExitThread();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        { dashboard.Feedback("The update needs another sign-in to finish."); }
     }
 
     private async Task Poll(string? kind = null, string? value = null)
@@ -98,6 +127,7 @@ internal sealed class Companion : ApplicationContext
             dashboard.SetSharing(reply.ShareMode);
             if (reply.Panel != null) dashboard.Display(reply.Panel);
             if (reply.Feedback != null) dashboard.Feedback(reply.Feedback);
+            if (kind == null) RefreshRelease();
             if (reply.Minimize && window != IntPtr.Zero && window == GetForegroundWindow())
             {
                 ShowWindowAsync(window, 6);
