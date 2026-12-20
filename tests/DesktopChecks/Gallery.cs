@@ -5,8 +5,10 @@ using FormControl = System.Windows.Forms.Control;
 
 internal static class Gallery
 {
-    [DllImport("user32.dll")] private static extern IntPtr GetActiveWindow();
-    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr dialog,uint what);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    private delegate bool SameThreadWindow(IntPtr window,IntPtr param);
+    [DllImport("user32.dll")] private static extern bool EnumThreadWindows(uint id,SameThreadWindow visit,IntPtr data);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr dialog,System.Text.StringBuilder name,int capacity);
     [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr dialog,int id);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr dialog,out Rectangle bounds);
     [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr dialog,uint code,IntPtr param,IntPtr detail);
@@ -16,13 +18,27 @@ internal static class Gallery
     // a bitmap. Never read pixels from a display. Always answer No or OK.
     private static void ExampleDialog(Form owner,string name,Action show,int answer=7)
     {
+        Console.WriteLine("Starting "+name);
         owner.Activate();
+        var thread=GetCurrentThreadId();
+        var ticks=0;
         using var capture=new System.Windows.Forms.Timer { Interval=250 };
         bool completed=false;
         capture.Tick+=(_,_)=>{
-            var dialog=GetActiveWindow();
-            if(dialog==IntPtr.Zero || dialog==owner.Handle || GetWindow(dialog,4)!=owner.Handle ||
-               GetDlgItem(dialog,answer)==IntPtr.Zero) return;
+            if(++ticks>24) throw new TimeoutException("No test dialog "+name);
+            // Hosted CI may not give the test window foreground activation.
+            IntPtr dialog=IntPtr.Zero;
+            EnumThreadWindows(thread,(window,_)=>{
+                var kind=new System.Text.StringBuilder(128);
+                GetClassName(window,kind,kind.Capacity);
+                if (kind.ToString()=="#32770" && GetDlgItem(window,answer)!=IntPtr.Zero)
+                {
+                    dialog=window;
+                    return false;
+                }
+                return true;
+            },IntPtr.Zero);
+            if(dialog==IntPtr.Zero) return;
             capture.Stop();
             try
             {
@@ -39,11 +55,12 @@ internal static class Gallery
                 bitmap.Save("screens/"+name+".png",System.Drawing.Imaging.ImageFormat.Png);
                 completed=true;
             }
-            finally { PostMessageW(dialog,0x0111,(IntPtr)answer,IntPtr.Zero); }
+            finally { PostMessageW(GetDlgItem(dialog,answer),0x00F5,IntPtr.Zero,IntPtr.Zero); } // BM_CLICK
         };
         capture.Start();
         show();
         if(!completed) throw new Exception("Expected a sample dialog for "+name);
+        Console.WriteLine("Completed "+name);
     }
     private static IEnumerable<T> Find<T>(FormControl root) where T:FormControl
     {
