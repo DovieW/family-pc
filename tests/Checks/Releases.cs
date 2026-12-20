@@ -40,6 +40,7 @@ internal static class ReleaseTests
         check(settings.InWindow(2) && settings.InWindow(4) && !settings.InWindow(5) && !settings.InWindow(1),"local safe-window boundaries");
         var midnight=settings with { StartHour=22,EndHour=3 };
         check(midnight.InWindow(23) && midnight.InWindow(2) && !midnight.InWindow(12),"cross-midnight window");
+        check(midnight.InWindow(22) && !midnight.InWindow(3),"overnight maintenance includes start and excludes end");
         var clock=new Clock();
         var quiet=new QuietTime(clock);
         bool ready=false;
@@ -49,10 +50,18 @@ internal static class ReleaseTests
         clock.Seconds+=700;
         check(!quiet.Ready(settings,3,false),"wake from sleep starts new quiet period");
         check(!quiet.Ready(settings,10,false),"daytime activation deferred");
+        var shortWindow=settings with {QuietMinutes=1};
+        clock.Seconds=0;
+        check(!quiet.Ready(shortWindow,3,false),"first observation starts quiet interval");
+        clock.Seconds=45;
+        check(!quiet.Ready(shortWindow,3,false),"45 seconds is still inside the observation limit");
+        clock.Seconds=60;
+        check(quiet.Ready(shortWindow,3,false),"45-second gap keeps the original quiet start");
         if (rulesOnly) return;
         using var key=RSA.Create(3072);
         settings=settings with {PublicKey=key.ExportSubjectPublicKeyInfoPem()};
         settings.Validate();
+        check(Refused(()=>(settings with {EndHour=settings.StartHour}).Validate()),"equal maintenance hours are invalid");
         check(Refused(()=>(settings with {Repository="example/../../other"}).Validate()),"fixed GitHub repository syntax");
         byte[] bytes=[1,2,3,4,5];
         var info=new ReleaseInfo(1,"FamilyPC-win-x64",settings.Repository,"1.2.3",bytes.Length,Convert.ToHexString(SHA256.HashData(bytes)));

@@ -13,7 +13,7 @@ async page => {
   await layout(390);
   await click('Pause');
   await click('Pause computer time');
-  await text('Paused');
+  await page.locator('.hero').getByText('Paused',{exact:true}).waitFor({timeout:4000});
   await click('Resume');
   await text('Now · Microsoft Edge');
   await click('Add time');
@@ -23,7 +23,7 @@ async page => {
   await click('Remove today’s extra time');
   await page.getByText(/left · \+15m/).waitFor({state:'hidden',timeout:4000});
   await click('Noah');
-  await text('Paused');
+  await page.locator('.hero').getByText('Paused',{exact:true}).waitFor({timeout:4000});
   await click('Mia');
   await click('History');
   await text('Time by app');

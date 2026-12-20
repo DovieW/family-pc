@@ -12,10 +12,13 @@ var bin=Path.GetFullPath("tests/Checks/bin/Release/net10.0");
 var workers=Math.Clamp(Environment.ProcessorCount/3,1,4);
 var output=Directory.CreateDirectory("artifacts/mutations");
 var entries=new ConcurrentBag<Result>();
-var scratch=Directory.CreateTempSubdirectory("family-pc-tests-");
 var timer=Stopwatch.StartNew();
 var stamp=DateTimeOffset.UtcNow;
 var options=new JsonSerializerOptions(JsonSerializerDefaults.Web){WriteIndented=true};
+var findings=JsonSerializer.Deserialize<Finding[]>(File.ReadAllText("tests/Mutations/findings.json"),options)!;
+if (findings.DistinctBy(x=>x.Id).Count()!=findings.Length || findings.Any(f=>!f.Valid()))
+    throw new InvalidDataException("Each finding needs a unique ID, survivor, reproduction, resolution and distinct red and green commits.");
+var scratch=Directory.CreateTempSubdirectory("family-pc-tests-");
 try
 {
     var slots=Enumerable.Range(0,workers).Select(i=>scratch.CreateSubdirectory($"run{i}").FullName).ToArray();
@@ -32,7 +35,9 @@ try
             File.Copy(file,Path.Combine(slot,native,Path.GetFileName(file)));
     }
 
-    await Baseline(slots[0],"release build");
+    await Baseline(slots[0],"release build",findings);
+    var verified=findings.Select(f=>f.Id).ToArray();
+    Console.WriteLine($"Verified mutation-led bugs to date: {verified.Length}");
     foreach(var project in new[]{"FamilyCore","FamilyPC"})
     {
         string dir=Path.Combine("src",project);
@@ -79,10 +84,18 @@ try
     if (entries.IsEmpty) throw new ArgumentException("No matching mutations.");
     var ordered=entries.OrderBy(r=>r.File).ThenBy(r=>r.Offset).ThenBy(r=>r.To).ToArray();
     var counts=ordered.GroupBy(r=>r.Status).ToDictionary(g=>g.Key,g=>g.Count());
+    var reproduced=verified.Where(id=>ordered.Any(r=>r.Status=="killed" &&
+        r.Detail.StartsWith($"Exception {id}  ",StringComparison.Ordinal))).ToArray();
     var report=Path.Combine(output.FullName,$"{stamp:yyyyMMdd-HHmmss-fff}.json");
-    File.WriteAllText(report,JsonSerializer.Serialize(new{stamp,seconds=timer.Elapsed.TotalSeconds,counts,results=ordered},options));
+    File.WriteAllText(report,JsonSerializer.Serialize(new{stamp,seconds=timer.Elapsed.TotalSeconds,counts,
+        verifiedBugs=verified.Length,findingIds=verified,reproduced,results=ordered},options));
     Console.WriteLine($"{string.Join(", ",counts.Select(k=>$"{k.Key} {k.Value}"))} in {timer.Elapsed.TotalSeconds:F1}s\n{report}");
     if (ordered.Any(r=>r.Status is "timeout" or "error")) Environment.ExitCode=2;
+    if (args.Length==0 && reproduced.Length!=verified.Length)
+    {
+        Console.Error.WriteLine("Missing regression replays for "+string.Join(", ",verified.Except(reproduced)));
+        Environment.ExitCode=3;
+    }
 }
 finally { scratch.Delete(true); }
 
@@ -93,14 +106,14 @@ static string? Emit(CSharpCompilation compiler,string path)
     return build.Success?null:build.Diagnostics.First(d=>d.Severity==DiagnosticSeverity.Error).ToString();
 }
 
-static async Task Baseline(string slot,string label)
+static async Task Baseline(string slot,string label,Finding[]? ledger=null)
 {
-    var result=await Run(slot);
+    var result=await Run(slot,ledger);
     if (result.Status!="survived") throw new InvalidOperationException($"Baseline {label} failed. {result.Detail}");
     Console.WriteLine($"Green baseline for {label}");
 }
 
-static async Task<Verdict> Run(string slot)
+static async Task<Verdict> Run(string slot,Finding[]? ledger=null)
 {
     using var child=Process.Start(new ProcessStartInfo("dotnet")
     {
@@ -119,7 +132,12 @@ static async Task<Verdict> Run(string slot)
         return new("timeout","20 seconds exceeded");
     }
     string detail=(await error).Split('\n')[0].Trim();
-    bool passed=(await output).TrimEnd().EndsWith("checks passed",StringComparison.Ordinal);
+    var log=await output;
+    bool passed=log.TrimEnd().EndsWith("checks passed",StringComparison.Ordinal);
+    if (passed && ledger!=null)
+        foreach(var entry in ledger)
+            if (!log.Split('\n').Any(line=>line.StartsWith($"PASS  {entry.Id}  ",StringComparison.Ordinal)))
+                return new("error",$"Missing passing regression for {entry.Id}.");
     return child.ExitCode switch
     {
         0 when passed=>new("survived",""),
@@ -129,6 +147,12 @@ static async Task<Verdict> Run(string slot)
 }
 
 record Verdict(string Status,string Detail);
+record Finding(string Id,DateOnly Found,string Survivor,string Failure,string Resolution,string Red,string Green)
+{
+    public bool Valid() => System.Text.RegularExpressions.Regex.IsMatch(Id,@"\AMT-[0-9]{3,}\z") &&
+        Found!=default && !new[]{Survivor,Failure,Resolution}.Any(string.IsNullOrWhiteSpace) &&
+        new[]{Red,Green}.All(hash=>hash.Length==40 && hash.All(char.IsAsciiHexDigit)) && Red!=Green;
+}
 record Result(string File,int Line,int Offset,string From,string To,string Context,string Status,string Detail);
 record Mutation(SyntaxTree Tree,TextSpan Span,string From,string To)
 {

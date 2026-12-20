@@ -1,0 +1,29 @@
+[
+  {
+    "id": "MT-001",
+    "found": "2026-12-20",
+    "survivor": "Meter.cs — round the elapsed sample instead of truncating it",
+    "failure": "Polls at 0, 4.75, 10, 14.75 and 20 seconds charged and recorded 18 seconds. The same truncation charged 15 seconds for a 15.001-second gap.",
+    "resolution": "Check the actual gap first. Carry the fractional remainder only for the same continuous active session.",
+    "red": "3b293bfc3b4a333700154a1f1df9e854a7a5c21f",
+    "green": "77aa28cec020c15cb71f9bc1190e44923fbc6e6e"
+  },
+  {
+    "id": "MT-002",
+    "found": "2026-12-20",
+    "survivor": "History.cs — reverse the first-day ordering and widen the selected day",
+    "failure": "A service using the Thai calendar wrote 2569-12-21 for 2026-12-21. The dashboard returned zero seconds for the original day and selected a future archive start.",
+    "resolution": "Write and look up SQLite date keys with the same invariant Gregorian calendar used to parse the archive.",
+    "red": "3b293bfc3b4a333700154a1f1df9e854a7a5c21f",
+    "green": "77aa28cec020c15cb71f9bc1190e44923fbc6e6e"
+  },
+  {
+    "id": "MT-003",
+    "found": "2026-12-20",
+    "survivor": "Control.cs — shorten a 15-minute USB grant to 14 minutes",
+    "failure": "Granting permanent storage access and then approving an earlier request caused storage to be blocked again after 15 minutes.",
+    "resolution": "Record the approval without replacing a permanent grant with a timer.",
+    "red": "3b293bfc3b4a333700154a1f1df9e854a7a5c21f",
+    "green": "77aa28cec020c15cb71f9bc1190e44923fbc6e6e"
+  }
+]

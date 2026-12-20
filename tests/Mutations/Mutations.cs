@@ -8,8 +8,11 @@ static class Mutations
 {
     private static readonly (string File,string From,string To)[] special =
     [
-        ("Meter.cs","(int)(now - sample.Unbilled).TotalSeconds","(int)Math.Round((now - sample.Unbilled).TotalSeconds)"),
+        // Reintroduce each verified defect in isolation to check the regression suite.
         ("Meter.cs","unbilled = sample.Unbilled.AddSeconds(elapsed);","unbilled = now;"),
+        ("History.cs","day.ToString(\"yyyy-MM-dd\",CultureInfo.InvariantCulture)","day.ToString(\"yyyy-MM-dd\")"),
+        ("Control.cs","accept && !alreadyAllowed","accept"),
+        ("Meter.cs","(int)(now - sample.Unbilled).TotalSeconds","(int)Math.Round((now - sample.Unbilled).TotalSeconds)"),
         ("Meter.cs","date.AddDays(-6)","date.AddDays(-5)"),
         ("Meter.cs","date.AddDays(-6)","date.AddDays(-7)"),
         ("Meter.cs","days.Remove(day);",";"),

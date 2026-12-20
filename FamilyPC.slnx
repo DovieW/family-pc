@@ -7,5 +7,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Checks/Checks.csproj" />
     <Project Path="tests/DesktopChecks/DesktopChecks.csproj" />
+    <Project Path="tests/Mutations/Mutations.csproj" />
   </Folder>
 </Solution>

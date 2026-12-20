@@ -19,7 +19,7 @@ public sealed class Meter(Usage usage, TimeZoneInfo zone)
             // Test the real interval first. Carry fractional time only within a
             // continuous active session so a slightly early poll never loses a second.
             var gap = now - sample.Time;
-            if (gap > TimeSpan.Zero && gap <= TimeSpan.FromSeconds(15))
+            if (gap >= TimeSpan.Zero && gap <= TimeSpan.FromSeconds(15))
             {
                 int elapsed = (int)(now - sample.Unbilled).TotalSeconds;
                 unbilled = sample.Unbilled.AddSeconds(elapsed);
