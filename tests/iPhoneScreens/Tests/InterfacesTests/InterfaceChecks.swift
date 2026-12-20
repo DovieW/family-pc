@@ -39,6 +39,13 @@ final class InterfaceChecks: XCTestCase {
         var hours = [Int](repeating:0,count:24)
         hours[10]=660; hours[12]=660; hours[15]=1320
         parent.report = Report(date:days.last!.date,apps:activity,hours:hours)
+        // A hostless test has no compositor to draw system background blur.
+        // Use UIKit's standard opaque system background during rendering.
+        let appearance=UITabBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        UITabBar.appearance().standardAppearance=appearance
+        UITabBar.appearance().scrollEdgeAppearance=appearance
+        UITabBar.appearance().unselectedItemTintColor = .secondaryLabel
         var windows=[UIWindow]()
         defer { for win in windows { win.isHidden=true; win.rootViewController=nil } }
         @MainActor func snap<V:View>(_ name:String,_ content:V, dark:Bool=false, scroll:Bool=false,wide:Bool=false) async throws {
@@ -48,8 +55,10 @@ final class InterfaceChecks: XCTestCase {
             window.rootViewController = host
             windows.append(window)
             window.makeKeyAndVisible()
+            host.beginAppearanceTransition(true,animated:false)
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
+            host.endAppearanceTransition()
             try await Task.sleep(for:.milliseconds(950))
             @MainActor func take(_ file:String) throws {
                 window.layoutIfNeeded()
@@ -57,14 +66,10 @@ final class InterfaceChecks: XCTestCase {
                 f.scale=2
                 f.opaque=true
                 let renderer=UIGraphicsImageRenderer(bounds:window.bounds,format:f)
-                let image = renderer.image { context in
-                    if !window.drawHierarchy(in:window.bounds,afterScreenUpdates:true) {
-                        window.layer.render(in:context.cgContext)
-                    }
-                }
+                let image = renderer.image { context in window.layer.render(in:context.cgContext) }
                 let png = try XCTUnwrap(image.pngData())
                 try png.write(to:dest.appendingPathComponent(file+".png"))
-                print("VIEW \(file) \(image.size) \(png.count) bytes")
+                print("VIEW \(file) \(image.size) \(png.count) bytes. Presented \(String(describing:host.presentedViewController))")
             }
             try take(name)
             if scroll {
@@ -84,6 +89,7 @@ final class InterfaceChecks: XCTestCase {
                     try take(name+"-lower")
                 }
             }
+            host.dismiss(animated:false)
             window.isHidden=true
             window.rootViewController=nil
         }
@@ -108,7 +114,7 @@ final class InterfaceChecks: XCTestCase {
         parent.selected=activeNoah.id
         try await snap("ios-live",LiveDisplay(parent:parent,child:activeNoah),dark:true)
         try await snap("ios-landscape",LiveDisplay(parent:parent,child:activeNoah),dark:true,wide:true)
-        for view in ["waiting","rules","pause"] {
+        for view in ["waiting","rules","pause","detail"] {
             try await snap("ios-live-"+view,LiveDisplay(fixture:parent,profile:activeNoah,state:view),dark:true)
         }
         parent.home=nil

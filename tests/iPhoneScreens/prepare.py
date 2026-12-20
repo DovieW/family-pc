@@ -21,7 +21,16 @@ source = source[:source.index("    fileprivate func send")] + """
     }
 """ + source[source.index("    private func display"):]
 source = source.replace(".task(id:date) { await parent.history(child.id,date) }","")
-source = source.replace(".task { await receive() }","")
+source = source.replace("@State private var pauseAlert = false",
+                        'private var testAction = ""\n    @State private var pauseAlert = false')
+source = source.replace(".task { await receive() }", """
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.15) {
+                if testAction == "pause" { pauseAlert=true }
+                if testAction == "rules" { sheet=true }
+            }
+        }
+""")
 image = base64.b64encode((root / "docs/preview/child.png").read_bytes()).decode()
 source = source.replace("@State private var frame: UIImage?", '@State private var frame: UIImage? = UIImage(data: Data(base64Encoded:"' + image + '")!)')
 source = source.replace('var note = "Connecting to the PC…"','var note = "Live · No recording"')
@@ -35,8 +44,11 @@ extension LiveDisplay {
             _frame = State(initialValue: nil)
             _note = State(initialValue: "Waiting for permission on the PC…")
         }
-        _pauseAlert = State(initialValue: state == "pause")
-        _sheet = State(initialValue: state == "rules")
+        testAction=state
+        if state=="detail" {
+            _quality = State(initialValue:"detail")
+            _scale = State(initialValue:2.0)
+        }
     }
 }
 struct PreviewRoot: View {
