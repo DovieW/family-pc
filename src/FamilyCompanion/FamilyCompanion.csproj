@@ -11,6 +11,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DesktopChecks" />
     <ProjectReference Include="../FamilyCore/FamilyCore.csproj" />
   </ItemGroup>
 </Project>

@@ -7,7 +7,7 @@ public sealed record Slice(string Child, DateOnly Day, int Hour, string App, int
 public sealed record AppTime(string App, int Seconds);
 public sealed record HistoryDay(DateOnly Date, AppTime[] Apps, int[] Hours);
 
-public sealed class History(string path)
+public sealed partial class History(string path)
 {
     private SqliteConnection Open(bool writable)
     {
@@ -26,7 +26,7 @@ public sealed class History(string path)
         using var transaction = db.BeginTransaction();
         using var cmd = db.CreateCommand();
         cmd.Transaction = transaction;
-        cmd.CommandText = """
+        cmd.CommandText = RequestTables + """
             CREATE TABLE IF NOT EXISTS live (id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS activity (
                 child TEXT NOT NULL, day TEXT NOT NULL, hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),

@@ -9,9 +9,12 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
     {
         var zone = device.Zone();
         var usage = files.LoadUsage();
+        files.History.Save(usage, [], DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime));
+        int answeredRevision = 0;
         List<Slice> pending = [];
         var meter = new Meter(usage, zone);
         var policy = files.LoadPolicy(device);
+        var nextHealth = DateTimeOffset.MinValue;
         var prior = new Dictionary<string, Reading>();
         var notified = new HashSet<string>();
         var fiveMinuteWarning = new HashSet<string>();
@@ -19,6 +22,11 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
         do
         {
             var now = DateTimeOffset.UtcNow;
+            if (now >= nextHealth)
+            {
+                usage = usage with { Health = Health.Inspect() };
+                nextHealth = now.AddMinutes(1);
+            }
             var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;
             var readings = new Dictionary<string, Reading>();
             try
@@ -27,6 +35,11 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 policy = files.LoadPolicy(device);
             }
             catch (Exception e) { log.LogError(e, "Invalid policy. Keeping last known rules."); }
+            if (policy.Revision != answeredRevision)
+            {
+                files.History.RecordAnswers(policy);
+                answeredRevision = policy.Revision;
+            }
             ConsoleSession? session = null;
             bool failed = false;
             try { session = ConsoleSession.Read(); }
@@ -48,11 +61,14 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                     foreach (var slice in pending.Where(s => s.Child == child.Id && s.Day == date))
                         seconds[slice.App] = seconds.GetValueOrDefault(slice.App) + slice.Seconds;
                 }
-                link.Set(child.Id, AppState.Calculate(rule, decision, seconds, device.Enforce));
+                link.Set(child.Id, AppState.Calculate(rule, decision, seconds, device.Enforce), rule, decision);
                 string web;
                 string? warning = failed ? "Cannot read the Windows session." : null;
                 try { web = Browsers.Sync(child, rule, device.Enforce); }
                 catch (Exception e) { web = "error"; log.LogError(e, "Browser policy failed"); }
+                string storage;
+                try { storage = Storage.Sync(child, rule.StorageBlocked(now), device.Enforce); }
+                catch (Exception e) { storage = "error"; log.LogError(e, "Removable storage policy failed"); }
                 if (state is "active" or "idle")
                 {
                     try
@@ -74,7 +90,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                     catch (Exception e) { warning = "Windows could not apply a session action."; log.LogError(e, "Session action failed"); }
                 }
                 else notified.Remove(child.Id);
-                readings[child.Id] = new(state, web, warning, app, connected);
+                readings[child.Id] = new(state, web, warning, app, connected, storage);
             }
             if (usage.Revision != policy.Revision || now - usage.Updated >= TimeSpan.FromSeconds(15) ||
                 readings.Any(r => !Equals(prior.GetValueOrDefault(r.Key), r.Value)))

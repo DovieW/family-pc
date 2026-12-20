@@ -1,17 +1,13 @@
-using System;
 using System.Diagnostics;
-using System.Drawing;
-using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Forms;
+using System.Text.Json;
+using FamilyPC;
 
 namespace FamilyCompanion;
 
-// Runs visibly as the enrolled user. The service receives just an executable name.
 internal sealed class Companion : ApplicationContext
 {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -19,21 +15,35 @@ internal sealed class Companion : ApplicationContext
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
 
     private readonly NotifyIcon icon;
+    private readonly ChildPanel dashboard;
     private readonly string pipe;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
-    private string status = "Waiting for Family PC.";
     private DateTime reminded;
+    private bool running, disposed;
+    private readonly CancellationTokenSource shutdown = new();
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        ApplicationConfiguration.Initialize();
         using var identity = WindowsIdentity.GetCurrent();
         var sid = identity.User?.Value;
-        if (sid == null || !Array.Exists(File.ReadAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-            "accounts.txt")), line => line == sid)) return;
-        using var single = new System.Threading.Mutex(true, @"Local\FamilyPCCompanion", out var first);
+        if (args is ["--admin"])
+        {
+            if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            {
+                try { Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--admin") { UseShellExecute=true, Verb="runas" })?.Dispose(); }
+                catch (System.ComponentModel.Win32Exception) { }
+                return;
+            }
+            using var admin = new AdminPanel(new Files(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"FamilyPC")));
+            Application.Run(admin);
+            return;
+        }
+        string roster = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "accounts.txt");
+        if (sid == null || !File.Exists(roster) || !File.ReadLines(roster).Contains(sid)) return;
+        using var single = new Mutex(true, @"Local\FamilyPCCompanion", out var first);
         if (!first) return;
-        Application.EnableVisualStyles();
         using var app = new Companion(sid);
         Application.Run(app);
     }
@@ -41,62 +51,82 @@ internal sealed class Companion : ApplicationContext
     private Companion(string sid)
     {
         pipe = "FamilyPC-" + sid;
+        dashboard = new ChildPanel();
+        dashboard.Send += async (kind,value) => await Poll(kind,value);
         icon = new NotifyIcon { Icon = SystemIcons.Information, Text = "Family PC · Activity is measured", Visible = true };
-        icon.Click += (_, _) => Explain();
-        timer.Tick += async (_, _) =>
-        {
-            timer.Stop();
-            try { await Poll(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception)
-            {
-                status = "Cannot reach Family PC. Ask a parent to check the service.";
-                icon.Text = "Family PC · Waiting for connection";
-            }
-            finally { timer.Start(); }
-        };
+        icon.Click += async (_,_) => { dashboard.Show(); dashboard.Activate(); await Poll(); };
+        timer.Tick += async (_,_) => await Poll();
         timer.Start();
-        Explain();
+        dashboard.Show();
+        icon.ShowBalloonTip(12000, "Family PC", "Your family can see time and app names. History stays on this PC permanently. Click here for your dashboard.", ToolTipIcon.Info);
     }
 
-    private void Explain() => icon.ShowBalloonTip(15000, "Family PC", "Your family can see active time and app names on this computer. History is kept permanently. No screen images or typed text are recorded. " + status, ToolTipIcon.Info);
-
-    private async Task Poll()
+    private async Task Poll(string? kind = null, string? value = null)
     {
-        var window = GetForegroundWindow();
-        var label = "";
-        if (window != IntPtr.Zero && GetWindowThreadProcessId(window, out var pid) != 0)
+        if (running || disposed)
         {
-            using var process = Process.GetProcessById((int)pid);
-            label = process.ProcessName;
+            if (kind != null) dashboard.Feedback("Checking time. Try again in a moment.");
+            return;
         }
-        string response = await Task.Run(() =>
+        running = true;
+        try
         {
-            using var link = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.None,
-                TokenImpersonationLevel.Identification);
-            link.Connect(1500);
-            var request = Encoding.UTF8.GetBytes(label + "\n");
-            link.Write(request, 0, request.Length);
-            using var reader = new StreamReader(link);
-            return reader.ReadLine() ?? throw new IOException();
-        });
-        var fields = response.Split('|');
-        if (fields.Length != 2 || !int.TryParse(fields[1], out int minutes)) throw new IOException();
-        status = minutes + " minutes of PC time left today.";
-        icon.Text = "Family PC · " + status;
-        if (fields[0] == "limit" && window != IntPtr.Zero && window == GetForegroundWindow())
-        {
-            ShowWindowAsync(window, 6); // SW_MINIMIZE. Leave unsaved work intact.
-            if (DateTime.UtcNow - reminded > TimeSpan.FromSeconds(15))
+            var window = GetForegroundWindow();
+            string? label = null;
+            if (window != IntPtr.Zero && GetWindowThreadProcessId(window, out var pid) != 0)
             {
-                reminded = DateTime.UtcNow;
-                icon.ShowBalloonTip(8000, "App unavailable", "This app is blocked or out of time. Ask a parent to change its limit.", ToolTipIcon.Info);
+                try
+                {
+                    using var process = Process.GetProcessById((int)pid);
+                    label = process.ProcessName;
+                }
+                catch (Exception e) when (e is InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception) { }
+            }
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            await using var link = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+            await link.ConnectAsync(1500,timeout.Token);
+            var request = new ChildMessage(label, kind, value, dashboard.Visible);
+            await link.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request)+"\n"),timeout.Token);
+            using var reader = new StreamReader(link);
+            string raw = await reader.ReadLineAsync(timeout.Token) ?? throw new IOException();
+            var reply = JsonSerializer.Deserialize<ChildReply>(raw) ?? throw new IOException();
+            if (disposed) return;
+            icon.Text = "Family PC · " + (int)Math.Ceiling(reply.Remaining/60.0) + " minutes left today";
+            if (reply.Panel != null) dashboard.Display(reply.Panel);
+            if (reply.Feedback != null) dashboard.Feedback(reply.Feedback);
+            if (reply.Minimize && window != IntPtr.Zero && window == GetForegroundWindow())
+            {
+                ShowWindowAsync(window, 6);
+                if (DateTime.UtcNow - reminded > TimeSpan.FromSeconds(15))
+                {
+                    reminded = DateTime.UtcNow;
+                    icon.ShowBalloonTip(8000, "App unavailable", "This app is blocked or out of time. Click here to ask a parent.", ToolTipIcon.Info);
+                }
             }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or OperationCanceledException or JsonException)
+        {
+            if (!disposed)
+            {
+                dashboard.Feedback("Waiting for the PC service. Check that your request appears below before retrying.");
+                icon.Text = "Family PC · Waiting for connection";
+            }
+        }
+        finally { running = false; }
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Dispose(); icon.Dispose(); }
+        if (disposing && !disposed)
+        {
+            disposed = true;
+            shutdown.Cancel();
+            timer.Dispose();
+            icon.Dispose();
+            dashboard.Dispose();
+            shutdown.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

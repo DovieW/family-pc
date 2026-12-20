@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
+using System.Text.Json;
 
 namespace FamilyPC;
 
@@ -22,16 +23,40 @@ public record AppState(int Remaining, HashSet<string> Restricted)
 }
 
 [SupportedOSPlatform("windows")]
-public sealed class CompanionLink(Device device, ILogger<CompanionLink> log) : BackgroundService
+public sealed class CompanionLink(Device device, Files files, ILogger<CompanionLink> log) : BackgroundService
 {
     private readonly ConcurrentDictionary<string,(DateTimeOffset At, string? App)> reports = new();
-    private readonly ConcurrentDictionary<string, AppState> rules = new();
+    private readonly ConcurrentDictionary<string, (AppState Limits, Rule Rule, Decision Decision)> rules = new();
 
     public (bool Online, string? App) Recent(string id, DateTimeOffset time) =>
         reports.TryGetValue(id, out var result) && (time - result.At).TotalSeconds is >= -1 and <= 8
         ? (true, result.App) : (false, null);
 
-    public void Set(string id, AppState state) => rules[id] = state;
+    public void Set(string id, AppState state, Rule rule, Decision decision) => rules[id] = (state, rule, decision);
+
+    private ChildReply Handle(Child child, ChildMessage message)
+    {
+        string? app = null;
+        if (!string.IsNullOrWhiteSpace(message.Program))
+        {
+            try { app = Guard.App(message.Program); }
+            catch (InvalidDataException) { }
+        }
+        var now = DateTimeOffset.UtcNow;
+        reports[child.Id] = (now, app);
+        if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.");
+        var (limits, rule, decision) = status;
+        string? feedback = null;
+        if (message.Kind != null)
+        {
+            try { feedback = files.History.Submit(child.Id, message.Kind, message.Value, now); }
+            catch (InvalidDataException e) { feedback = e.Message; }
+        }
+        var panel = message.Panel ? new ChildView(child.Name, device.Enforce, decision.Reason, limits.Remaining,
+            decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
+            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers)) : null;
+        return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel);
+    }
 
     protected override Task ExecuteAsync(CancellationToken token) =>
         Task.WhenAll(device.Children.Select(c => Listen(c, token)));
@@ -55,7 +80,7 @@ public sealed class CompanionLink(Device device, ILogger<CompanionLink> log) : B
                 await server.WaitForConnectionAsync(token);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(3));
-                var buffer = new byte[256];
+                var buffer = new byte[1024];
                 int count = 0;
                 while (count < buffer.Length)
                 {
@@ -64,20 +89,24 @@ public sealed class CompanionLink(Device device, ILogger<CompanionLink> log) : B
                     count += n;
                     if (buffer[count-1] == 10) break;
                 }
-                string? app = null;
-                if (count > 1 && count < buffer.Length && buffer[count-1] == 10)
+                if (count <= 1 || buffer[count-1] != 10) continue;
+                string output;
+                if (buffer[0] == (byte)'{')
                 {
-                    try { app = Guard.App(Encoding.UTF8.GetString(buffer, 0, count-1)); }
-                    catch (InvalidDataException) { } // Keep unknown executables unattributed.
+                    var message = JsonSerializer.Deserialize<ChildMessage>(buffer.AsSpan(0,count-1), Files.Json);
+                    if (message == null) continue;
+                    output = JsonSerializer.Serialize(Handle(child,message));
                 }
-                reports[child.Id] = (DateTimeOffset.UtcNow, app);
-                rules.TryGetValue(child.Id, out var state);
-                var action = app != null && state?.Restricted.Contains(app) == true ? "limit" : "ok";
-                var message = action + "|" + Math.Ceiling((state?.Remaining ?? 0) / 60.0) + "\n";
-                await server.WriteAsync(Encoding.ASCII.GetBytes(message), timeout.Token);
+                else
+                {
+                    var result = Handle(child,new ChildMessage(Encoding.UTF8.GetString(buffer,0,count-1)));
+                    output = (result.Minimize ? "limit|" : "ok|") + Math.Ceiling(result.Remaining/60.0);
+                }
+                await server.WriteAsync(Encoding.UTF8.GetBytes(output + "\n"), timeout.Token);
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (JsonException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
             {
                 log.LogWarning("Companion connection unavailable");
                 await Task.Delay(1000,token);

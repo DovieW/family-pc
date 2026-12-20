@@ -203,7 +203,9 @@ function today() {
   const list = el('section','card rows',button('row',() => navigate('history'),el('span','desc','Apps today'),icon('right')));
   if (!most.length) list.append(info('No active time recorded yet.'));
   for (const entry of most) list.append(appRow(entry));
-  return [hero, actions, week(), list, summary, info('Counts active console time. After 3 minutes without input, time stops counting.')];
+  const pending = child.requests.filter(w => w.status === 'pending');
+  const inbox = pending.length ? [requestList(pending)] : [];
+  return [hero, actions, ...inbox, week(), list, summary, info('Counts active console time. After 3 minutes without input, time stops counting.')];
 }
 function field(label, name, type, value, options={}) {
   const input = Object.assign(el('input'),{name,type,value,required:true},options);
@@ -265,7 +267,9 @@ function rules() {
   for (const [app,limit] of Object.entries(child.apps)) apps.append(row('apps',appName(app),
     limit ? duration(limit) + ' per day' : 'Blocked',() => appLimit(app)));
   if (!Object.keys(child.apps).length) apps.append(info('No app limits. Pick an app in History or add one by name.'));
-  return [el('h1','','Time limits'), plans,
+  const usb = el('section','card rows',row('devices','Removable storage',child.storageBlocked ? 'Blocked in rules' :
+    child.allowStorageUntil ? 'Allowed until '+ dateTime(child.allowStorageUntil) : 'Allowed in rules', storageDialog));
+  return [el('h1','','Time limits'), plans,usb,
     el('div','spread',el('h2','','App limits'),button('secondary',()=>appLimit(),icon('plus'),'Add app')),apps,
     el('h2','','Website access'),el('div','card rows',row('web',mode ? 'Approved sites only' : 'Allow except blocked sites',
       'Change browsing mode',() => confirm('Switch browsing mode?', mode ? 'This opens the web except for blocked sites. More specific approvals may override blocks.' : 'Only approved sites will load. Review the list first.',
@@ -299,7 +303,10 @@ function devices() {
     list.append(button('row', () => confirm('Remove device?', 'It will need a new pairing code.', 'Remove access', revoke),
       el('span','desc', p.current ? 'This device' : 'Paired phone', sub('Added ' + dateTime(p.paired))), icon('right')));
   }
-  return [el('h1','','Devices'), pc, list, info('The PC keeps usage history permanently. No screenshots, keystrokes or browser history are collected.')];
+  const health = el('section','card',el('h2','','PC health'));
+  for (const [label,value] of Object.entries(data.health ?? {})) health.append(row('devices',label,value));
+  if (!data.health) health.append(info(data.demo ? 'The installed worker checks power, SSH, Tailscale, available disk space and Windows application control.' : 'No current health report.'));
+  return [el('h1','','Devices'), pc, health, list, info('The PC keeps usage history permanently. No screenshots, keystrokes or browser history are collected.')];
 }
 function render() {
   if (!data) return;
@@ -314,6 +321,7 @@ function render() {
   else if (!data.applied) warnings.push('Saved. Waiting for Windows to read the change.');
   if (child.reading?.state === 'active' && !child.reading.companion) warnings.push('The app companion is offline. App limits and app names are unavailable.');
   if (child.reading?.warning) warnings.push(child.reading.warning);
+  if (['conflict','error'].includes(child.reading?.storage)) warnings.push('Removable storage rules need review.');
   if (['error','conflict','retained'].includes(child.reading?.web)) warnings.push('Review browser rules in Devices.');
   $('#notice').textContent = warnings.join(' ');
   const people = $('#people');
@@ -323,6 +331,13 @@ function render() {
     if (c.reading?.state === 'active') avatar.classList.add('online');
     avatar.setAttribute('aria-hidden','true');
     const b = button('',() => {child = c; render(); if (tab === "history") refresh(true);},avatar,c.name);
+    const count = c.requests.filter(w => w.status === 'pending').length;
+    if (count) {
+      const badge = el('span','pending',String(count));
+      badge.setAttribute('aria-hidden','true');
+      b.append(badge);
+      b.title = count + ' pending';
+    }
     b.setAttribute('aria-pressed',String(c === child));
     return b;
   }));
@@ -412,6 +427,38 @@ function historyPage() {
     });
     card.append(times);
   }
-  return [...nodes,card,...(report.apps.length ? [el('h2','','Time by app'),list] : []),
+  return [...nodes,card,...(child.requests.length ? [requestList(child.requests)] : []),...(report.apps.length ? [el('h2','','Time by app'),list] : []),
     info('History stays on this PC with no automatic deletion. App names come from the Windows companion. Missing names appear as unattributed time.')];
+}
+
+function storageDialog() {
+  const stack = el('div','stack',info('This controls removable storage for ' + child.name + ' only. Windows may require reconnecting the drive or signing in again.'));
+  if (child.storageBlocked) {
+    stack.append(button('primary',()=>update({action:'usb',minutes:15},'15 minutes of storage access saved'),'Allow for 15 minutes'),
+      button('secondary',()=>update({action:'usb',paused:false},'Storage access allowed'),'Allow until blocked'));
+  } else stack.append(button('primary',()=>update({action:'usb',paused:true},'Storage blocked in rules'),'Block storage'));
+  modal('Removable storage',stack);
+}
+function requestList(wishes) {
+  const section = el('section','card',el('h2','','Requests'));
+  for (const wish of wishes) {
+    const description = {
+      time:'15 more minutes today', usb:'Use storage for 15 minutes', app:'Remove the limit for ' + wish.target,
+      site:'Approve ' + wish.target, install:'Install ' + wish.target
+    }[wish.kind];
+    const detail = dateTime(wish.updated) + (wish.reminders ? ' · Nudged ' + wish.reminders + '×' : '');
+    const item = el('div','wish',el('h3','',description),sub(detail));
+    if (wish.status === 'pending') {
+      const decide = approved => {
+        const action = approved ? 'approve':'decline';
+        const note = approved && wish.kind === 'install' ? ' An adult must still install the program on the PC.' : '';
+        confirm((approved?'Approve':'Decline') + ' for ' + child.name + '?',description + '.' + note,
+          approved ? 'Approve request' : 'Decline request', () =>
+            update({action,requestId:wish.id},approved ? 'Request approved' : 'Request declined'));
+      };
+      item.append(el('div','actions',button('primary',()=>decide(true),'Approve'),button('secondary',()=>decide(false),'Decline')));
+    } else item.append(info(wish.status === 'adult needed' ? 'Approved · Adult installation required' : wish.status));
+    section.append(item);
+  }
+  return section;
 }

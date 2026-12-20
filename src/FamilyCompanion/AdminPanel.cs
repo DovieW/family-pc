@@ -1,0 +1,235 @@
+using FamilyPC;
+using Microsoft.Win32;
+using System.Diagnostics;
+using Controller = FamilyPC.Control;
+
+namespace FamilyCompanion;
+
+internal sealed class AdminPanel : Form
+{
+    private readonly Files files;
+    private readonly Device device;
+    private readonly Controller parent;
+    private readonly ComboBox people = new() { DropDownStyle=ComboBoxStyle.DropDownList, Width=190, AccessibleName="Child" };
+    private readonly Label title = Ui.Text("Family PC",20,true);
+    private readonly Label state = Ui.Text("Checking Windows…");
+    private readonly Label feedback = Ui.Text("");
+    private readonly ListView requests = Ui.List(("Request",330),("Status",130),("Updated",180),("Reminders",100));
+    private readonly ListView current = Ui.List(("Account",160),("State",120),("App",175),("Used",100),("Left",100),("Access",120));
+    private readonly ListView sites = Ui.List(("Website",380),("Access",180));
+    private readonly ListView apps = Ui.List(("Program",360),("Limit",160),("Active today",180));
+    private readonly ListView history = Ui.List(("Application",330),("Time",140));
+    private readonly ListView programs = Ui.List(("Installed program",350),("Publisher",270),("Version",180));
+    private readonly ListView health = Ui.List(("Check",215),("Result",600));
+    private readonly DateTimePicker day = new() { Format=DateTimePickerFormat.Short, Width=155, AccessibleName="Activity date" };
+    private readonly TextBox domain = new() { Width=235, PlaceholderText="example.org", AccessibleName="Domain" };
+    private readonly TextBox app = new() { Width=210, PlaceholderText="mspaint.exe", AccessibleName="Executable name" };
+    private readonly NumericUpDown minutes = new() { Minimum=0, Maximum=1440, Value=30, Width=80, AccessibleName="Daily app minutes" };
+    private readonly Button pause, web, usb;
+    private readonly System.Windows.Forms.Timer refresh = new() { Interval=5000 };
+    private readonly TabControl tabs = new() { Dock=DockStyle.Fill };
+    private int revision;
+    private Rule? selected;
+    private string Id => device.Children[people.SelectedIndex].Id;
+
+    public AdminPanel(Files store)
+    {
+        Ui.Window(this,"Family PC · Administrator",new Size(1010,675));
+        files=store;
+        device=files.LoadDevice();
+        parent=new Controller(device,files,TimeProvider.System,false);
+        people.Items.AddRange(device.Children.Select(c=>c.Name).ToArray());
+        people.SelectedIndex=0;
+        pause=Ui.Button("Pause",()=>Apply("pause",paused:!selected!.Paused),true);
+        web=Ui.Button("Browsing mode",()=>
+        {
+            string mode = selected!.WebMode=="approved" ? "blocked":"approved";
+            if (Confirm(mode=="blocked" ? "Allow the web except for blocked sites?" : "Restrict browsing to approved sites?"))
+                Apply("webMode",mode:mode);
+        });
+        usb=Ui.Button("Storage",()=>Apply("usb",paused:!selected!.StorageBlocked(DateTimeOffset.UtcNow)));
+        var live = Ui.Stack(0,current, Ui.Row(pause,Ui.Button("+15 min",()=>Apply("bonus",15)),
+            Ui.Button("+30 min",()=>Apply("bonus",30)),Ui.Button("Reset extra time",()=>Apply("resetBonus")),
+            Ui.Button("Edit schedule",EditHours)),Ui.Row(usb,Ui.Button("Allow storage for 15 min",()=>Apply("usb",15))),
+            Ui.Text("Select a child before changing rules. USB policy changes may need reconnecting the drive.",9));
+        current.SelectedIndexChanged += (_,_) =>
+        {
+            if (Ui.Selected(current) is { } id)
+                people.SelectedIndex=Array.FindIndex(device.Children,c=>c.Id==id);
+        };
+        var wishes = Ui.Stack(0,requests,Ui.Row(Ui.Button("Approve",()=>Decide(true),true),
+            Ui.Button("Decline",()=>Decide(false))),Ui.Text("Installation requests still require an adult to install the software.",9));
+        var browsing = Ui.Stack(1,Ui.Row(web),sites,Ui.Row(domain,Ui.Button("Approve",()=>Apply("addSite",site:domain.Text),true),
+            Ui.Button("Block",()=>Apply("blockSite",site:domain.Text)),Ui.Button("Remove rule",()=>
+            {
+                if (Ui.Selected(sites) is { } site) Apply(selected!.Sites.Contains(site) ? "removeSite":"unblockSite",site:site);
+            })));
+        sites.SelectedIndexChanged+=(_,_)=>{ if (Ui.Selected(sites) is { } site) domain.Text=site; };
+        var limits = Ui.Stack(0,apps,Ui.Row(app,minutes,Ui.Text("min"),Ui.Button("Limit",()=>Apply("app",(int)minutes.Value,program:app.Text)),
+            Ui.Button("Block",()=>Apply("app",0,program:app.Text)),Ui.Button("Allow",()=>Apply("app",program:app.Text))),
+            Ui.Text("Foreground limits minimize windows. Use Windows application control for launch restrictions.",9));
+        apps.SelectedIndexChanged+=(_,_)=>{ if (Ui.Selected(apps) is { } name) app.Text=name; };
+        var days = Ui.Stack(1,Ui.Row(day,Ui.Button("Show activity",RefreshData)),history);
+        var inventory = Ui.Stack(0,programs, Ui.Row(Ui.Button("Refresh inventory",Inventory),
+            Ui.Button("Windows installed apps",()=>Start("ms-settings:appsfeatures")),
+            Ui.Button("Application control",()=>Start("secpol.msc"))),
+            Ui.Text("Machine-wide uninstall registrations only. Per-user apps and portable programs may be absent.",9));
+        var diagnostics = Ui.Stack(0,health,Ui.Row(Ui.Button("Refresh",RefreshData),
+            Ui.Button("Pair a phone",Pair),Ui.Button("Windows services",()=>Start("services.msc")),
+            Ui.Button("Event log",()=>Start("eventvwr.msc"))));
+        tabs.TabPages.AddRange([Ui.Page("Today",live),Ui.Page("Requests",wishes),Ui.Page("Websites",browsing),
+            Ui.Page("App limits",limits),Ui.Page("History",days),Ui.Page("Programs",inventory),Ui.Page("PC health",diagnostics)]);
+        Controls.Add(Ui.Stack(2,Ui.Row(title,people),state,tabs,feedback));
+        people.SelectedIndexChanged+=(_,_)=>{ domain.Clear(); app.Clear(); RefreshData(); };
+        tabs.SelectedIndexChanged+=(_,_)=>{ if (tabs.SelectedIndex==5) Inventory(); RefreshData(); };
+        day.ValueChanged+=(_,_)=>RefreshData();
+        refresh.Tick+=(_,_)=>RefreshData();
+        Shown+=(_,_)=>{ RefreshData(); refresh.Start(); };
+    }
+
+    private bool Confirm(string message) => MessageBox.Show(this,message,"Family PC · "+people.Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;
+    private void Start(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute=true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception e) { feedback.Text=e.Message; }
+    }
+    private void Pair()
+    {
+        try
+        {
+            string code = new Pairings(files,TimeProvider.System).Issue();
+            MessageBox.Show(this,$"https://{device.Host}:8443\n\n{code[..4]}  {code[4..8]}  {code[8..]}\n\nOne use within ten minutes.","Pair a phone");
+        }
+        catch (Exception e) { feedback.Text=e.Message; }
+    }
+    private void Decide(bool allow)
+    {
+        if (Ui.Selected(requests) is not { } id) { feedback.Text="Select a pending request."; return; }
+        var wish = files.History.Requests(Id,selected?.Answers).FirstOrDefault(w=>w.Id==id && w.Status=="pending");
+        if (wish == null) { feedback.Text="Already answered."; return; }
+        if (Confirm((allow ? "Approve" : "Decline")+" this request?\n"+wish.Description()))
+            Apply(allow?"approve":"decline",request:id);
+    }
+
+    private void Apply(string action, int? amount=null, bool? paused=null,string? site=null,string? program=null,
+        string? mode=null,string? request=null, Plan? school=null, Plan? weekend=null)
+    {
+        try
+        {
+            parent.Apply(Id,new(revision,action,paused,amount,school,weekend,site,program,mode,request));
+            feedback.Text=device.Enforce ? "Saved. Check the Windows report for application." : "Saved in preview.";
+        }
+        catch (StalePolicyException) { feedback.Text="Rules changed elsewhere. Review and retry."; }
+        catch (Exception e) { feedback.Text=e.Message; }
+        RefreshData();
+    }
+
+    private void EditHours()
+    {
+        if (selected==null) return;
+        using var form = new Form();
+        Ui.Window(form,"Schedule · "+people.Text,new Size(700,460));
+        (FlowLayoutPanel,Func<Plan>) Editor(string name,Plan p)
+        {
+            var budget = new NumericUpDown { Minimum=0,Maximum=1440,Value=p.Minutes,Width=90,AccessibleName=name+" minutes" };
+            DateTimePicker Clock(string value) => new() { Format=DateTimePickerFormat.Custom,CustomFormat="HH:mm",ShowUpDown=true,
+                Width=100,Value=DateTime.Today.Add(TimeSpan.Parse(value)) };
+            var from=Clock(p.Start); var until=Clock(p.End);
+            return (Ui.Row(Ui.Text(name),budget,Ui.Text("minutes, from"),from,Ui.Text("to"),until),
+                ()=>new((int)budget.Value,from.Value.ToString("HH:mm"),until.Value.ToString("HH:mm")));
+        }
+        var (a,school)=Editor("Weekdays",selected.School);
+        var (b,weekend)=Editor("Weekends",selected.Weekend);
+        form.Controls.Add(Ui.Stack(3,Ui.Text("Computer hours",18,true),a,b,new Panel(),Ui.Row(
+            Ui.Button("Cancel",form.Close),Ui.Button("Save schedule",()=>form.DialogResult=DialogResult.OK,true))));
+        refresh.Stop();
+        try { if (form.ShowDialog(this)==DialogResult.OK) Apply("schedule",school:school(),weekend:weekend()); }
+        finally { refresh.Start(); }
+    }
+
+    private void Inventory()
+    {
+        var rows = new List<(string,string[])>();
+        foreach (var key in new[]{@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"})
+        {
+            using var root = Registry.LocalMachine.OpenSubKey(key);
+            if (root==null) continue;
+            foreach (string name in root.GetSubKeyNames())
+            {
+                try
+                {
+                    using var entry = root.OpenSubKey(name);
+                    if (entry?.GetValue("DisplayName") is not string title || entry.GetValue("SystemComponent") is 1) continue;
+                    rows.Add((key+name,[title,entry.GetValue("Publisher") as string ?? "",entry.GetValue("DisplayVersion") as string ?? ""]));
+                }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        Ui.Rows(programs,rows.OrderBy(r=>r.Item2[0]));
+    }
+
+    private void RefreshData()
+    {
+        try
+        {
+            var policy = files.LoadPolicy(device);
+            var usage = files.LoadUsage();
+            var now = DateTimeOffset.UtcNow;
+            var local = TimeZoneInfo.ConvertTime(now,device.Zone()).DateTime;
+            var today = DateOnly.FromDateTime(local);
+            var fresh = (now-usage.Updated).TotalSeconds is >= -5 and <= 35;
+            selected=policy.Rules[Id]; revision=policy.Revision;
+            var active = usage.Now.GetValueOrDefault(Id);
+            string sync = !fresh ? "No recent worker report" : usage.Revision==revision ? "Worker current" : "Waiting for worker";
+            state.Text = (device.Enforce ? "Enforcement enabled" : "Preview only") + "   ·   " + sync + "   ·   " + device.Name;
+            pause.Text=selected.Paused ? "Resume":"Pause";
+            usb.Text = selected.StorageBlocked(now) ? "Allow removable storage":"Block removable storage";
+            web.Text = selected.WebMode=="approved" ? "Approved sites only · change":"Allow except blocked · change";
+            var inbox=files.History.Requests(Id,selected.Answers);
+            tabs.TabPages[1].Text="Requests ("+inbox.Count(w=>w.Status=="pending")+")";
+            Ui.Rows(requests,inbox.Select(w=>(w.Id,new[]{w.Description(),w.Status,w.Updated.LocalDateTime.ToString("g"),w.Reminders.ToString()})));
+            if (tabs.SelectedIndex==0)
+                Ui.Rows(current,device.Children.Select(c=>
+                {
+                    int used=usage.Seconds(c.Id,today);
+                    var decision=policy.Rules[c.Id].At(local,used);
+                    var live=fresh?usage.Now.GetValueOrDefault(c.Id):null;
+                    return (c.Id,new[]{c.Name,live?.State??"Unknown",live?.App??"—",Ui.Minutes(used),Ui.Minutes(decision.Remaining),decision.Reason});
+                }));
+            if (tabs.SelectedIndex==2)
+                Ui.Rows(sites,selected.Sites.Select(s=>(s,new[]{s,"Approved"})).Concat((selected.BlockedSites??[]).Select(s=>(s,new[]{s,"Blocked"}))));
+            if (tabs.SelectedIndex==3)
+            {
+                var activity=files.History.Day(Id,today).Apps.ToDictionary(a=>a.App,a=>a.Seconds);
+                var limits=selected.Apps??[];
+                Ui.Rows(apps,limits.Keys.Union(activity.Keys).Where(a=>a!="").Order().Select(a=>
+                    (a,new[]{a,limits.TryGetValue(a,out int n)?n==0?"Blocked":n+" min":"Allowed",Ui.Minutes(activity.GetValueOrDefault(a))})));
+            }
+            if (tabs.SelectedIndex==4)
+                Ui.Rows(history,files.History.Day(Id,DateOnly.FromDateTime(day.Value)).Apps.Select(a=>
+                    (a.App,new[]{a.App==""?"Unattributed":a.App,Ui.Minutes(a.Seconds)})));
+            if (tabs.SelectedIndex==6)
+            {
+                var checks = new List<(string,string[])>();
+                void Add(string name,string text) => checks.Add((name,[name,text]));
+                Add("Dashboard","https://"+device.Host+":8443");
+                Add("Worker",sync);
+                Add("Browser rules",fresh ? active?.Web ?? "Unknown":"Stale");
+                Add("Storage policy",fresh ? active?.Storage ?? "Unknown":"Stale");
+                Add("App companion",fresh && active?.Companion==true ? "Reporting":"No current connection");
+                Add("Last issue",active?.Warning??"None reported");
+                Add("Database",files.PathOf("reports/family.db"));
+                Add("Activity retention","Permanent on this PC");
+                if (usage.Health != null) foreach (var check in usage.Health) Add(check.Key,check.Value);
+                Ui.Rows(health,checks);
+            }
+        }
+        catch (Exception e) { state.Text="Cannot update status. "+e.Message; }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) refresh.Dispose();
+        base.Dispose(disposing);
+    }
+}

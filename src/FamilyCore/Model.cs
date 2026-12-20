@@ -49,10 +49,14 @@ public sealed record Plan(int Minutes, string Start, string End)
 
 public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused = false,
     DateOnly? BonusDate = null, int BonusMinutes = 0, string WebMode = "approved",
-    string[]? BlockedSites = null, Dictionary<string,int>? Apps = null)
+    string[]? BlockedSites = null, Dictionary<string,int>? Apps = null,
+    bool BlockStorage = true, DateTimeOffset? AllowStorageUntil = null, Dictionary<string,Outcome>? Answers = null)
 {
     public void Validate()
     {
+        Guard.That(Answers == null || Answers.Count <= 32 && Answers.All(kv =>
+            Guid.TryParseExact(kv.Key,"N",out _) && kv.Value.Status is "approved" or "declined" or "adult needed"),
+            "Invalid request status.");
         Guard.That(WebMode is "approved" or "blocked", "Unknown browser mode.");
         var blocked = BlockedSites ?? [];
         Guard.That(blocked.Length <= 200 && blocked.All(v => v == Guard.Domain(v)) &&
@@ -65,6 +69,8 @@ public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused
             Sites.Distinct().Count() == Sites.Length && Sites.All(site => Guard.Domain(site) == site),
             "Use up to 200 distinct domain names.");
     }
+
+    public bool StorageBlocked(DateTimeOffset now) => BlockStorage && !(AllowStorageUntil > now);
 
     public Decision At(DateTime local, int used)
     {
@@ -89,9 +95,9 @@ public sealed record Policy(int Revision, Dictionary<string, Rule> Rules)
     }
 }
 
-public sealed record Reading(string State, string Web, string? Warning = null, string? App = null, bool Companion = false);
+public sealed record Reading(string State, string Web, string? Warning = null, string? App = null, bool Companion = false, string Storage = "pending");
 public sealed record Usage(DateTimeOffset Updated, int Revision, Dictionary<string, Reading> Now,
-    Dictionary<string, Dictionary<DateOnly, int>> Days)
+    Dictionary<string, Dictionary<DateOnly, int>> Days, Dictionary<string,string>? Health = null)
 {
     public static Usage Empty() => new(DateTimeOffset.MinValue, 0, new(), new());
     public int Seconds(string id, DateOnly date) => Days.GetValueOrDefault(id)?.GetValueOrDefault(date) ?? 0;

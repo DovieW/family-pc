@@ -127,3 +127,35 @@ public static class Browsers
         foreach (string key in list.GetValueNames().Except(desired.Keys)) list.DeleteValue(key, false);
     }
 }
+
+[SupportedOSPlatform("windows")]
+public static class Storage
+{
+    private const string Path = @"Software\Policies\Microsoft\Windows\RemovableStorageDevices";
+    private const string Owner = "FamilyPCManaged";
+
+    public static string Sync(Child child, bool blocked, bool enforce)
+    {
+        using var hive = Registry.Users.OpenSubKey(child.Sid, writable:true);
+        if (hive == null) return "pending";
+        using var existing = hive.OpenSubKey(Path, writable:true);
+        bool managed = existing?.GetValue(Owner) is 1;
+        if (!managed && existing?.GetValue("Deny_All") != null) return "conflict";
+        if (!enforce || !blocked)
+        {
+            if (managed)
+            {
+                existing!.DeleteValue("Deny_All", false);
+                existing.DeleteValue(Owner, false);
+            }
+            return enforce ? "allowed" : "preview";
+        }
+        if (!managed || existing!.GetValue("Deny_All") is not 1)
+        {
+            using var key = hive.CreateSubKey(Path);
+            key.SetValue(Owner,1,RegistryValueKind.DWord);
+            key.SetValue("Deny_All",1,RegistryValueKind.DWord);
+        }
+        return "written";
+    }
+}

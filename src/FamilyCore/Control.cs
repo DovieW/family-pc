@@ -7,7 +7,7 @@ public record Pairing(string Hash, DateTimeOffset Expires);
 public record Phone(string Id, string Hash, DateTimeOffset Paired, DateTimeOffset Expires);
 public record PairRequest(string Code);
 public record Change(int Revision, string Action, bool? Paused = null, int? Minutes = null,
-    Plan? School = null, Plan? Weekend = null, string? Site = null, string? App = null, string? Mode = null);
+    Plan? School = null, Plan? Weekend = null, string? Site = null, string? App = null, string? Mode = null, string? RequestId = null);
 public sealed class StalePolicyException : Exception;
 
 public sealed class Pairings(Files files, TimeProvider clock)
@@ -68,11 +68,23 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
     {
         lock (gate)
         {
+            using var writer = new FileStream(files.PathOf("control/revision.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             var policy = files.LoadPolicy(device);
             if (policy.Revision != change.Revision) throw new StalePolicyException();
             if (!policy.Rules.TryGetValue(id, out var rule)) throw new InvalidDataException("Unknown profile.");
             var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
             var invalid = new InvalidDataException("Check this change and try again.");
+            bool answering = change.Action is "approve" or "decline";
+            if (answering)
+            {
+                var request = files.History.Requests(id, rule.Answers)
+                    .FirstOrDefault(r => r.Id == change.RequestId && r.Status == "pending") ?? throw invalid;
+                var accept = change.Action == "approve";
+                var answers = (rule.Answers ?? []).OrderByDescending(kv => kv.Value.At).Take(31).ToDictionary();
+                answers[request.Id] = new(accept ? request.Kind == "install" ? "adult needed" : "approved" : "declined", clock.GetUtcNow());
+                rule = rule with { Answers = answers };
+                change = accept ? request.Approval(change.Revision) : new(change.Revision,"manual");
+            }
             var blocked = rule.BlockedSites ?? [];
             var apps = new Dictionary<string,int>(rule.Apps ?? []);
             if (change.Action == "app")
@@ -92,6 +104,9 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 "resetBonus" => rule with { BonusDate = null, BonusMinutes = 0 },
                 "schedule" => rule with { School = change.School ?? throw invalid, Weekend = change.Weekend ?? throw invalid },
                 "app" => rule with { Apps = apps },
+                "manual" when answering => rule,
+                "usb" when change.Minutes is 15 => rule with { BlockStorage=true, AllowStorageUntil=clock.GetUtcNow().AddMinutes(15) },
+                "usb" when change.Paused.HasValue => rule with { BlockStorage=change.Paused.Value, AllowStorageUntil=null },
                 "webMode" => rule with { WebMode = change.Mode ?? throw invalid },
                 "addSite" => rule with
                 {
@@ -133,7 +148,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             var fresh = demo || (now - usage.Updated).TotalSeconds is >= -5 and <= 35;
             return new
             {
-                device.Name, device.TimeZone, device.Enforce, demo, local,
+                device.Name, device.TimeZone, device.Enforce, demo, local, health = fresh ? usage.Health : null,
                 policy.Revision, fresh, applied = demo || (fresh && policy.Revision == usage.Revision),
                 updated = demo ? now : usage.Updated == DateTimeOffset.MinValue ? (DateTimeOffset?)null : usage.Updated,
                 children = device.Children.Select(c =>
@@ -146,6 +161,8 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                     return new
                     {
                         c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
+                        requests = files.History.Requests(c.Id, rule.Answers),
+                        storageBlocked = rule.StorageBlocked(now), rule.AllowStorageUntil,
                         used, decision, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],
                         firstDay = files.History.FirstDay(c.Id, today), apps = rule.Apps ?? [], activity = files.History.Day(c.Id, today).Apps,
                         days = Enumerable.Range(-6, 7).Select(i => new

@@ -51,6 +51,12 @@ function Set-FamilyPCRelease([string]$Release) {
         if ($change.ReturnValue -ne 0) { throw "Service change failed for $name" }
     }
     Set-ItemProperty -LiteralPath $runKey -Name FamilyPCCompanion -Value ('"{0}\FamilyCompanion.exe"' -f $Release)
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Family PC Admin.lnk'))
+    $shortcut.TargetPath = "$Release\FamilyCompanion.exe"
+    $shortcut.Arguments = '--admin'
+    $shortcut.WorkingDirectory = $Release
+    $shortcut.Save()
     Set-Content "$root\current.txt" -Encoding UTF8 -Value $Release
 }
 function Copy-FamilyPCRelease {

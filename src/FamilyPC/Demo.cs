@@ -35,6 +35,7 @@ public static class Demo
             }
         }
         files.History.Save(usage, slices, DateOnly.FromDateTime(now.Date));
+        files.History.Submit("noah", "site", "science.example", now.AddMinutes(-20));
     }
 }
 

@@ -111,3 +111,8 @@ nav button { min-width:0; padding-inline:.25rem }
 .rail i { display:block; background:#418874; height:100%; border-radius:1rem; min-width:3px }
 .avatar.online { position:relative }
 .avatar.online::after { content:''; position:absolute; width:.52rem; height:.52rem; border:2px solid white; background:#247651; border-radius:50%; bottom:-1px; right:-1px }
+.pending { border-radius:1rem; background:var(--accent); color:#573911; padding:.15rem .39rem; font-size:.75rem }
+.wish { padding-top:.85rem; overflow-wrap:anywhere }
+.wish+.wish { border-top:1px solid var(--line) }
+.wish .actions { margin-bottom:.7rem }
+.wish .actions button { min-height:2.75rem }

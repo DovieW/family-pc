@@ -12,6 +12,8 @@ $base = Join-Path (Get-Location) 'artifacts'
 $work = Join-Path $base ([Guid]::NewGuid().ToString('N'))
 $release = Join-Path $work 'release'
 [void](New-Item -ItemType Directory -Force $release)
+& "$PSScriptRoot/../tests/Policy.Tests.ps1"
+& "$PSScriptRoot/../tests/Update.Tests.ps1"
 Invoke-Dotnet restore --locked-mode
 Invoke-Dotnet build -c Release --no-restore
 Invoke-Dotnet run --project tests/Checks -c Release --no-build
