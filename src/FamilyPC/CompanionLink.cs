@@ -13,7 +13,7 @@ public record AppState(int Remaining, HashSet<string> Restricted)
     public static AppState Calculate(Rule rule, Decision decision, Dictionary<string,int> seconds, bool enforce)
     {
         var blocked = new HashSet<string>();
-        if (enforce && rule.Apps != null)
+        if (enforce && rule.Controls.Activity && rule.Controls.AppLimits && rule.Apps != null)
         {
             foreach (var (app, minutes) in rule.Apps)
                 if (seconds.GetValueOrDefault(app) >= minutes * 60) blocked.Add(app);
@@ -43,18 +43,26 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             catch (InvalidDataException) { }
         }
         var now = DateTimeOffset.UtcNow;
-        reports[child.Id] = (now, app, message.ShareReady);
         if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.");
         var (limits, rule, decision) = status;
+        if (!rule.Controls.Activity) app = null;
+        reports[child.Id] = (now, app, message.ShareReady);
         string? feedback = null;
         if (message.Kind != null)
         {
-            try { feedback = files.History.Submit(child.Id, message.Kind, message.Value, now); }
+            try
+            {
+                if (!rule.Controls.CanAsk(message.Kind)) feedback = "Your family turned off this kind of request.";
+                else if (message.Kind == "remind" && !files.History.Requests(child.Id,rule.Answers)
+                    .Any(w => w.Id == message.Value && w.Status == "pending" && rule.Controls.CanAsk(w.Kind)))
+                    feedback = "Select a pending request you can remind a parent about.";
+                else feedback = files.History.Submit(child.Id, message.Kind, message.Value, now);
+            }
             catch (InvalidDataException e) { feedback = e.Message; }
         }
         var panel = message.Panel ? new ChildView(child.Name, device.Enforce, decision.Reason, limits.Remaining,
             decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
-            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget) : null;
+            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget,rule.Controls) : null;
         return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel,
             rule.Paused || (device.Enforce && decision.Reason != "available") ? "off" : rule.ShareMode);
     }

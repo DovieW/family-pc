@@ -86,7 +86,7 @@ playwright-cli -s=family-popup close
 To exercise the packaged popup and parent web app together, build the extension ZIP, then start the optional integration fixture in a new terminal. It uses an isolated loopback port, native message framing, a fresh named pipe, the application request handler and temporary SQLite history. Chromium's extension API and the Windows process launcher are simulated. No real account or Chrome installation is involved. Start each run with a fresh fixture.
 
 ```sh
-dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-1.0.0.zip
+dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-1.1.0.zip
 ```
 
 From a second terminal, run the following. Stop the fixture with Ctrl+C when finished.

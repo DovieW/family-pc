@@ -51,10 +51,12 @@ public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused
     DateOnly? BonusDate = null, int BonusMinutes = 0, string WebMode = "approved",
     string[]? BlockedSites = null, Dictionary<string,int>? Apps = null,
     bool BlockStorage = true, DateTimeOffset? AllowStorageUntil = null, Dictionary<string,Outcome>? Answers = null,
-    string ShareMode = "signin")
+    string ShareMode = "signin", ChildOptions? Options = null)
 {
+    [JsonIgnore] public ChildOptions Controls => Options ?? ChildOptions.Defaults;
     public void Validate()
     {
+        Controls.Validate();
         Guard.That(Answers == null || Answers.Count <= 32 && Answers.All(kv =>
             Guid.TryParseExact(kv.Key,"N",out _) && kv.Value.Status is "approved" or "declined" or "adult needed"),
             "Invalid request status.");
@@ -80,15 +82,16 @@ public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused
         int bonus = DateOnly.FromDateTime(local) == BonusDate ? BonusMinutes : 0;
         int budget = Math.Min(1440, plan.Minutes + bonus);
         int left = Math.Max(0, budget * 60 - used);
-        string reason = Paused ? "paused" : !plan.Includes(TimeOnly.FromDateTime(local)) ? "schedule"
-            : left == 0 ? "limit" : "available";
+        string reason = Paused ? "paused" : Controls.Hours && !plan.Includes(TimeOnly.FromDateTime(local)) ? "schedule"
+            : Controls.Activity && Controls.DailyLimit && left == 0 ? "limit" : "available";
         return new(reason, left, budget, bonus, plan);
     }
 }
 
 public sealed record Decision(string Reason, int Remaining, int Budget, int Bonus, Plan Plan);
-public sealed record Policy(int Revision, Dictionary<string, Rule> Rules)
+public sealed record Policy(int Revision, Dictionary<string, Rule> Rules, ComputerOptions? Computer = null)
 {
+    [JsonIgnore] public ComputerOptions Checks => Computer ?? ComputerOptions.Defaults;
     public void Validate(Device device)
     {
         Guard.That(Revision >= 1 && Rules.Count == device.Children.Length &&

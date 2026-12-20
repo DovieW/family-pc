@@ -2,20 +2,37 @@ namespace FamilyCompanion;
 
 internal static class Ui
 {
-    internal static readonly Color Ink = Color.FromArgb(22,62,57);
+    internal static readonly Color Ink = Color.FromArgb(21,63,59);
+    internal static readonly Color Muted = Color.FromArgb(75,102,96);
+    internal static readonly Color Line = Color.FromArgb(216,229,222);
+    internal static readonly Color Warm = Color.FromArgb(255,211,129);
+    internal static readonly Color Peach = Color.FromArgb(255,237,217);
+    internal static readonly Color Rust = Color.FromArgb(139,63,27);
+    internal static readonly Icon Logo = MakeLogo();
+    private static Icon MakeLogo()
+    {
+        using var source = typeof(Ui).Assembly.GetManifestResourceStream("FamilyPC.icon")!;
+        return new Icon(source,32,32);
+    }
+    // One cache per UI thread. All point sizes come from fixed styles.
+    private static readonly Dictionary<(float,bool),Font> Faces = new();
+    public static Font Face(float size, bool bold=false)
+    {
+        if (!Faces.TryGetValue((size,bold),out var face))
+            Faces[(size,bold)]=face=new Font("Segoe UI",size,bold ? FontStyle.Bold : FontStyle.Regular);
+        return face;
+    }
+    internal static int Px(Control ctl, int value) => (int)Math.Round(value*ctl.DeviceDpi/96d);
     internal static readonly Color Canvas = Color.FromArgb(247,248,244);
     internal static readonly Color Mint = Color.FromArgb(221,239,228);
     internal static Label Text(string value, float size = 10, bool bold = false) => new()
     {
-        Text=value, AutoSize=true, Font=new Font("Segoe UI",size,bold ? FontStyle.Bold : FontStyle.Regular),
+        Text=value, AutoSize=true, Font=Face(size,bold), UseMnemonic=false,
         ForeColor=Ink, Margin=new Padding(4,7,4,7), Anchor=AnchorStyles.Left
     };
     internal static Button Button(string caption, Action click, bool accent = false)
     {
-        var b = new Button { Text=caption, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            FlatStyle=FlatStyle.Flat, Cursor=Cursors.Hand, BackColor=accent ? Ink : Mint, ForeColor=accent ? Color.White : Ink,
-            Padding=new Padding(10,5,10,5), Margin=new Padding(4), MinimumSize=new Size(72,36), UseVisualStyleBackColor=false };
-        b.FlatAppearance.BorderSize=0;
+        var b = new SoftButton { Text=caption, Primary=accent };
         b.Click += (_,_) => click();
         return b;
     }
@@ -74,7 +91,9 @@ internal static class Ui
     internal static void Window(Form form,string title,Size size)
     {
         form.Text=title;
-        form.Font=new Font("Segoe UI",10);
+        form.Font=Face(10);
+        form.Icon=Logo;
+        form.AutoScaleDimensions=new SizeF(96,96);
         form.AutoScaleMode=AutoScaleMode.Dpi;
         form.StartPosition=FormStartPosition.CenterScreen;
         form.ClientSize=size;

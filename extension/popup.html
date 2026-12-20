@@ -23,6 +23,10 @@
     <p>Check My requests before sending anything again.</p>
     <button class="primary" id="retry">Try again</button>
   </section>
+  <section class="card" id="disabled" hidden>
+    <h2>Chrome requests are off</h2>
+    <p>Check My time on the PC for your family’s current rules.</p>
+  </section>
   <main hidden>
     <section class="hero">
       <div id="person"></div>
@@ -40,12 +44,13 @@
         <p id="rule"></p>
         <button class="primary" id="send">Ask to open this site</button>
       </form>
+      <p id="none" hidden>New requests are off. You can still check previous replies.</p>
       <button id="extra">Ask for 15 more minutes</button>
       <p class="fine">Only the domain you submit goes to your family. Requests stay on this PC. This extension doesn’t save browsing history.</p>
     </section>
     <section id="requests" hidden>
       <div id="list"></div>
-      <p class="fine">You can send one reminder every 15 minutes. Refresh to check for a reply.</p>
+      <p id="nudge-note" class="fine">You can send one reminder every 15 minutes. Refresh to check for a reply.</p>
     </section>
   </main>
 </body>

@@ -9,8 +9,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>FamilyPC.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="FamilyPC.ico" LogicalName="FamilyPC.icon" />
     <InternalsVisibleTo Include="DesktopChecks" />
     <ProjectReference Include="../FamilyCore/FamilyCore.csproj" />
   </ItemGroup>

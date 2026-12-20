@@ -163,23 +163,29 @@ internal static class Gallery
             }
         }
         tabs.SelectedIndex=0;
-        var picker=Find<ComboBox>(child).Single(c=>c.AccessibleName=="Request type");
+        string[] picker=["15 more minutes","Website","App","Install","USB drive"];
         var field=Find<TextBox>(child).Single();
-        var groups=Find<TabControl>(child).Single();
+        void Choose(int index) => ActionButton(child,picker[index]).PerformClick();
         child.Display(view with { Requests=[..view.Requests,new("time","time","",DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddMinutes(-46),0,"approved")] });
         Display(child,"child-access");
-        groups.SelectedIndex=1;
+        ActionButton(child,"My requests").PerformClick();
+        Find<ChildList>(child).Single(x=>x.AccessibleName=="My requests").SelectedIndex=0;
         child.Feedback("One reminder sent. You can check back here for a reply.");
         Display(child,"child-requests");
         child.Feedback("");
-        groups.SelectedIndex=0;
+        ActionButton(child,"My access").PerformClick();
         foreach(var (index,title,example) in new[]{(1,"site","science.example"),(2,"app","mspaint"),(3,"install","Drawing Studio"),(4,"storage","")})
         {
-            picker.SelectedIndex=index;
+            Choose(index);
             field.Text=example;
             Display(child,"child-ask-"+title);
         }
-        picker.SelectedIndex=0;
+        Choose(0);
+        child.Display(view with { Enforce=true, Options=new ChildOptions(IdleLockMinutes:10,AskInstall:false,AskUsb:false)});
+        Display(child,"child-options");
+        child.Display(view with { Enforce=true, Options=new ChildOptions(Activity:false,Requests:false,Websites:false,BlockIncognito:false)});
+        Display(child,"child-quiet");
+        child.Display(view);
         var share=ActionButton(child,"Share for this sign-in");
         share.PerformClick();
         if(child.ShareReady)

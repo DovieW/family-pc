@@ -1,6 +1,6 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Computer)
+param([Parameter(Mandatory)][string]$Computer, [switch]$IncludeSignInHardware)
 $ErrorActionPreference = 'Stop'
 if ($env:COMPUTERNAME -ine $Computer) { throw "Expected $Computer, found $env:COMPUTERNAME" }
 $admins = @(Get-LocalGroupMember -SID 'S-1-5-32-544' | ForEach-Object { $_.SID.Value })
@@ -15,15 +15,17 @@ $private = @(Get-NetConnectionProfile | Where-Object NetworkCategory -eq Private
 $task = Get-ScheduledTask -TaskPath '\custom\' -TaskName 'Auto Restart NextDNS' -ErrorAction SilentlyContinue
 # Enumerate present device descriptions only. Never open a camera or assume
 # that an image device (which might be a scanner) supports Windows Hello.
-$hardware = [ordered]@{ inventory='unavailable'; cameras=@(); sensors=@(); windowsHello='unverified' }
-try {
+$hardware = [ordered]@{ inventory='off'; cameras=@(); sensors=@(); windowsHello='unverified' }
+if ($IncludeSignInHardware) {
+  try {
     $present = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
     $hardware.cameras = @($present | Where-Object { $_.Class -in 'Camera','Image' } |
         Select-Object Class,FriendlyName,Status)
     $hardware.sensors = @($present | Where-Object { $_.Class -in 'Sensor','Sensors' } |
         Select-Object Class,FriendlyName,Status)
     $hardware.inventory = 'read'
-} catch { Write-Warning 'Camera and sensor inventory unavailable.' }
+  } catch { $hardware.inventory = 'unavailable'; Write-Warning 'Camera and sensor inventory unavailable.' }
+}
 [ordered]@{
     computer=$env:COMPUTERNAME
     os=(Get-CimInstance Win32_OperatingSystem).Caption

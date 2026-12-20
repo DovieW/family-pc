@@ -6,8 +6,9 @@ namespace FamilyPC;
 public sealed record ChromeRequest(string Action, string? Value = null);
 public sealed record ChromeWish(string Id, string Kind, string Target, string Status,
     int Reminders, int WaitSeconds);
+public sealed record ChromeOptions(bool Enabled, bool Time, bool Site, bool Reminders, bool HasLimit);
 public sealed record ChromeStatus(string Name, bool Enforce, string Reason, int Remaining,
-    string WebMode, string[] Approved, string[] Blocked, ChromeWish[] Requests, string? Feedback);
+    string WebMode, string[] Approved, string[] Blocked, ChromeWish[] Requests, string? Feedback, ChromeOptions Options);
 
 public static class ChromeRequests
 {
@@ -35,17 +36,24 @@ public static class ChromeRequests
         Rule rule, Decision decision, DateTimeOffset now)
     {
         var request = Parse(data);
+        var controls = rule.Controls;
+        var options = new ChromeOptions(controls.ChromeRequests && controls.Requests,
+            controls.CanAsk("time"), controls.CanAsk("site"), controls.CanAsk("remind"),
+            controls.Activity && controls.DailyLimit);
+        if (!options.Enabled)
+            return new("", false, "off", 0, "off", [], [], [], "Chrome requests are off.", options);
         Wish[] Inbox() => history.Requests(child.Id, rule.Answers)
             .Where(w => w.Kind is "site" or "time").ToArray();
 
-        if (request.Action == "remind" && !Inbox().Any(w => w.Id == request.Value && w.Status == "pending"))
+        if (request.Action == "remind" && !Inbox().Any(w => w.Id == request.Value && w.Status == "pending" && controls.CanAsk(w.Kind)))
             throw new InvalidDataException("Request is no longer pending.");
 
         string? feedback = request.Action == "status" ? null :
+            !controls.CanAsk(request.Action) ? "Your family turned off this kind of request." :
             history.Submit(child.Id, request.Action, request.Value, now);
         var wishes = Inbox().Select(w => new ChromeWish(w.Id, w.Kind, w.Target, w.Status, w.Reminders,
             Math.Clamp((int)Math.Ceiling((w.Updated.AddMinutes(15) - now).TotalSeconds), 0, 900))).ToArray();
         return new(child.Name, enforce, decision.Reason, decision.Remaining, rule.WebMode,
-            rule.Sites, rule.BlockedSites ?? [], wishes, feedback);
+            options.Site ? rule.Sites : [], options.Site ? rule.BlockedSites ?? [] : [], wishes, feedback, options);
     }
 }

@@ -57,8 +57,9 @@ internal static class Health
             (value.Offered==null ? "" : " · v"+value.Offered) + " · " + value.At.LocalDateTime.ToString("g");
     }
 
-    public static Dictionary<string,string> Inspect(Files files)
+    public static Dictionary<string,string> Inspect(Files files, ComputerOptions? options = null)
     {
+        options ??= files.LoadPolicy(files.LoadDevice()).Checks;
         var report = new Dictionary<string,string>();
         void Read(string name, Func<string> get)
         {
@@ -66,7 +67,7 @@ internal static class Health
             catch (Exception) { report[name] = "Check · Unavailable or not configured"; }
         }
         CheckSettings? settings=null;
-        if (File.Exists(files.PathOf("checks.json"))) Read("Account checks",()=>{
+        if ((options.AdminStartup || options.Codex) && File.Exists(files.PathOf("checks.json"))) Read("Account checks",()=>{
             var input=Files.Read<CheckSettings>(files.PathOf("checks.json"));
             input.Validate(files.LoadDevice());
             settings=input;
@@ -81,18 +82,19 @@ internal static class Health
                 Read("Chrome requests · " + child.Name, () => ReadOnlyChecks.ChromeRequests(child.Sid));
         Read("Update service",()=>Service("FamilyPCMaintenance"));
         Read("Update version",()=>RefreshSupervisor.Current(files) ? "Matches the running release" : "Check · Waiting for updater refresh");
-        Read("Automatic updates",()=>UpdateSummary(files));
-        Read("Codex CLI",()=>ReadOnlyChecks.Codex(settings));
-        Read("Codex startup",()=>ReadOnlyChecks.Startup(settings,settings?.CodexTask));
-        if (settings?.AdminTask!=null) Read("Administrator startup",()=>ReadOnlyChecks.Startup(settings,settings.AdminTask));
-        Read("Windows sign-in",ReadOnlyChecks.WindowsLogon);
-        Read("OpenSSH",()=>Service("sshd"));
-        Read("SSH listener",()=>IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e=>e.Port==22)
+        Read("Automatic updates",()=>options.AutomaticUpdates ? UpdateSummary(files) : "Off · Recovery remains available");
+        if (options.Codex) Read("Codex CLI",()=>ReadOnlyChecks.Codex(settings));
+        if (options.Codex) Read("Codex startup",()=>ReadOnlyChecks.Startup(settings,settings?.CodexTask));
+        if (options.AdminStartup && settings?.AdminTask!=null) Read("Administrator startup",()=>ReadOnlyChecks.Startup(settings,settings.AdminTask));
+        if (options.AdminStartup) Read("Windows sign-in",ReadOnlyChecks.WindowsLogon);
+        if (options.OpenSsh) Read("OpenSSH",()=>Service("sshd"));
+        if (options.OpenSsh) Read("SSH listener",()=>IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e=>e.Port==22)
             ? "Port 22 listening locally. Remote sign-in unverified." : "Check · No TCP listener on port 22");
-        Read("Tailscale service",()=>Service("Tailscale"));
-        Read("AC power",Power);
-        Read("Application Identity",()=>Service("AppIDSvc"));
-        Read("AppLocker",ApplicationPolicy);
+        if (options.Tailscale) Read("Tailscale service",()=>Service("Tailscale"));
+        if (options.Power) Read("AC power",Power);
+        if (options.ApplicationControl) Read("Application Identity",()=>Service("AppIDSvc"));
+        if (options.HardwareStatus) Read("Sign-in hardware",SignInHardware.Summary);
+        if (options.ApplicationControl) Read("AppLocker",ApplicationPolicy);
         Read("Free disk space",()=>new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!).AvailableFreeSpace / 1073741824 + " GB");
         return report;
     }
