@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <ProjectReference Include="../FamilyCore/FamilyCore.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
   </ItemGroup>
 

@@ -5,7 +5,7 @@ A Windows family computer with controls on a parent's iPhone. The PC hosts its o
 **Early preview.** Start with fictional profiles, then verify the Windows installation in preview mode. Keep existing safeguards in place until you have checked effective policies in each child's account.
 
 - See who is using the physical console, their active app and time remaining.
-- Explore seven-day totals and 30 days of hourly app history. Locked time and periods after three idle minutes are excluded.
+- Explore seven-day totals and permanent hourly app history. Locked time and periods after three idle minutes are excluded.
 - Set weekday and weekend windows, daily budgets and same-day bonus time. Pause and resume without closing work.
 - Choose approved-only browsing or a block list for managed Edge and Chrome. Add daily limits for foreground apps.
 - Pair and revoke phones on the home LAN. Administrative SSH access is separate from the parent dashboard.
@@ -39,3 +39,7 @@ playwright-cli -s=family-pc close
 ```
 
 Keep household names, Windows identities, deployment settings, pairing data and live history outside this checkout.
+
+## Windows deployment
+
+Follow [the installation and recovery guide](docs/windows.md) to create the local configuration, verify home-network TLS, pair the iPhone, test enforcement and update or roll back. Windows verification is a manually dispatched check using synthetic accounts. Household installations never require GitHub login on the PC.

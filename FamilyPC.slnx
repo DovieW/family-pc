@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/FamilyCompanion/FamilyCompanion.csproj" />
+    <Project Path="src/FamilyCore/FamilyCore.csproj" />
     <Project Path="src/FamilyPC/FamilyPC.csproj" />
   </Folder>
   <Folder Name="/tests/">

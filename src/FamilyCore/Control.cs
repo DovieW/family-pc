@@ -117,7 +117,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
     {
         Guard.That(device.Children.Any(c => c.Id == id), "Unknown child.");
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).Date);
-        Guard.That(date <= today && date > today.AddDays(-History.RetentionDays), "Choose a date in the past 30 days.");
+        Guard.That(date <= today, "Choose today or an earlier date.");
         return files.History.Day(id, date);
     }
 
@@ -147,7 +147,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                     {
                         c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
                         used, decision, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],
-                        apps = rule.Apps ?? [], activity = files.History.Day(c.Id, today).Apps,
+                        firstDay = files.History.FirstDay(c.Id, today), apps = rule.Apps ?? [], activity = files.History.Day(c.Id, today).Apps,
                         days = Enumerable.Range(-6, 7).Select(i => new
                         {
                             date = today.AddDays(i), seconds = usage.Seconds(c.Id, today.AddDays(i))

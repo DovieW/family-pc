@@ -104,7 +104,7 @@ function accept(next) {
   if (!next) return;
   offline = false;
   data = next;
-  child = data.children.find(c => c.id === child?.id) || data.children[0];
+  child = data.children.find(c => c.id === child?.id) || data.children.find(c => c.reading?.state === "active") || data.children[0];
   $('#loading').hidden = $('#pair').hidden = true;
   $('nav').hidden = $('#dashboard').hidden = $('#status').hidden = false;
   render();
@@ -299,7 +299,7 @@ function devices() {
     list.append(button('row', () => confirm('Remove device?', 'It will need a new pairing code.', 'Remove access', revoke),
       el('span','desc', p.current ? 'This device' : 'Paired phone', sub('Added ' + dateTime(p.paired))), icon('right')));
   }
-  return [el('h1','','Devices'), pc, list, info('Usage stays on the PC for 30 days. No screenshots, keystrokes or browser history are collected.')];
+  return [el('h1','','Devices'), pc, list, info('The PC keeps usage history permanently. No screenshots, keystrokes or browser history are collected.')];
 }
 function render() {
   if (!data) return;
@@ -320,6 +320,7 @@ function render() {
   people.hidden = tab === 'devices';
   people.replaceChildren(...data.children.map(c => {
     const avatar = el('span','avatar',Array.from(c.name)[0].toUpperCase());
+    if (c.reading?.state === 'active') avatar.classList.add('online');
     avatar.setAttribute('aria-hidden','true');
     const b = button('',() => {child = c; render(); if (tab === "history") refresh(true);},avatar,c.name);
     b.setAttribute('aria-pressed',String(c === child));
@@ -377,7 +378,7 @@ function historyPage() {
   const date = historyDate ?? today;
   const picker = el('input');
   picker.type = 'date';
-  picker.min = shiftDay(today,-29);
+  picker.min = child.firstDay || today;
   picker.max = today;
   picker.value = date;
   picker.setAttribute('aria-label','Activity date');
@@ -412,5 +413,5 @@ function historyPage() {
     card.append(times);
   }
   return [...nodes,card,...(report.apps.length ? [el('h2','','Time by app'),list] : []),
-    info('History stays on the PC for 30 days. App names come from the Windows companion. Missing names appear as unattributed time.')];
+    info('History stays on this PC with no automatic deletion. App names come from the Windows companion. Missing names appear as unattributed time.')];
 }

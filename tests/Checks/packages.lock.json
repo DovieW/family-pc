@@ -349,10 +349,16 @@
           "System.Diagnostics.EventLog": "10.0.16"
         }
       },
+      "familycore": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "[10.0.16, )"
+        }
+      },
       "familypc": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.Data.Sqlite": "[10.0.16, )",
+          "FamilyCore": "[0.1.0, )",
           "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.16, )"
         }
       }

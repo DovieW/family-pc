@@ -1,6 +1,12 @@
 using FamilyPC;
 using System.Text.Json;
 
+if (args is ["service-check", var serviceRoot] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+{
+    await Network.CheckedService(new Files(serviceRoot));
+    return;
+}
+
 int checks = 0;
 void Check(bool result, string label)
 {
@@ -120,8 +126,11 @@ try
     Check(day.Hours[6] == 3 && day.Hours[7] == 2 && day.Apps.Single().App == "winword","SQLite hourly report");
     Check(files.History.Day("y",today).Apps.Length == 0,"history isolation");
     files.History.Save(Usage.Empty(),[],today.AddDays(30));
-    Check(files.History.Day("x",today).Apps.Length == 0,"expired app history removed");
-    Reject<InvalidDataException>(() => control.HistoryFor("mia",today),"history out of range");
+    files.History.Save(Usage.Empty(),[],today.AddYears(10));
+    Check(files.History.Day("x",today).Apps.Single().Seconds == 5,"permanent history after ten years");
+    Check(files.History.FirstDay("x",today.AddYears(10)) == today,"archive starts on first active day");
+    Check(control.HistoryFor("mia",today).Date == today, "past dates remain selectable");
+    Reject<InvalidDataException>(() => control.HistoryFor("mia",today.AddYears(1)),"future dates rejected");
     await Network.Test(files,device,Check);
     Console.WriteLine($"{checks} checks passed");
 }

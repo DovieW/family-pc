@@ -1,0 +1,110 @@
+# Install Family PC on Windows
+
+Use a 64-bit Windows 11 PC with a reserved private IPv4 address, a local recovery administrator and separate standard accounts for the children. The Windows service package includes the .NET 10 runtime. The parent uses an iPhone on the same trusted home network. Do not forward the dashboard port on the router.
+
+## Prepare privately
+
+1. Build on a development machine with .NET 10 and PowerShell 7. From the checkout run `pwsh -NoProfile -File ops/Build.ps1`. It runs checks and prints an archive location and SHA-256 digest. Transfer the archive to an administrator-only folder. Compare `Get-FileHash` on Windows with the originating machine before extracting.
+2. In elevated 64-bit Windows PowerShell, run `.\Inspect-PC.ps1 -Computer $env:COMPUTERNAME` in the extracted release. Keep the inventory private. Review local group membership, enforced AppLocker rules, existing filters, Windows updates and the home network profile. Never enroll an administrator, a shared account or an account with administrator rights through a group.
+3. Prepare a private configuration folder with the following files. Substitute the actual PC address, time zone, display names and verified Windows SIDs. Use one stable ID per account. Keep the same IDs for upgrades.
+
+**device.json**
+
+```json
+{
+  "name": "Shared computer",
+  "address": "192.168.1.40",
+  "host": "192.168.1.40",
+  "timeZone": "Eastern Standard Time",
+  "enforce": false,
+  "children": [{"id":"child-1","name":"Alex","sid":"S-1-5-21-1-2-3-1001"}]
+}
+```
+
+**control/policy.json**
+
+```json
+{
+  "revision": 1,
+  "rules": {
+    "child-1": {
+      "school": {"minutes":90,"start":"07:00","end":"19:30"},
+      "weekend": {"minutes":120,"start":"08:00","end":"20:00"},
+      "sites": ["typing.com"],
+      "webMode": "approved",
+      "blockedSites": [],
+      "apps": {}
+    }
+  }
+}
+```
+
+The school plan covers Monday through Friday. Time windows stay within a calendar day. Zero minutes blocks use for that day. A pause stays in force across restarts. Extra minutes expire at local midnight and never override a pause or scheduled hours.
+
+## Start in preview
+
+Use an existing trusted certificate where available. Place its passwordless server.pfx in the protected configuration folder and use its DNS name in host. Ensure that name resolves to the reserved LAN address. Only the PC needs the private key. If no certificate is available, the optional local certificate command generates a dedicated issuer and a one-year server certificate. It discards the issuer key. Switching the LAN address or renewing this local certificate requires pairing the new certificate trust with the phone.
+
+```powershell
+$computer = $env:COMPUTERNAME
+$config = 'C:\Private\FamilyConfig'
+.\app\FamilyPC.exe validate $config
+.\Install.ps1 -Computer $computer -Config $config -CreateLocalCertificate
+```
+
+Omit the last switch when supplying server.pfx. The installer creates versioned program directories, two services and a companion launch entry for sign-in. The worker runs as LocalSystem for Windows session control. The parent dashboard runs as a virtual service account and listens on the specified home address on port 8443. Its firewall rule is restricted to the private interface and local subnet. Do not enable public network access.
+
+**Preview collects real activity.** Explain this to the family first. The companion shows a notification and a tray icon. Only enrolled accounts contribute usage. Preview leaves browser and time controls inactive. An already running user should sign out and sign in again to start the companion.
+
+## Pair the phone
+
+1. With the local certificate option, privately transfer only the public `C:\ProgramData\FamilyPC\FamilyPC.cer` to the iPhone. Compare its SHA-256 fingerprint with the installer output over a trusted channel before installation. Never transfer server.pfx. Installing a trusted root affects the whole phone. Follow [Apple’s certificate trust instructions](https://support.apple.com/en-us/102390) and remove the profile when retired. Never ignore a certificate warning.
+2. In Safari, open the printed HTTPS URL and use Share → Add to Home Screen → Open as Web App. Open the saved app before pairing. [Apple’s Home Screen guide](https://support.apple.com/guide/iphone/iphea86e5236/ios) covers this flow.
+3. From an elevated administrator session on the PC issue a short-lived code. Type it directly into the phone.
+
+```powershell
+$root = "$env:ProgramData\FamilyPC"
+$release = (Get-Content "$root\current.txt" -Raw).Trim()
+& "$release\FamilyPC.exe" pair $root
+```
+
+Each code works once for ten minutes. A new code replaces a previous unused code. Pairing grants full parent control of all enrolled children for 90 days. Under Devices, select a phone to revoke it. Up to eight phones are remembered. If a phone is lost, stop the dashboard and move the protected control/phones.json out of its folder to revoke all devices, then restart the dashboard and pair again.
+
+## Verify coverage before retiring another filter
+
+| Check | What to verify |
+|---|---|
+| Recovery | An unmonitored administrator can sign in locally. Independent remote administration works after reboot. |
+| Privacy | Children see the notice and tray icon. The phone shows only enrolled children, foreground app names and durations. No titles or URL history appear. |
+| Time | Switch accounts, lock the screen and leave it idle. Confirm the right child's timer advances only on the active physical console. |
+| Controls | After enabling enforcement, test a short schedule, a pause, resume and bonus. Disconnect returns to sign-in with work preserved. Repeated sign-in while blocked may briefly show the desktop before the next five-second check. |
+| Apps | Set a foreground limit for a test program. Confirm it minimizes, then remove the limit. If the companion stops, the phone should flag the missing connection. |
+| Browsers | Check effective URLBlocklist and URLAllowlist values in edge://policy and chrome://policy in each child's actual profile. Test allowed and disallowed navigation, including subdomains and embedded content. A written registry value is not proof of browser enforcement. |
+| Other clients | Review other browsers, installed web wrappers and networked applications. Use Windows application control where stronger launch restrictions are needed. Do not remove an existing filter until all required paths are covered. |
+| Continuity | Restart the PC with the phone disconnected. Confirm services, policy and day totals return. Connect from home Wi-Fi and check Devices. |
+
+Enforcement is enabled only from an elevated PC session. Use the scripts in the extracted release.
+
+```powershell
+.\Set-Mode.ps1 -Computer $computer -Mode Enforce
+```
+
+## Recovery and updates
+
+For an immediate return to preview, run the following as the recovery administrator. Restore browser policies while the child's hive is loaded. Switch users without signing out if needed. Restore operates only on browser keys marked as owned by Family PC. Check for policies added later by another administrator before proceeding.
+
+```powershell
+.\Set-Mode.ps1 -Computer $computer -Mode Preview
+.\Restore-Browsers.ps1 -Computer $computer -WhatIf
+.\Restore-Browsers.ps1 -Computer $computer
+```
+
+To upgrade, verify the archive at its destination, then run `.\Update.ps1 -Computer $computer` in the new extracted release. It stages a separate release, validates existing policy and checks dashboard and database health after switching. On failure it restores the previous service paths. Run `.\Update.ps1 -Computer $computer -Rollback` to revert a successful upgrade. The companion refreshes at next sign-in. This switch changes executables only. Future database migrations must preserve rollback compatibility or supply their own restore plan.
+
+Back up ProgramData\\FamilyPC locally with the services stopped, using an administrator-only encrypted backup location. It contains private key material, phone records and activity. Keep it out of Git. To rotate a local certificate, stop FamilyPC, move both certificate files into that backup, run the installed executable with `certificate` and the absolute store directory, restart the dashboard and verify the replacement fingerprint before changing phone trust. Restore the previous files if validation fails.
+
+## Boundaries
+
+This is a household tool for standard Windows accounts. It does not replace an operating system security boundary. It measures the physical console and the foreground process, without RDP accounting or page-level browser history. The two-second companion poll and five-second session sample are approximate. The worker stores hourly app totals and a current summary transactionally in SQLite, typically every 15 seconds. The phone reports stale data after 35 seconds. History stays on the PC indefinitely. A lost or disabled companion leaves app-level limits unavailable.
+
+Web controls write per-user policies for managed Chrome and Edge. Specific exceptions can override broader rules. [Microsoft’s Edge policy reference](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/urlblocklist) documents limitations including Microsoft-signed-in profiles. Allowlisting a site includes subdomains over HTTPS. Already-loaded pages, background processes, other apps and other browsers need separate consideration.

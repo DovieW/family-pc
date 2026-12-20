@@ -6,6 +6,39 @@ using FamilyPC;
 
 internal static class Network
 {
+    internal static async Task CheckedService(Files files)
+    {
+        var device = files.LoadDevice();
+        using var issuer = X509CertificateLoader.LoadCertificateFromFile(files.PathOf("FamilyPC.cer"));
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false, SslOptions = new()
+            {
+                CertificateChainPolicy = new X509ChainPolicy
+                {
+                    TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { issuer },
+                    RevocationMode = X509RevocationMode.NoCheck
+                }
+            }
+        };
+        var origin = "https://" + device.Host + ":8443";
+        using var client = new HttpClient(handler) { BaseAddress = new(origin), Timeout = TimeSpan.FromSeconds(12) };
+        client.DefaultRequestHeaders.Add("X-Family-PC","1");
+        client.DefaultRequestHeaders.Add("Origin",origin);
+        var saved = files.PathOf("test-session.txt");
+        if (File.Exists(saved))
+            handler.CookieContainer.SetCookies(client.BaseAddress, "__Host-family-pc=" + File.ReadAllText(saved) + "; Secure; Path=/");
+        else
+        {
+            var code = new Pairings(files,TimeProvider.System).Issue();
+            (await client.PostAsJsonAsync("/api/pair",new PairRequest(code))).EnsureSuccessStatusCode();
+            File.WriteAllText(saved, handler.CookieContainer.GetCookies(client.BaseAddress)["__Host-family-pc"]!.Value);
+        }
+        var home = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/home");
+        if (!home.GetProperty("fresh").GetBoolean() || home.GetProperty("enforce").GetBoolean())
+            throw new Exception("Expected a current preview.");
+    }
+
     internal static async Task Test(Files files, Device enrolled, Action<bool,string> check)
     {
         var sample = enrolled with { Host = "127.0.0.1" };

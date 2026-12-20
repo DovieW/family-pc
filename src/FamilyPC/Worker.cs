@@ -60,7 +60,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                         if (device.Enforce && decision.Reason != "available") session!.Pause();
                         else if (!notified.Contains(child.Id))
                         {
-                            session!.Notify("Family PC measures active time on this account. Your family can see app names, time and whether the PC is in use for 30 days. " +
+                            session!.Notify("Family PC measures active time on this account. Your family can see app names, time and whether the PC is in use. History is kept permanently. " +
                                 (device.Enforce ? "Time limits and website rules are on." : "Time limits are in preview."));
                             notified.Add(child.Id);
                         }

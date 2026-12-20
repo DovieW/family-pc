@@ -20,7 +20,7 @@ internal sealed class Companion : ApplicationContext
 
     private readonly NotifyIcon icon;
     private readonly string pipe;
-    private readonly Timer timer = new() { Interval = 2000 };
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private string status = "Waiting for Family PC.";
     private DateTime reminded;
 
@@ -58,7 +58,7 @@ internal sealed class Companion : ApplicationContext
         Explain();
     }
 
-    private void Explain() => icon.ShowBalloonTip(15000, "Family PC", "Your family can see active time and app names on this computer for 30 days. No screen images or typed text are recorded. " + status, ToolTipIcon.Info);
+    private void Explain() => icon.ShowBalloonTip(15000, "Family PC", "Your family can see active time and app names on this computer. History is kept permanently. No screen images or typed text are recorded. " + status, ToolTipIcon.Info);
 
     private async Task Poll()
     {

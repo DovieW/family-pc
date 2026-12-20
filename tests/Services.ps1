@@ -4,7 +4,6 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runner required.' }
 $path = (Resolve-Path 'artifacts').Path
 Copy-Item 'ops\*.ps1' $path
-Copy-Item 'src\FamilyCompanion\bin\Release\net48\FamilyCompanion.exe*' "$path\app\"
 . "$path\Common.ps1"
 if ((Test-Path $root) -or (Test-Path $program) -or (Get-Service $api,$worker -ErrorAction SilentlyContinue)) { throw 'Dirty machine.' }
 $ip = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Where-Object {
@@ -26,22 +25,16 @@ try {
     $first = Install-FamilyPCRuntime $fixture $true
     $identity = (Get-CimInstance Win32_Service -Filter "Name='FamilyPC'").StartName
     if ($identity -ne 'NT SERVICE\FamilyPC') { throw "Unexpected dashboard account $identity" }
-    $cert = Import-Certificate -FilePath "$root\FamilyPC.cer" -CertStoreLocation Cert:\CurrentUser\Root
-    $url = "https://${ip}:8443"
-    $headers = @{ 'X-Family-PC'='1'; Origin=$url }
-    $result = & "$first\FamilyPC.exe" pair $root
-    $code = [regex]::Match($result,'[0-9]{12}').Value
-    if ($code.Length -ne 12) { throw 'No pairing code' }
-    Invoke-RestMethod -Uri "$url/api/pair" -Headers $headers -Method Post -ContentType 'application/json' -Body (@{code=$code}|ConvertTo-Json) -SessionVariable parentSession | Out-Null
-    $home = Invoke-RestMethod -Uri "$url/api/home" -Headers $headers -WebSession $parentSession
-    if (-not $home.fresh -or $home.enforce) { throw 'Unhealthy preview' }
+    Write-Host 'Service identity verified. Checking TLS in an isolated test process.'
+    dotnet run --project tests/Checks -c Release --no-build -- service-check $root
+    if ($LASTEXITCODE) { throw 'Dashboard integration failed.' }
     Write-Host 'PASS restricted virtual account, LAN TLS, one-use pairing, database access'
     & "$path\Update.ps1" -Computer $env:COMPUTERNAME
     if ((Get-Content "$root\current.txt") -eq $first) { throw 'Update did not switch releases.' }
     & "$path\Update.ps1" -Computer $env:COMPUTERNAME -Rollback
     if ((Get-Content "$root\current.txt") -ne $first) { throw 'Rollback failed.' }
-    $home = Invoke-RestMethod -Uri "$url/api/home" -Headers $headers -WebSession $parentSession
-    if (-not $home.fresh) { throw 'No activity after rollback' }
+    dotnet run --project tests/Checks -c Release --no-build -- service-check $root
+    if ($LASTEXITCODE) { throw 'Dashboard integration failed after rollback.' }
     Write-Host 'PASS Windows upgrade and rollback with paired session intact'
 } catch {
     Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue |
@@ -54,6 +47,5 @@ try {
             sc.exe delete $name
         }
     }
-    if ($cert) { Remove-Item "Cert:\CurrentUser\Root\$($cert.Thumbprint)" }
     Remove-NetFirewallRule -Name 'FamilyPC-Test'
 }

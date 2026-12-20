@@ -9,7 +9,6 @@ public sealed record HistoryDay(DateOnly Date, AppTime[] Apps, int[] Hours);
 
 public sealed class History(string path)
 {
-    public const int RetentionDays = 30;
     private SqliteConnection Open(bool writable)
     {
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -34,11 +33,8 @@ public sealed class History(string path)
                 app TEXT NOT NULL, seconds INTEGER NOT NULL CHECK(seconds>0),
                 PRIMARY KEY (child, day, hour, app)) WITHOUT ROWID;
             INSERT OR REPLACE INTO live VALUES (1, $snapshot);
-            DELETE FROM activity WHERE day < $first OR day > $last;
             """;
         cmd.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(current, Files.Json));
-        cmd.Parameters.AddWithValue("$first", today.AddDays(1-RetentionDays).ToString("yyyy-MM-dd"));
-        cmd.Parameters.AddWithValue("$last", today.ToString("yyyy-MM-dd"));
         cmd.ExecuteNonQuery();
         cmd.CommandText = """
             INSERT INTO activity (child,day,hour,app,seconds) VALUES($child,$day,$hour,$app,$seconds)
@@ -46,7 +42,7 @@ public sealed class History(string path)
             """;
         foreach (var s in slices)
         {
-            if (s.Day < today.AddDays(1-RetentionDays) || s.Day > today || s.Seconds <= 0) continue;
+            if (s.Seconds <= 0) continue;
             cmd.Parameters.Clear();
             cmd.Parameters.AddWithValue("$child", s.Child);
             cmd.Parameters.AddWithValue("$day", s.Day.ToString("yyyy-MM-dd"));
@@ -66,6 +62,16 @@ public sealed class History(string path)
         cmd.CommandText = "SELECT snapshot FROM live WHERE id=1";
         var value = (string?)cmd.ExecuteScalar();
         return value == null ? Usage.Empty() : JsonSerializer.Deserialize<Usage>(value, Files.Json)!;
+    }
+
+    public DateOnly FirstDay(string id, DateOnly fallback)
+    {
+        if (!File.Exists(path)) return fallback;
+        using var db = Open(false);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT day FROM activity WHERE child=$id ORDER BY day LIMIT 1";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteScalar() is string day ? DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : fallback;
     }
 
     public HistoryDay Day(string id, DateOnly date)

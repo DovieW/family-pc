@@ -17,6 +17,7 @@ jobs:
       - run: dotnet build --no-restore -c Release
       - run: dotnet run --no-build --project tests/Checks -c Release
       - run: dotnet publish src/FamilyPC -c Release --self-contained -r win-x64 -o artifacts/app
+      - run: dotnet publish src/FamilyCompanion -c Release --self-contained -r win-x64 -o artifacts/app
       - name: Windows PowerShell syntax
         shell: powershell
         run: |

@@ -16,7 +16,8 @@ Invoke-Dotnet restore --locked-mode
 Invoke-Dotnet build -c Release --no-restore
 Invoke-Dotnet run --project tests/Checks -c Release --no-build
 Invoke-Dotnet publish src/FamilyPC -r win-x64 -c Release --self-contained '-p:DebugType=None' '--no-restore' -o "$release/app"
-Copy-Item 'src/FamilyCompanion/bin/Release/net48/FamilyCompanion.exe*' "$release/app/"
+Invoke-Dotnet publish src/FamilyCompanion -r win-x64 -c Release --self-contained '-p:DebugType=None' -o "$release/app"
+Copy-Item 'docs/windows.md' $release
 Copy-Item 'ops/*.ps1' $release -Exclude Build.ps1
 $zip = Join-Path $work 'FamilyPC-win-x64.zip'
 [System.IO.Compression.ZipFile]::CreateFromDirectory($release,$zip)
