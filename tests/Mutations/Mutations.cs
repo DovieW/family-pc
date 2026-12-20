@@ -8,6 +8,9 @@ static class Mutations
 {
     private static readonly (string File,string From,string To)[] special =
     [
+        ("ChromePrivacy.cs","current is Disabled","current is 0"),
+        ("ChromePrivacy.cs","managed ? Action.Retained : Action.Ignore","Action.Ignore"),
+        ("ChromePrivacy.cs","return Action.Apply;","return Action.Ignore;"),
         // Reintroduce each verified defect in isolation to check the regression suite.
         ("Meter.cs","unbilled = sample.Unbilled.AddSeconds(elapsed);","unbilled = now;"),
         ("History.cs","day.ToString(\"yyyy-MM-dd\",CultureInfo.InvariantCulture)","day.ToString(\"yyyy-MM-dd\")"),
@@ -53,6 +56,7 @@ static class Mutations
         var name=node.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.Text;
         return file switch
         {
+            "ChromePrivacy.cs"=>name=="Plan",
             "Meter.cs" or "History.cs" or "Requests.cs" or "Sharing.cs"=>name!=null,
             "Model.cs"=>node.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text
                 is "Plan" or "Rule" or "Policy" or "Guard",

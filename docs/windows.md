@@ -107,6 +107,7 @@ The Windows companion shares one selected monitor on an enrolled standard accoun
 | Controls | After enabling enforcement, test a short schedule, a pause, resume and bonus. Disconnect returns to sign-in with work preserved. Repeated sign-in while blocked may briefly show the desktop before the next five-second check. |
 | Apps | Set a foreground limit for a test program. Confirm it minimizes, then remove the limit. If the companion stops, the phone should flag the missing connection. |
 | Browsers | Check effective URLBlocklist and URLAllowlist values in edge://policy and chrome://policy in each child's actual profile. Test allowed and disallowed navigation, including subdomains and embedded content. A written registry value is not proof of browser enforcement. |
+| Chrome Incognito | During enforcement check that chrome://policy shows [IncognitoModeAvailability](https://chromeenterprise.google/policies/incognito-mode-availability/) set to 1 with status OK for each enrolled child. Restart Chrome, try Ctrl+Shift+N and verify the administrator remains unaffected. Check Guest mode and other browsers separately. |
 | Other clients | Review other browsers, installed web wrappers and networked applications. Use Windows application control where stronger launch restrictions are needed. Do not remove an existing filter until all required paths are covered. |
 | Continuity | Restart the PC with the phone disconnected. Confirm services, policy and day totals return. Connect from home Wi-Fi and check Devices. |
 
@@ -117,6 +118,8 @@ Enforcement is enabled only from an elevated PC session. Use the scripts in the 
 ```
 
 ## Recovery and updates
+
+Chrome Incognito is disabled for enrolled children during enforcement. Family PC preserves pre-existing settings and reports a conflict for incompatible values or URL exceptions. Check the effective machine and user policies, including IncognitoModeUrlAllowlist. Switching to preview stops new writes. The restore script clears only a Family PC-owned Incognito restriction that still has the disabled value.
 
 For an immediate return to preview, run the following as the recovery administrator. Restore browser policies while the child's hive is loaded. Switch users without signing out if needed. Restore operates only on browser keys marked as owned by Family PC. Check for policies added later by another administrator before proceeding.
 

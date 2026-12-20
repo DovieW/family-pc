@@ -1,0 +1,46 @@
+using Microsoft.Win32;
+using System.Runtime.Versioning;
+
+namespace FamilyPC;
+
+public static class ChromePrivacy
+{
+    public const string Path = @"Software\Policies\Google\Chrome";
+    public const string Policy = "IncognitoModeAvailability";
+    public const string Owner = "FamilyPCManagedIncognito";
+    public const string Exceptions = "IncognitoModeUrlAllowlist";
+    public const int Disabled = 1;
+    public enum Action { Ignore, Apply, Conflict, Retained }
+
+    public static Action Plan(bool enforce, bool managed, object? current)
+    {
+        if (!enforce) return managed ? Action.Retained : Action.Ignore;
+        if (current is Disabled) return Action.Ignore;
+        if (current != null && !managed) return Action.Conflict;
+        return Action.Apply;
+    }
+
+    // The caller supplies only a loaded, enrolled child's hive.
+    [SupportedOSPlatform("windows")]
+    public static Action Sync(RegistryKey childHive, bool enforce)
+    {
+        using var existing = childHive.OpenSubKey(Path);
+        var action = Plan(enforce, existing?.GetValue(Owner) is 1, existing?.GetValue(Policy));
+        if (action == Action.Apply)
+        {
+            using var key = childHive.CreateSubKey(Path);
+            key.SetValue(Owner, 1, RegistryValueKind.DWord);
+            key.SetValue(Policy, Disabled, RegistryValueKind.DWord);
+        }
+        // Explicit URL exceptions take precedence. Report them for review
+        // without deleting a pre-existing administrator policy.
+        if (enforce)
+        {
+            using var userExceptions = childHive.OpenSubKey(Path + "\\" + Exceptions);
+            using var machineExceptions = Registry.LocalMachine.OpenSubKey(Path + "\\" + Exceptions);
+            if (userExceptions?.ValueCount > 0 || machineExceptions?.ValueCount > 0)
+                return Action.Conflict;
+        }
+        return action;
+    }
+}

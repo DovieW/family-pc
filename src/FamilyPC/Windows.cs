@@ -85,7 +85,7 @@ public sealed record ConsoleSession(int Id, string Sid, string State)
 [SupportedOSPlatform("windows")]
 public static class Browsers
 {
-    private static readonly string[] Paths = [@"Software\Policies\Microsoft\Edge", @"Software\Policies\Google\Chrome"];
+    private static readonly string[] Paths = [@"Software\Policies\Microsoft\Edge", ChromePrivacy.Path];
     private const string Owner = "FamilyPCManaged";
     private static readonly string[] Lists = ["URLBlocklist", "URLAllowlist"];
 
@@ -95,6 +95,7 @@ public static class Browsers
     {
         using var hive = Registry.Users.OpenSubKey(profile.Sid, writable: enforce);
         if (hive is null) return "pending";
+        var privacy = ChromePrivacy.Sync(hive, enforce);
         foreach (var path in Paths)
         {
             using var existing = hive.OpenSubKey(path);
@@ -103,7 +104,7 @@ public static class Browsers
                 return "conflict";
             if (Owned(existing) && !enforce) return "retained";
         }
-        if (!enforce) return "preview";
+        if (!enforce) return privacy == ChromePrivacy.Action.Retained ? "retained" : "preview";
         foreach (var path in Paths)
         {
             using var browser = hive.CreateSubKey(path);
@@ -115,7 +116,7 @@ public static class Browsers
             using var allow = browser.CreateSubKey(Lists[1]);
             Replace(allow, rule.Sites.Select(site => "https://" + site).ToArray());
         }
-        return "written";
+        return privacy == ChromePrivacy.Action.Conflict ? "conflict" : "written";
     }
 
     private static void Replace(RegistryKey list, string[] entries)

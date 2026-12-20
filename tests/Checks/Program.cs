@@ -1,5 +1,6 @@
 using FamilyPC;
 using System.Text.Json;
+using PrivacyAction = FamilyPC.ChromePrivacy.Action;
 
 if (args is ["service-check", var serviceRoot] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
 {
@@ -29,6 +30,16 @@ try
     var device = files.LoadDevice();
     var policy = files.LoadPolicy(device);
     var rule = policy.Rules["mia"];
+    Check(ChromePrivacy.Disabled == 1 && ChromePrivacy.Policy == "IncognitoModeAvailability" &&
+        ChromePrivacy.Path == @"Software\Policies\Google\Chrome", "Chrome per-user Incognito policy");
+    Check(ChromePrivacy.Plan(false,false,null)==PrivacyAction.Ignore,"preview leaves a new profile unchanged");
+    Check(ChromePrivacy.Plan(false,true,1)==PrivacyAction.Retained,"preview reports retained Incognito policy");
+    Check(ChromePrivacy.Plan(true,false,null)==PrivacyAction.Apply,"disable Incognito on first enforcement");
+    Check(ChromePrivacy.Plan(true,false,1)==PrivacyAction.Ignore,"leave an existing restriction unowned");
+    Check(ChromePrivacy.Plan(true,true,1)==PrivacyAction.Ignore,"avoid repeated registry writes");
+    Check(ChromePrivacy.Plan(true,true,0)==PrivacyAction.Apply,"restore managed restriction");
+    foreach (var external in new object[]{0,2,"1",1L})
+        Check(ChromePrivacy.Plan(true,false,external)==PrivacyAction.Conflict,"preserve externally managed Chrome settings");
     Check(rule.ShareMode == "signin","default sharing requires local sign-in choice");
     Reject<InvalidDataException>(() => (rule with {ShareMode="invalid"}).Validate(),"sharing mode allowlist");
     await LiveChecks.Run(device,Check);
