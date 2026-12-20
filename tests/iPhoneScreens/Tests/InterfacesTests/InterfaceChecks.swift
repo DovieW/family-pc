@@ -8,6 +8,9 @@ final class InterfaceChecks: XCTestCase {
         let dest = URL(fileURLWithPath:#filePath).deletingLastPathComponent().appendingPathComponent("screens")
         try FileManager.default.createDirectory(at:dest,withIntermediateDirectories:true)
         let parent = Parent()
+        let hadAnimations=UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(hadAnimations) }
         parent.host = ""
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier:"en_US_POSIX")
@@ -60,18 +63,34 @@ final class InterfaceChecks: XCTestCase {
             host.view.layoutIfNeeded()
             host.endAppearanceTransition()
             try await Task.sleep(for:.milliseconds(950))
-            @MainActor func take(_ file:String) throws {
+            @MainActor func take(_ file:String,view:UIView?=nil) throws {
                 window.layoutIfNeeded()
+                let surface = view ?? window
+                surface.setNeedsLayout()
+                surface.layoutIfNeeded()
+                let bounds=surface.bounds
+                print("VIEW surface \(file) \(bounds) hidden=\(surface.isHidden) alpha=\(surface.alpha)")
+                guard bounds.width>=50 && bounds.height>=35 else { return }
                 let f = UIGraphicsImageRendererFormat()
                 f.scale=2
-                f.opaque=true
-                let renderer=UIGraphicsImageRenderer(bounds:window.bounds,format:f)
-                let image = renderer.image { context in window.layer.render(in:context.cgContext) }
+                f.opaque=view == nil
+                let renderer=UIGraphicsImageRenderer(bounds:bounds,format:f)
+                let image = renderer.image { context in surface.layer.render(in:context.cgContext) }
                 let png = try XCTUnwrap(image.pngData())
                 try png.write(to:dest.appendingPathComponent(file+".png"))
                 print("VIEW \(file) \(image.size) \(png.count) bytes. Presented \(String(describing:host.presentedViewController))")
             }
             try take(name)
+            if let presented=host.presentedViewController {
+                print("VIEW modal \(name): \(presented.view.frame), container \(String(describing:presented.presentationController?.containerView?.frame))")
+                try take(name+"-sheet",view:presented.view)
+                if let stage=presented.presentationController?.containerView {
+                    try take(name+"-container",view:stage)
+                }
+                if let surface=presented.view.window, surface !== window {
+                    try take(name+"-overlay",view:surface)
+                }
+            }
             if scroll {
                 @MainActor func scrollers(_ v:UIView) -> [UIScrollView] {
                     var views=[UIScrollView]()
