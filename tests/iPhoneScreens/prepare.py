@@ -22,7 +22,7 @@ source = source[:source.index("    fileprivate func send")] + """
 """ + source[source.index("    private func display"):]
 source = source.replace(".task(id:date) { await parent.history(child.id,date) }","")
 source = source.replace("@State private var pauseAlert = false",
-                        'private var testAction = ""\n    @State private var pauseAlert = false')
+                        'var testAction = ""\n    @State private var pauseAlert = false')
 source = source.replace(".task { await receive() }", """
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now()+0.15) {
