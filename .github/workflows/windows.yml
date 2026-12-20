@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,3 +25,9 @@ jobs:
             [void][Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$null,[ref]$issues)
             if ($issues.Count) { throw $issues }
           }
+      - name: Verify update recovery
+        shell: powershell
+        run: .\tests\Update.Tests.ps1
+      - name: Start and restart Windows worker with synthetic preview configuration
+        shell: powershell
+        run: .\tests\WindowsSmoke.ps1
