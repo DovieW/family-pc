@@ -19,6 +19,7 @@ public static class Dashboard
             WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot")
         });
         builder.Services.AddWindowsService(o => o.ServiceName = "FamilyPC");
+        builder.Services.ConfigureHttpJsonOptions(o => FamilySettings.RequireCompleteOptions(o.SerializerOptions));
         builder.Services.AddHostedService(_ => live);
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Services.AddRateLimiter(o =>

@@ -181,7 +181,8 @@ internal sealed class TimeBanner : Control
     }
 }
 
-internal sealed record ChildRow(string Key,string Glyph,string Title,string Detail,string Badge,bool Warm=false)
+internal sealed record ChildRow(string Key,string Glyph,string Title,string Detail,string Badge,bool Warm=false,
+    DateTimeOffset? NudgeAfter=null)
 {
     public override string ToString() => Title + ". " + Detail + ". " + Badge;
 }

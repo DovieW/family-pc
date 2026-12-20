@@ -5,32 +5,7 @@ var action = args.FirstOrDefault();
 if (action?.StartsWith("chrome-extension://", StringComparison.Ordinal) == true)
     return await ChromeHost.MainAsync(args);
 if (action is "export-settings" or "check-settings" or "apply-settings")
-{
-    if (args.Length != (action == "apply-settings" ? 4 : 3))
-        throw new ArgumentException("Supply the store, settings file and (to apply) the expected policy revision.");
-    var store = new Files(Path.GetFullPath(args[1]));
-    var computer = store.LoadDevice();
-    var policy = store.LoadPolicy(computer);
-    string file = Path.GetFullPath(args[2]);
-    if (action == "export-settings")
-    {
-        using var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
-        System.Text.Json.JsonSerializer.Serialize(output, FamilySettings.From(policy), Files.Json);
-    }
-    else
-    {
-        var settings = Files.Read<FamilySettings>(file);
-        _ = settings.Merge(policy, computer);
-        if (action == "apply-settings")
-        {
-            int expected = int.Parse(args[3],System.Globalization.CultureInfo.InvariantCulture);
-            new FamilyPC.Control(computer, store, TimeProvider.System, false).Import(settings, expected);
-        }
-    }
-    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
-        action, revision = store.LoadPolicy(computer).Revision, profiles = computer.Children.Length }));
-    return 0;
-}
+    return SettingsCommand.Run(args, Console.Out, Console.Error);
 if (args is ["release-key",var folder,var repository])
 {
     ReleaseInfo.NewKey(Path.GetFullPath(folder),repository);

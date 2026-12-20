@@ -25,6 +25,7 @@ public static class ChromePrivacy
     public static Action Sync(RegistryKey childHive, bool enforce, bool enabled = true)
     {
         using var existing = childHive.OpenSubKey(Path);
+        if (!enabled && !enforce) return existing?.GetValue(Owner) is 1 ? Action.Retained : Action.Ignore;
         if (!enabled)
         {
             if (existing?.GetValue(Owner) is 1)

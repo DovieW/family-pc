@@ -108,6 +108,7 @@ function modal(title, ...body) {
   $('#body').replaceChildren(...body);
   $('#dialogError').textContent = '';
   dialog.showModal();
+  dialog.scrollTop = 0;
 }
 $('#closeDialog').onclick = () => dialog.close();
 function confirm(title, text, action, callback) {
@@ -331,22 +332,21 @@ async function preferences(pc = false) {
     }
     for (const group of groups) {
       const section = el('section','prefGroup',el('h3','',group.title));
-      for (const {key,title,hint,requires:dependency} of group.items) {
+      for (const {key,title,hint,requires:dependency,alsoRequires} of group.items) {
         if(typeof saved[key]!=='boolean')throw Error('Refresh Family PC before changing these settings.');
         const toggle=Object.assign(el('input'), {type:'checkbox', name:key, checked:saved[key]});
         toggle.setAttribute('role','switch');
         toggle.setAttribute('aria-label',title);
         switches.set(key,toggle);
-        if(dependency)requires.set(key,dependency);
+        if(dependency)requires.set(key,[dependency,alsoRequires].filter(Boolean));
         section.append(el('label','prefRow',el('span','desc',title,sub(hint)),toggle));
       }
       form.append(section);
     }
     const refreshOptions = () => {
-      for (const [key,dependency] of requires) {
-        const prerequisite = switches.get(dependency);
+      for (const [key,dependencies] of requires) {
         const control = switches.get(key);
-        control.disabled = prerequisite.disabled || !prerequisite.checked;
+        control.disabled = dependencies.some(name=>switches.get(name).disabled || !switches.get(name).checked);
         control.closest('label').classList.toggle('unavailable',control.disabled);
       }
     };

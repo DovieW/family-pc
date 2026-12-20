@@ -161,3 +161,31 @@ function Install-FamilyPCRuntime([string]$Source, [bool]$GenerateCertificate) {
     (Get-Service $care).WaitForStatus('Running',[timespan]::FromSeconds(35))
     return $release
 }
+
+# Reads the per-list receipts written by the worker. The original format had
+# only an ownership marker on the browser and numbered entries in each list.
+function Remove-FamilyPCBrowserLists([Microsoft.Win32.RegistryKey]$Browser) {
+    if ($Browser.GetValue('FamilyPCManaged') -ne 1) { return }
+    foreach ($list in 'URLBlocklist','URLAllowlist') {
+        $receipt = "FamilyPCManaged$list"
+        $previous = $Browser.GetValue($receipt)
+        $key = $Browser.OpenSubKey($list,$true)
+        if ($key) {
+            try {
+                foreach ($name in $key.GetValueNames()) {
+                    $index = 0
+                    if ([int]::TryParse($name,[ref]$index) -and $index -gt 0 -and "$index" -ceq $name -and
+                        ($null -eq $previous -or ($previous -is [string[]] -and $index -le $previous.Length -and
+                        [string]::Equals($key.GetValue($name),$previous[$index-1],[StringComparison]::Ordinal)))) {
+                        $key.DeleteValue($name,$false)
+                    }
+                }
+                $empty = $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0
+            } finally { $key.Dispose() }
+            if ($empty) { $Browser.DeleteSubKey($list,$false) }
+            else { Write-Warning "Unrecognized entries in $list were preserved. Review the effective browser policies." }
+        }
+        $Browser.DeleteValue($receipt,$false)
+    }
+    $Browser.DeleteValue('FamilyPCManaged',$false)
+}

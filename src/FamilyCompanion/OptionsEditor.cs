@@ -49,7 +49,7 @@ internal sealed class OptionSwitch : CheckBox
 internal sealed class OptionsEditor : Form
 {
     private readonly Dictionary<string,OptionSwitch> inputs = [];
-    private readonly Dictionary<string,string> dependencies = [];
+    private readonly List<SwitchInfo> dependencies = [];
     private readonly NumericUpDown idle = new() { Minimum=1,Maximum=240,Width=75,AccessibleName="Minutes away" };
     private readonly CheckBox automatic = new() { Text="Idle lock", AutoSize=true, Font=Ui.Face(10,true),Margin=new Padding(5,6,8,4) };
     private readonly JsonObject saved;
@@ -88,7 +88,7 @@ internal sealed class OptionsEditor : Form
                 {
                     var input=new OptionSwitch(spec,saved[spec.Key]!.GetValue<bool>());
                     inputs.Add(spec.Key,input);
-                    if (spec.Requires!=null) dependencies.Add(spec.Key,spec.Requires);
+                    if (spec.Requires!=null) dependencies.Add(spec);
                     input.CheckedChanged+=(_,_)=>Dependencies();
                     Place(input,59);
                 }
@@ -119,7 +119,8 @@ internal sealed class OptionsEditor : Form
     }
     private void Dependencies()
     {
-        foreach(var (key,parent) in dependencies) inputs[key].Enabled=inputs[parent].Enabled && inputs[parent].Checked;
+        bool On(string? key)=>key==null || inputs[key].Enabled && inputs[key].Checked;
+        foreach(var spec in dependencies) inputs[spec.Key].Enabled=On(spec.Requires) && On(spec.AlsoRequires);
     }
     internal Change Read(int revision)
     {

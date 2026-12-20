@@ -1,3 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+
 namespace FamilyPC;
 
 // Values omitted from an older policy keep the behavior of that release.
@@ -37,9 +41,9 @@ public sealed record ComputerOptions(bool HardwareStatus = false, bool Power = t
 
 // A repository file contains stable rules and opaque child IDs only. Pauses,
 // replies, temporary USB access, bonus time and identity records stay local.
-public sealed record ProfileSettings(Plan School, Plan Weekend, string[] Sites, string WebMode = "approved",
-    string[]? BlockedSites = null, Dictionary<string,int>? Apps = null, bool BlockStorage = true,
-    string ShareMode = "signin", ChildOptions? Options = null)
+public sealed record ProfileSettings(Plan School, Plan Weekend, string[] Sites, string WebMode,
+    string[] BlockedSites, Dictionary<string,int> Apps, bool BlockStorage,
+    string ShareMode, ChildOptions Options)
 {
     public static ProfileSettings From(Rule rule) => new(rule.School, rule.Weekend, rule.Sites, rule.WebMode,
         rule.BlockedSites ?? [], rule.Apps ?? [], rule.BlockStorage, rule.ShareMode, rule.Controls);
@@ -54,6 +58,33 @@ public sealed record ProfileSettings(Plan School, Plan Weekend, string[] Sites, 
 
 public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictionary<string,ProfileSettings> Profiles)
 {
+    // Repository imports and dashboard changes replace a whole set of switches.
+    // An incomplete edit must never silently turn disabled controls back on.
+    // Existing device policies can still omit newly introduced settings.
+    public static void RequireCompleteOptions(JsonSerializerOptions json)
+    {
+        json.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+        json.AllowDuplicateProperties = false;
+        json.PropertyNameCaseInsensitive = false;
+        json.NumberHandling = JsonNumberHandling.Strict;
+        json.RespectNullableAnnotations = true;
+        json.RespectRequiredConstructorParameters = true;
+        var resolver = new DefaultJsonTypeInfoResolver();
+        resolver.Modifiers.Add(info =>
+        {
+            if (info.Type == typeof(ChildOptions) || info.Type == typeof(ComputerOptions))
+                foreach (var field in info.Properties) field.IsRequired = true;
+        });
+        json.TypeInfoResolver = resolver;
+    }
+
+    public static FamilySettings Read(string path)
+    {
+        var format = new JsonSerializerOptions(Files.Json);
+        RequireCompleteOptions(format);
+        return Files.Read<FamilySettings>(path, format);
+    }
+
     public static FamilySettings From(Policy policy) => new(1, policy.Checks,
         policy.Rules.ToDictionary(kv => kv.Key, kv => ProfileSettings.From(kv.Value)));
 
@@ -71,7 +102,7 @@ public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictio
 
 // Shared labels and dependencies keep the desktop and web editors in sync.
 // Every data key is checked against the serialized options in the rule tests.
-public sealed record SwitchInfo(string Key, string Title, string Hint, string? Requires = null);
+public sealed record SwitchInfo(string Key, string Title, string Hint, string? Requires = null, string? AlsoRequires = null);
 public sealed record OptionGroup(string Title, SwitchInfo[] Items);
 public static class OptionsCatalog
 {
@@ -94,9 +125,9 @@ public static class OptionsCatalog
             new("chromeRequests","Chrome popup","Respond to the registered browser helper.","requests")
         ]),
         new("What this child can ask for", [
-            new("askTime","Extra time","15 more minutes when the daily allowance is on.","requests"),
-            new("askSite","Website access","Ask for a site when filtering is on.","requests"),
-            new("askApp","App access","Ask to lift an app limit when limits are on.","requests"),
+            new("askTime","Extra time","15 more minutes when the daily allowance is on.","requests","dailyLimit"),
+            new("askSite","Website access","Ask for a site when filtering is on.","requests","websites"),
+            new("askApp","App access","Ask to lift an app limit when limits are on.","requests","appLimits"),
             new("askInstall","Install a program","An adult still chooses and runs the installer.","requests"),
             new("askUsb","Use a USB drive","Ask for 15 minutes of removable storage access.","requests")
         ])

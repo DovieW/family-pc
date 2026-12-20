@@ -165,14 +165,15 @@ public sealed class Files(string root)
     }
     public Usage LoadUsage() => History.Snapshot();
 
-    public static T Read<T>(string path)
+    private const int MaxStoreBytes = 1024 * 1024;
+    public static T Read<T>(string path, JsonSerializerOptions? format = null)
     {
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        Guard.That(input.Length <= 1024 * 1024, "Store too large.");
-        return JsonSerializer.Deserialize<T>(input, Json) ?? throw new InvalidDataException("Empty store.");
+        Guard.That(input.Length <= MaxStoreBytes, "Store too large.");
+        return JsonSerializer.Deserialize<T>(input, format ?? Json) ?? throw new InvalidDataException("Empty store.");
     }
 
-    public static void Write<T>(string path, T value)
+    public static void Write<T>(string path, T value, bool overwrite = true)
     {
         var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -180,9 +181,10 @@ public sealed class Files(string root)
             using (var writer = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(writer, value, Json);
+                Guard.That(writer.Length <= MaxStoreBytes, "Store too large.");
                 writer.Flush(true);
             }
-            File.Move(tmp, path, true);
+            File.Move(tmp, path, overwrite);
         }
         finally { File.Delete(tmp); }
     }

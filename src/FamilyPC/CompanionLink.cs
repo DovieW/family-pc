@@ -43,7 +43,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             catch (InvalidDataException) { }
         }
         var now = DateTimeOffset.UtcNow;
-        if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.");
+        if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.", Activity:false, Limited:false);
         var (limits, rule, decision) = status;
         if (!rule.Controls.Activity) app = null;
         reports[child.Id] = (now, app, message.ShareReady);
@@ -64,7 +64,8 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
             rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget,rule.Controls) : null;
         return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel,
-            rule.Paused || (device.Enforce && decision.Reason != "available") ? "off" : rule.ShareMode);
+            rule.Paused || (device.Enforce && decision.Reason != "available") ? "off" : rule.ShareMode,
+            rule.Controls.Activity, rule.Controls.Activity && rule.Controls.DailyLimit, rule.Controls.CanAsk("app"));
     }
 
     protected override async Task RunLoop(CancellationToken token)

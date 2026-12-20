@@ -170,13 +170,19 @@ internal sealed class ChildPanel : Form
     }
 
     private bool CanNudge(ChildRow row) =>
-        ready && options.CanAsk("remind") && options.CanAsk(row.Glyph) && row.Badge=="Pending";
+        ready && options.CanAsk("remind") && options.CanAsk(row.Glyph) && row.Badge=="Pending" &&
+        row.NudgeAfter<=DateTimeOffset.UtcNow;
 
     private void UpdateReminder()
     {
-        remind.Enabled=showingRequests && wishes.SelectedItem is ChildRow row && CanNudge(row);
+        var row=wishes.SelectedItem as ChildRow;
+        remind.Enabled=showingRequests && row!=null && CanNudge(row);
         reminderNote.Text=!options.CanAsk("remind") ? "Reminders are off." :
-            remind.Enabled ? "Once every 15 minutes." : "Choose a pending request.";
+            row?.Badge!="Pending" ? "Choose a pending request." :
+            !options.CanAsk(row.Glyph) ? "This request type is off." :
+            row.NudgeAfter is { } next && next>DateTimeOffset.UtcNow
+                ? $"Try again in {Math.Max(1,Math.Ceiling((next-DateTimeOffset.UtcNow).TotalMinutes))} min."
+                : "Once every 15 minutes.";
     }
 
     private void UseAccess()
@@ -224,7 +230,9 @@ internal sealed class ChildPanel : Form
         Choose(choices[kind].Enabled ? kind : Math.Max(0,first));
         note.Text=chrome && options.ChromeRequests && options.CanAsk("site")
             ? "Ask here or in Chrome → Extensions → Family PC."
-            : options.Requests ? "Double-click a site or app to ask about it." : "Your family has turned off requests.";
+            : first<0 ? "Your family has turned off requests."
+            : options.CanAsk("site") && options.CanAsk("app") ? "Double-click a site or app to ask about it."
+            : "Choose an available request on the right.";
         privacy.Text=options.Activity
             ? "Your family can see time and app names. History stays on this PC. Live View never records."
             : "Activity tracking is off. Previous history stays on this PC. Live View never records.";
@@ -328,7 +336,7 @@ internal sealed class ChildPanel : Form
         var requests=view.Requests.Select(w=>new ChildRow(w.Id,w.Kind,w.Description(),
             w.Updated.LocalDateTime.ToString("g")+(w.Reminders>0 ? "  ·  "+w.Reminders+(w.Reminders==1 ? " reminder" : " reminders") : ""),
             w.Status switch {"approved"=>"Approved","pending"=>"Pending","declined"=>"Declined",_=>"Adult needed"},
-            w.Status!="approved")).ToList();
+            w.Status!="approved",w.Updated.AddMinutes(15))).ToList();
         if (requests.Count==0) requests.Add(new("empty","message","No requests yet","Your replies will appear here.",""));
         wishes.ShowRows(requests);
         int count=view.Requests.Count(w=>w.Status=="pending");

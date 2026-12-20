@@ -20,7 +20,7 @@ internal sealed class Companion : ApplicationContext
     private readonly string pipe;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private DateTime reminded;
-    private bool running, disposed;
+    private bool running, disposed, tracking;
     private readonly CancellationTokenSource shutdown = new();
     private DateTime nextReleaseCheck;
 
@@ -62,7 +62,7 @@ internal sealed class Companion : ApplicationContext
             "FamilyPC", "chrome", sid + ".json");
         dashboard = new ChildPanel(File.Exists(manifest));
         dashboard.Send += async (kind,value) => await Poll(kind,value);
-        icon = new NotifyIcon { Icon = Ui.Logo, Text = "Family PC · Activity is measured", Visible = true };
+        icon = new NotifyIcon { Icon = Ui.Logo, Text = "Family PC · Connecting", Visible = true };
         icon.Click += async (_,_) => { dashboard.Show(); dashboard.Activate(); await Poll(); };
         timer.Tick += async (_,_) => await Poll();
         timer.Start();
@@ -70,7 +70,6 @@ internal sealed class Companion : ApplicationContext
         else _ = dashboard.Handle;
         var sessionToken = shutdown.Token;
         _ = Task.Run(() => ScreenSharing.Listen(sid,dashboard,sessionToken),sessionToken);
-        if (!refresh) icon.ShowBalloonTip(12000, "Family PC", "Your family can see time and app names. History stays on this PC permanently. Click here for your dashboard.", ToolTipIcon.Info);
     }
 
     private void RefreshRelease()
@@ -104,7 +103,8 @@ internal sealed class Companion : ApplicationContext
         running = true;
         try
         {
-            var window = GetForegroundWindow();
+            // Wait for the worker to confirm this account records activity.
+            var window = tracking ? GetForegroundWindow() : IntPtr.Zero;
             string? label = null;
             if (window != IntPtr.Zero && GetWindowThreadProcessId(window, out var pid) != 0)
             {
@@ -125,7 +125,9 @@ internal sealed class Companion : ApplicationContext
             string raw = await reader.ReadLineAsync(timeout.Token) ?? throw new IOException();
             var reply = JsonSerializer.Deserialize<ChildReply>(raw) ?? throw new IOException();
             if (disposed) return;
-            icon.Text = "Family PC · " + (int)Math.Ceiling(reply.Remaining/60.0) + " minutes left today";
+            tracking = reply.Activity;
+            icon.Text = "Family PC · " + (!tracking ? "Tracking off" : !reply.Limited ? "No daily limit" :
+                (int)Math.Ceiling(reply.Remaining/60.0) + " minutes left today");
             dashboard.SetSharing(reply.ShareMode);
             if (reply.Panel != null) dashboard.Display(reply.Panel);
             if (reply.Feedback != null) dashboard.Feedback(reply.Feedback);
@@ -137,7 +139,8 @@ internal sealed class Companion : ApplicationContext
                 if (DateTime.UtcNow - reminded > TimeSpan.FromSeconds(15))
                 {
                     reminded = DateTime.UtcNow;
-                    icon.ShowBalloonTip(8000, "App unavailable", "This app is blocked or out of time. Click here to ask a parent.", ToolTipIcon.Info);
+                    icon.ShowBalloonTip(8000, "App unavailable", "This app is blocked or out of time." +
+                        (reply.CanAskApp ? " Open My time to ask a parent." : ""), ToolTipIcon.Info);
                 }
             }
         }
@@ -145,6 +148,7 @@ internal sealed class Companion : ApplicationContext
         {
             if (!disposed)
             {
+                tracking = false;
                 dashboard.SetSharing("off");
                 dashboard.Feedback("Waiting for the PC service. Check that your request appears below before retrying.");
                 icon.Text = "Family PC · Waiting for connection";

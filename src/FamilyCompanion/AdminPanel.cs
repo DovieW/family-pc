@@ -17,6 +17,8 @@ internal sealed class AdminPanel : Form
     private readonly Button extra15,extra30;
     private ComputerOptions checks=ComputerOptions.Defaults;
     private readonly Label feedback = Ui.Text("");
+    private readonly Label webStatus = Ui.Text("",9);
+    private readonly Label appStatus = Ui.Text("",9);
     private readonly ListView requests = Ui.List(("Child",115),("Request",300),("Status",120),("Updated",165),("Reminders",95));
     private readonly ListView current = Ui.List(("Account",160),("State",120),("App",175),("Used",100),("Left",100),("Access",115),("Requests",90));
     private readonly ListView sites = Ui.List(("Website",380),("Access",180));
@@ -70,7 +72,7 @@ internal sealed class AdminPanel : Form
         };
         var wishes = Ui.Stack(0,requests,Ui.Row(Ui.Button("Approve",()=>Decide(true),true),
             Ui.Button("Decline",()=>Decide(false))),Ui.Text("Requests from all children. An approved installation still requires an adult to install the program.",9));
-        var browsing = Ui.Stack(1,Ui.Row(web),sites,Ui.Row(domain,Ui.Button("Approve",()=>Apply("addSite",site:domain.Text),true),
+        var browsing = Ui.Stack(1,Ui.Row(web,webStatus),sites,Ui.Row(domain,Ui.Button("Approve",()=>Apply("addSite",site:domain.Text),true),
             Ui.Button("Block",()=>Apply("blockSite",site:domain.Text)),Ui.Button("Remove rule",()=>
             {
                 if (Ui.Selected(sites) is { } site) Apply(selected!.Sites.Contains(site) ? "removeSite":"unblockSite",site:site);
@@ -78,7 +80,7 @@ internal sealed class AdminPanel : Form
         sites.SelectedIndexChanged+=(_,_)=>{ if (Ui.Selected(sites) is { } site) domain.Text=site; };
         var limits = Ui.Stack(0,apps,Ui.Row(app,minutes,Ui.Text("min"),Ui.Button("Limit",()=>Apply("app",(int)minutes.Value,program:app.Text)),
             Ui.Button("Block",()=>Apply("app",0,program:app.Text)),Ui.Button("Allow",()=>Apply("app",program:app.Text))),
-            Ui.Text("Foreground limits minimize windows. Use Windows application control for launch restrictions.",9));
+            appStatus);
         apps.SelectedIndexChanged+=(_,_)=>{ if (Ui.Selected(apps) is { } name) app.Text=name; };
         var days = Ui.Stack(1,Ui.Row(day,Ui.Button("Show activity",RefreshData)),history);
         var inventory = Ui.Stack(0,programs, Ui.Row(Ui.Button("Refresh inventory",Inventory),
@@ -99,7 +101,9 @@ internal sealed class AdminPanel : Form
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        heading.Controls.Add(Ui.Row(brand,title),0,0);
+        var branding=Ui.Row(brand,title);
+        branding.WrapContents=false;
+        heading.Controls.Add(branding,0,0);
         var actions=Ui.Row(Ui.Text("Child",9,true),people,Ui.Button("Child controls",()=>Preferences(false),true),
             Ui.Button("PC options",()=>Preferences(true)));
         actions.WrapContents=false;
@@ -245,6 +249,12 @@ internal sealed class AdminPanel : Form
                 x.Wish.Updated.LocalDateTime.ToString("g"),x.Wish.Reminders.ToString()})));
             var time = selected.At(local,usage.Seconds(Id,today));
             var options=selected.Controls;
+            webStatus.Text=options.Websites ? "Chrome and Edge  ·  " +
+                (options.BlockIncognito ? "Chrome Incognito blocked" : "Incognito restriction off")
+                : "Filtering is off. Saved sites stay here until you turn it on.";
+            appStatus.Text=options.Activity && options.AppLimits
+                ? "Foreground limits minimize windows. Use Windows application control for launch restrictions."
+                : "App limits are off. Saved limits stay here until you turn them on.";
             bool limited=options.Activity && options.DailyLimit;
             extra15.Enabled=extra30.Enabled=limited;
             var activeApp=fresh && options.Activity && !string.IsNullOrEmpty(active?.App) ? "  ·  "+Ui.AppName(active.App) : "";

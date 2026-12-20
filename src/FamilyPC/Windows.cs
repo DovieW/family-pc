@@ -104,7 +104,7 @@ public static class Browsers
 
     public static string Sync(Child profile, Rule rule, bool enforce)
     {
-        using var hive = Registry.Users.OpenSubKey(profile.Sid, writable: enforce || !rule.Controls.Websites || !rule.Controls.BlockIncognito);
+        using var hive = Registry.Users.OpenSubKey(profile.Sid, writable:enforce);
         if (hive is null) return "pending";
         return Apply(hive, rule, enforce);
     }
@@ -117,12 +117,17 @@ public static class Browsers
             bool conflict = false;
             foreach (var path in Paths)
             {
-                using var browser = hive.OpenSubKey(path, writable:true);
+                using var browser = hive.OpenSubKey(path, writable:enforce);
                 if (browser == null || !Owned(browser)) continue;
+                if (!enforce) return "retained";
                 foreach (var list in Lists)
                 {
                     using var key = browser.OpenSubKey(list, writable:true);
-                    if (key == null) continue;
+                    if (key == null)
+                    {
+                        browser.DeleteValue(Owner + list,false);
+                        continue;
+                    }
                     var prior = browser.GetValue(Owner + list) as string[];
                     foreach (string name in key.GetValueNames())
                     {
@@ -134,6 +139,7 @@ public static class Browsers
                         else conflict = true;
                     }
                     if (key.ValueCount == 0 && key.SubKeyCount == 0) browser.DeleteSubKey(list,false);
+                    else conflict = true;
                     browser.DeleteValue(Owner + list,false);
                 }
                 browser.DeleteValue(Owner,false);
