@@ -8,6 +8,12 @@ if (args is ["service-check", var serviceRoot] && Environment.GetEnvironmentVari
     return;
 }
 
+if (args is ["chrome-fixture", var archive])
+{
+    await ChromeFixture.Run(archive);
+    return;
+}
+
 int checks = 0;
 void Check(bool result, string label)
 {

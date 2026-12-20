@@ -82,3 +82,17 @@ playwright-cli -s=family-popup open http://127.0.0.1:5084/popup.html --browser=c
 playwright-cli -s=family-popup run-code --filename=tests/chrome/popup.js
 playwright-cli -s=family-popup close
 ```
+
+To exercise the packaged popup and parent web app together, build the extension ZIP, then start the optional integration fixture in a new terminal. It uses an isolated loopback port, native message framing, a fresh named pipe, the application request handler and temporary SQLite history. Chromium's extension API and the Windows process launcher are simulated. No real account or Chrome installation is involved. Start each run with a fresh fixture.
+
+```sh
+dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-1.0.0.zip
+```
+
+From a second terminal, run the following. Stop the fixture with Ctrl+C when finished.
+
+```sh
+playwright-cli -s=family-bridge open http://127.0.0.1:5085/ --browser=chromium
+playwright-cli -s=family-bridge run-code --filename=tests/chrome/roundtrip.js
+playwright-cli -s=family-bridge close
+```
