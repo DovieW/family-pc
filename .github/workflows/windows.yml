@@ -31,3 +31,6 @@ jobs:
       - name: Start and restart Windows worker with synthetic preview configuration
         shell: powershell
         run: .\tests\WindowsSmoke.ps1
+      - name: Verify restricted dashboard, HTTPS, upgrade and rollback
+        shell: powershell
+        run: .\tests\Services.ps1

@@ -62,3 +62,30 @@ function Copy-FamilyPCRelease {
     Invoke-FamilyNative "$release\FamilyPC.exe" @('validate',$root)
     return $release
 }
+function Install-FamilyPCRuntime([string]$Source, [bool]$GenerateCertificate) {
+    [void](New-Item -ItemType Directory $program)
+    [void](New-Item -ItemType Directory $root)
+    Invoke-FamilyNative icacls.exe @($root, '/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F')
+    [void](New-Item -ItemType Directory "$root\control","$root\reports")
+    Copy-Item "$Source\device.json" $root
+    Copy-Item "$Source\control\policy.json" "$root\control"
+    $release = Copy-FamilyPCRelease
+    if ($GenerateCertificate) { Invoke-FamilyNative "$release\FamilyPC.exe" @('certificate',$root) }
+    else { Copy-Item "$Source\server.pfx" $root }
+    # The LAN service has a separate virtual account. It can change rules but cannot write activity, executable files or the enrolled account list.
+    $serveCmd = '"{0}\FamilyPC.exe" serve "{1}"' -f $release,$root
+    $workCmd = '"{0}\FamilyPC.exe" worker "{1}"' -f $release,$root
+    [void](New-Service -Name $worker -DisplayName 'Family PC time and browser controls' -BinaryPathName $workCmd -StartupType Automatic)
+    [void](New-Service -Name $api -DisplayName 'Family PC parent dashboard' -BinaryPathName $serveCmd -StartupType Manual)
+    Invoke-FamilyNative sc.exe @('config',$api,'obj=',"NT SERVICE\$api",'start=','delayed-auto')
+    Invoke-FamilyNative sc.exe @('sidtype',$api,'unrestricted')
+    Invoke-FamilyNative icacls.exe @($root, '/grant', "NT SERVICE\${api}:(OI)(CI)RX")
+    Invoke-FamilyNative icacls.exe @("$root\control", '/grant', "NT SERVICE\${api}:(OI)(CI)M")
+    foreach ($name in @($worker,$api)) {
+        Invoke-FamilyNative sc.exe @('failure',$name,'reset=','86400','actions=','restart/10000/restart/30000/restart/60000')
+        Invoke-FamilyNative sc.exe @('failureflag',$name,'1')
+    }
+    Set-FamilyPCRelease $release
+    Start-FamilyPCServices
+    return $release
+}

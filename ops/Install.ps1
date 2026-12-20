@@ -26,30 +26,7 @@ foreach ($child in $device.children) {
         throw 'Enroll only enabled standard local users. Keep your recovery administrator separate.'
     }
 }
-[void](New-Item -ItemType Directory $program)
-[void](New-Item -ItemType Directory $root)
-Invoke-FamilyNative icacls.exe @($root, '/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F')
-[void](New-Item -ItemType Directory "$root\control","$root\reports")
-Copy-Item "$Config\device.json" $root
-Copy-Item "$Config\control\policy.json" "$root\control"
-$release = Copy-FamilyPCRelease
-if ($CreateLocalCertificate) { Invoke-FamilyNative "$release\FamilyPC.exe" @('certificate',$root) }
-else { Copy-Item "$Config\server.pfx" $root }
-# The LAN service has a separate virtual account. It can change rules but cannot write activity, executable files or the enrolled account list.
-$serveCmd = '"{0}\FamilyPC.exe" serve "{1}"' -f $release,$root
-$workCmd = '"{0}\FamilyPC.exe" worker "{1}"' -f $release,$root
-[void](New-Service -Name $worker -DisplayName 'Family PC time and browser controls' -BinaryPathName $workCmd -StartupType Automatic)
-[void](New-Service -Name $api -DisplayName 'Family PC parent dashboard' -BinaryPathName $serveCmd -StartupType Manual)
-Invoke-FamilyNative sc.exe @('config',$api,'obj=',"NT SERVICE\$api",'start=','delayed-auto')
-Invoke-FamilyNative sc.exe @('sidtype',$api,'unrestricted')
-Invoke-FamilyNative icacls.exe @($root, '/grant', "NT SERVICE\${api}:(OI)(CI)RX")
-Invoke-FamilyNative icacls.exe @("$root\control", '/grant', "NT SERVICE\${api}:(OI)(CI)M")
-foreach ($name in @($worker,$api)) {
-    Invoke-FamilyNative sc.exe @('failure',$name,'reset=','86400','actions=','restart/10000/restart/30000/restart/60000')
-    Invoke-FamilyNative sc.exe @('failureflag',$name,'1')
-}
-Set-FamilyPCRelease $release
-Start-FamilyPCServices
+$release = Install-FamilyPCRuntime $Config $CreateLocalCertificate.IsPresent
 New-NetFirewallRule -Name 'FamilyPC-LAN' -DisplayName 'Family PC dashboard on home network' -Direction Inbound -Profile Private -Action Allow -Protocol TCP -LocalPort 8443 -LocalAddress $device.address -InterfaceAlias $ip.InterfaceAlias -RemoteAddress LocalSubnet -Service $api | Out-Null
 Write-Host "Preview active at https://$($device.host):8443"
 Write-Host "After installing the Home Screen app, issue a code with FamilyPC.exe pair $root"
