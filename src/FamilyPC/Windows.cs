@@ -1,0 +1,129 @@
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Principal;
+
+namespace FamilyPC;
+
+[SupportedOSPlatform("windows")]
+public sealed record ConsoleSession(int Id, string Sid, string State)
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct Info
+    {
+        public uint Level;
+        // WTSINFOEXW contains an 8-byte aligned WTSINFOEX_LEVEL1_W union.
+        public int Padding, Id, Connection, Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 33)] public string Station;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string User;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 18)] public string Domain;
+        public long Logon, Connect, Disconnect, LastInput, Current;
+        public uint IncomingBytes, OutgoingBytes, IncomingFrames, OutgoingFrames, InCompressed, OutCompressed;
+    }
+
+    [DllImport("kernel32.dll")] static extern int WTSGetActiveConsoleSessionId();
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    static extern bool WTSQueryUserToken(int id, out SafeAccessTokenHandle token);
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    static extern bool WTSQuerySessionInformationW(IntPtr server, int id, int kind, out IntPtr data, out int size);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr data);
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    static extern bool WTSDisconnectSession(IntPtr server, int id, bool wait);
+    [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern bool WTSSendMessageW(IntPtr server, int id, string title, int titleSize,
+        string body, int bodySize, int style, int timeout, out int response, bool wait);
+
+    public static ConsoleSession? Read()
+    {
+        int id = WTSGetActiveConsoleSessionId();
+        if (id == -1) return null;
+        if (!WTSQueryUserToken(id, out var token))
+        {
+            int error = Marshal.GetLastWin32Error();
+            if (error == 1008) return null; // No user is signed in.
+            throw new Win32Exception(error);
+        }
+        using (token)
+        using (var identity = new WindowsIdentity(token.DangerousGetHandle()))
+        {
+            var sid = identity.User?.Value;
+            if (sid == null || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                return null;
+            if (!WTSQuerySessionInformationW(IntPtr.Zero, id, 25, out var data, out var size))
+                throw new Win32Exception();
+            try
+            {
+                Guard.That(size >= Marshal.SizeOf<Info>(), "Session information unavailable.");
+                var info = Marshal.PtrToStructure<Info>(data);
+                Guard.That(info.Level == 1 && info.Id == id, "Session changed.");
+                if (info.Connection != 0 || info.Flags == 0) return new(id, sid, "locked");
+                Guard.That(info.Flags == 1, "Unknown lock status.");
+                bool idle = info.LastInput > 0 && info.Current - info.LastInput >= TimeSpan.FromMinutes(3).Ticks;
+                return new(id, sid, idle ? "idle" : "active");
+            }
+            finally { WTSFreeMemory(data); }
+        }
+    }
+
+    public void Pause()
+    {
+        var current = Read();
+        if (current?.Id != Id || current.Sid != Sid || current.State == "locked") return;
+        if (!WTSDisconnectSession(IntPtr.Zero, Id, false)) throw new Win32Exception();
+    }
+
+    public void Notify(string text)
+    {
+        const string title = "Family PC";
+        if (!WTSSendMessageW(IntPtr.Zero, Id, title, title.Length * 2, text, text.Length * 2, 64, 20, out _, false))
+            throw new Win32Exception();
+    }
+}
+
+[SupportedOSPlatform("windows")]
+public static class Browsers
+{
+    private static readonly string[] Paths = [@"Software\Policies\Microsoft\Edge", @"Software\Policies\Google\Chrome"];
+    private const string Owner = "FamilyPCManaged";
+    private static readonly string[] Lists = ["URLBlocklist", "URLAllowlist"];
+
+    private static bool Owned(RegistryKey key) => key.GetValue(Owner) is 1;
+
+    public static string Sync(Child profile, Rule rule, bool enforce)
+    {
+        using var hive = Registry.Users.OpenSubKey(profile.Sid, writable: enforce);
+        if (hive is null) return "pending";
+        foreach (var path in Paths)
+        {
+            using var existing = hive.OpenSubKey(path);
+            if (existing == null) continue;
+            if (!Owned(existing) && existing.GetSubKeyNames().Intersect(Lists, StringComparer.OrdinalIgnoreCase).Any())
+                return "conflict";
+            if (Owned(existing) && !enforce) return "retained";
+        }
+        if (!enforce) return "preview";
+        foreach (var path in Paths)
+        {
+            using var browser = hive.CreateSubKey(path);
+            if (!Owned(browser)) browser.SetValue(Owner, 1);
+            // Restrict first. A partial update must never clear the block rule.
+            using var deny = browser.CreateSubKey(Lists[0]);
+            var blocks = rule.BlockedSites ?? [];
+            Replace(deny, rule.WebMode == "approved" ? ["*", .. blocks] : blocks);
+            using var allow = browser.CreateSubKey(Lists[1]);
+            Replace(allow, rule.Sites.Select(site => "https://" + site).ToArray());
+        }
+        return "written";
+    }
+
+    private static void Replace(RegistryKey list, string[] entries)
+    {
+        var desired = entries.Select((v, i) => (Name: (i + 1).ToString(), Value: v))
+            .ToDictionary(x => x.Name, x => x.Value);
+        foreach (var (key, value) in desired)
+            if (!Equals(list.GetValue(key), value)) list.SetValue(key, value, RegistryValueKind.String);
+        foreach (string key in list.GetValueNames().Except(desired.Keys)) list.DeleteValue(key, false);
+    }
+}

@@ -1,0 +1,41 @@
+# Family PC
+
+A Windows family computer with controls on a parent's iPhone. The PC hosts its own HTTPS dashboard, stores activity locally in SQLite and continues applying rules without a phone connected.
+
+**Early preview.** Start with fictional profiles, then verify the Windows installation in preview mode. Keep existing safeguards in place until you have checked effective policies in each child's account.
+
+- See who is using the physical console, their active app and time remaining.
+- Explore seven-day totals and 30 days of hourly app history. Locked time and periods after three idle minutes are excluded.
+- Set weekday and weekend windows, daily budgets and same-day bonus time. Pause and resume without closing work.
+- Choose approved-only browsing or a block list for managed Edge and Chrome. Add daily limits for foreground apps.
+- Pair and revoke phones on the home LAN. Administrative SSH access is separate from the parent dashboard.
+
+The visible Windows companion reports executable names. App restrictions minimize windows and depend on the companion running. Browser rules do not cover every internet client. This project does not capture screenshots, window titles, typed input or browsing history.
+
+## Try a local demo
+
+Use .NET 10 and run the following from the checkout.
+
+```sh
+dotnet run --project src/FamilyPC -- demo
+```
+
+Open [the demo](http://127.0.0.1:5077). It binds to loopback, has fictional profiles and discards changes on clean exit. Production uses HTTPS and one-time pairing.
+
+## Verification
+
+```sh
+dotnet restore --locked-mode
+dotnet build -c Release --no-restore
+dotnet run --project tests/Checks -c Release --no-build
+```
+
+With the demo running, the optional interaction test uses an isolated Playwright CLI session.
+
+```sh
+playwright-cli -s=family-pc open http://127.0.0.1:5077 --browser=chromium
+playwright-cli -s=family-pc run-code --filename=tests/browser.js
+playwright-cli -s=family-pc close
+```
+
+Keep household names, Windows identities, deployment settings, pairing data and live history outside this checkout.

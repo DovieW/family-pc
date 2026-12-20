@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f7f2">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Family PC</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/apple.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="today" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="activity" viewBox="0 0 24 24"><path d="M4 3v17h17M9 15V9m5 6V4m5 11v-4"/></symbol>
+  <symbol id="apps" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="rules" viewBox="0 0 24 24"><path d="M4 7h6m5 0h5M4 17h3m5 0h8"/><circle cx="12.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></symbol>
+  <symbol id="devices" viewBox="0 0 24 24"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M6 20h6m-3 0v-4"/><rect x="15" y="10" width="7" height="11" rx="1.5" fill="var(--paper)"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+  <symbol id="resume" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8z" fill="currentColor"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+<header>
+  <div class="brand"><img src="/icon.svg" alt="" width="34" height="34">Family PC</div>
+  <button id="status" hidden></button>
+</header>
+<div id="notice" role="status"></div>
+<main>
+  <section id="pair" hidden>
+    <img src="/hill.svg" alt="" width="216" height="164">
+    <h1>Pair this iPhone</h1>
+    <p>On your home Wi-Fi, open Family PC from your Home Screen. Enter the one-time code from the PC administrator.</p>
+    <form id="pairForm">
+      <label for="code">Pairing code</label>
+      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9 ]{12,16}" maxlength="16" placeholder="0000 0000 0000">
+      <button class="primary">Pair this device</button>
+    </form>
+  </section>
+  <div id="dashboard" hidden>
+    <div id="people" role="group" aria-label="Choose a child"></div>
+    <div id="content"></div>
+  </div>
+  <p id="loading">Connecting to the PC…</p>
+</main>
+<nav aria-label="Main" hidden>
+  <button data-tab="today"><svg><use href="#today"/></svg>Today</button>
+  <button data-tab="history"><svg><use href="#activity"/></svg>History</button>
+  <button data-tab="rules"><svg><use href="#rules"/></svg>Rules</button>
+  <button data-tab="devices"><svg><use href="#devices"/></svg>Devices</button>
+</nav>
+<dialog aria-labelledby="title">
+  <div class="spread"><h2 id="title"></h2><button id="closeDialog" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <div id="body"></div>
+  <p id="dialogError" role="alert"></p>
+</dialog>
+<div id="toast" role="status"></div>
+<noscript>Enable JavaScript to use Family PC.</noscript>
+</body>
+</html>

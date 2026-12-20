@@ -1,0 +1,113 @@
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
+namespace FamilyPC;
+
+public static class Dashboard
+{
+    public static WebApplication Create(Device device, Files files, IPAddress address, int port, bool demo)
+    {
+        var phones = new Pairings(files, TimeProvider.System);
+        var control = new Control(device, files, demo ? new DemoTime() : TimeProvider.System, demo);
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = [], EnvironmentName = "Production",
+            ContentRootPath = AppContext.BaseDirectory,
+            WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot")
+        });
+        builder.Services.AddWindowsService(o => o.ServiceName = "FamilyPC");
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        builder.Services.AddRateLimiter(o =>
+        {
+            o.RejectionStatusCode = 429;
+            o.AddFixedWindowLimiter("pair", l =>
+            {
+                l.PermitLimit = 8;
+                l.Window = TimeSpan.FromMinutes(1);
+                l.QueueLimit = 0;
+                l.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+            });
+        });
+        builder.WebHost.ConfigureKestrel(k =>
+        {
+            k.AddServerHeader = false;
+            k.Limits.MaxRequestBodySize = 8192;
+            if (demo) k.Listen(IPAddress.Loopback, port);
+            else
+            {
+                var cert = X509CertificateLoader.LoadPkcs12FromFile(files.PathOf("server.pfx"), null,
+                    OperatingSystem.IsWindows() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet);
+                Guard.That(cert.HasPrivateKey && cert.MatchesHostname(device.Host) &&
+                    cert.NotAfter > DateTime.Now && cert.NotBefore <= DateTime.Now, "Check the LAN certificate and name.");
+                k.Listen(address, port, endpoint => endpoint.UseHttps(cert));
+            }
+        });
+        var app = builder.Build();
+        string origin = demo ? $"http://127.0.0.1:{port}" : $"https://{device.Host}:{port}";
+        const string CookieName = "__Host-family-pc";
+        app.Use(async (ctx, next) =>
+        {
+            var req = ctx.Request;
+            var res = ctx.Response;
+            res.Headers.CacheControl = "no-store";
+            res.Headers.XContentTypeOptions = "nosniff";
+            res.Headers.ContentSecurityPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+            res.Headers["Referrer-Policy"] = "no-referrer";
+            if (!string.Equals(req.Scheme + "://" + req.Host.Value, origin, StringComparison.OrdinalIgnoreCase))
+            {
+                res.StatusCode = 400;
+                return;
+            }
+            if (!req.Path.StartsWithSegments("/api")) { await next(); return; }
+            if (req.Headers["X-Family-PC"] != "1" || (req.Method != "GET" &&
+                (!req.HasJsonContentType() || req.Headers.Origin != origin)))
+            {
+                res.StatusCode = 403;
+                return;
+            }
+            if (!demo && !req.Path.Equals("/api/pair"))
+            {
+                var phone = phones.Find(req.Cookies[CookieName]);
+                if (phone is null) { res.StatusCode = 401; return; }
+                ctx.Items["phone"] = phone.Id;
+            }
+            try { await next(); }
+            catch (StalePolicyException) { res.StatusCode = 409; }
+            catch (Exception e) when (e is InvalidDataException or FormatException or ArgumentException)
+            {
+                res.StatusCode = 400;
+                await res.WriteAsJsonAsync(new { error = e is InvalidDataException ? e.Message : "Check your entry." });
+            }
+        });
+        app.UseDefaultFiles();
+        app.UseStaticFiles();
+        app.UseRouting();
+        app.UseRateLimiter();
+        app.MapGet("/api/history/{id}", (string id, DateOnly date) => control.HistoryFor(id, date));
+        app.MapGet("/api/home", () => control.Dashboard());
+        app.MapPost("/api/children/{id}", (string id, Change input) =>
+        {
+            control.Apply(id, input);
+            return control.Dashboard();
+        });
+        app.MapPost("/api/pair", (PairRequest request, HttpContext ctx) =>
+        {
+            if (demo || request.Code is null || phones.Redeem(request.Code) is not { } key) return Results.Unauthorized();
+            ctx.Response.Cookies.Append(CookieName, key, new CookieOptions
+            {
+                Secure = true, HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/", MaxAge = TimeSpan.FromDays(90)
+            });
+            return Results.NoContent();
+        }).RequireRateLimiting("pair");
+        app.MapGet("/api/phones", (HttpContext ctx) => phones.List((string?)ctx.Items["phone"] ?? ""));
+        app.MapPost("/api/phones/{id}/revoke", (string id, HttpContext ctx) =>
+        {
+            phones.Revoke(id);
+            if (id == (string?)ctx.Items["phone"]) ctx.Response.Cookies.Delete(CookieName, new CookieOptions { Secure = true, Path = "/" });
+            return Results.NoContent();
+        });
+        return app;
+    }
+}

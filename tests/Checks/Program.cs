@@ -1,0 +1,134 @@
+using FamilyPC;
+using System.Text.Json;
+
+int checks = 0;
+void Check(bool result, string label)
+{
+    if (!result) throw new Exception("Failed: " + label);
+    Console.WriteLine("PASS  " + label);
+    ++checks;
+}
+void Reject<T>(Action action, string label) where T : Exception
+{
+    try { action(); } catch (T) { Check(true, label); return; }
+    throw new Exception("Unexpected success: " + label);
+}
+
+var dir = Directory.CreateTempSubdirectory();
+try
+{
+    var files = new Files(dir.FullName);
+    Demo.Create(files);
+    var device = files.LoadDevice();
+    var policy = files.LoadPolicy(device);
+    var rule = policy.Rules["mia"];
+    DateTime mon = new(2026, 12, 21, 7, 0, 0);
+    Check(rule.At(mon.AddSeconds(-1), 0).Reason == "schedule", "before start");
+    Check(rule.At(mon, 0).Remaining == 5400 && rule.At(mon, 0).Reason == "available", "start inclusive");
+    Check(rule.At(mon.AddHours(12.5), 1).Reason == "schedule", "end exclusive");
+    Check(rule.At(mon, 5400).Reason == "limit", "daily budget exact boundary");
+    Check(rule.At(mon.AddDays(-1).AddHours(1), 0).Budget == 120, "weekend budget");
+    var bonus = rule with { BonusDate = DateOnly.FromDateTime(mon), BonusMinutes = 15 };
+    Check(bonus.At(mon, 5400).Remaining == 900, "bonus increases budget");
+    Check(bonus.At(mon.AddDays(1), 5400).Reason == "limit", "bonus expires at midnight");
+    Check(bonus.At(mon.AddHours(-1), 0).Reason == "schedule", "bonus respects hours");
+    Check((bonus with { Paused = true }).At(mon, 0).Reason == "paused", "pause survives extra time");
+    Reject<InvalidDataException>(() => (device with { Children = [device.Children[0], device.Children[0]] }).Validate(), "duplicate enrollment");
+    Reject<InvalidDataException>(() => (device with { Address = "0.0.0.0" }).Validate(), "no wildcard bind");
+    Reject<InvalidDataException>(() => (device with { Address = "100.101.102.103" }).Validate(), "no tailnet console");
+    Reject<InvalidDataException>(() => new Plan(10, "20:30", "08:00").Validate(), "overnight range rejected");
+    Reject<InvalidDataException>(() => new Plan(1441, "07:00", "08:00").Validate(), "budget capped");
+    foreach (var bad in new[] { "*", "*.example.org", "a..test", "127.0.0.1", "https://a.com", "a.com:80", "a.com/y", "a.123", "example.org\nother.org" })
+        Reject<InvalidDataException>(() => Guard.Domain(bad), "invalid domain " + bad.Replace("\n", ""));
+    Check(Guard.Domain(" WWW.Typing.com. ") == "www.typing.com", "domain normalization");
+
+    var usages = Usage.Empty();
+    var meter = new Meter(usages, TimeZoneInfo.Utc);
+    var t = new DateTimeOffset(mon,TimeSpan.Zero);
+    Check(meter.Sample("a", t, 1) == 0, "no charge at startup");
+    Check(meter.Sample("a", t.AddSeconds(5), 1) == 5, "active time");
+    Check(meter.Sample("a", t.AddSeconds(10), null) == 5, "idle or locked");
+    Check(meter.Sample("a", t.AddSeconds(15), 1) == 5, "unlocked");
+    Check(meter.Sample("a", t.AddSeconds(20), 2) == 5, "switched sessions");
+    Check(meter.Sample("a", t.AddHours(2), 2) == 5, "sleep gap");
+    Check(meter.Sample("b", t.AddHours(2), 1) == 0, "separate child");
+    meter.Sample("a", t.AddHours(17).AddSeconds(-3), 1);
+    Check(meter.Sample("a", t.AddHours(17).AddSeconds(2), 1) == 2 &&
+        usages.Seconds("a", DateOnly.FromDateTime(mon)) == 8, "midnight split");
+    meter.Sample("a",t.AddDays(8),null);
+    Check(usages.Days["a"].Count == 0, "rolling retention");
+    var clock = new TestTime(t);
+    var control = new Control(device,files,clock,false);
+    control.Apply("mia", new(1,"pause",true));
+    Check(files.LoadPolicy(device).Rules["mia"].Paused, "pause survives reload");
+    Reject<StalePolicyException>(() => control.Apply("mia", new(1,"pause",false)), "stale edit rejected");
+    Reject<InvalidDataException>(() => control.Apply("other", new(2,"bonus",Minutes:30)), "unenrolled child rejected");
+    Reject<InvalidDataException>(() => control.Apply("mia", new(2,"addSite",Site:"*")), "invalid edit rejected");
+    Check(files.LoadPolicy(device).Revision == 2, "failed edits leave version unchanged");
+    int wins = 0;
+    Parallel.For(0, 10, _ =>
+    {
+        try { control.Apply("mia", new(2,"bonus",Minutes:15)); Interlocked.Increment(ref wins); }
+        catch (StalePolicyException) { }
+    });
+    Check(wins == 1 && files.LoadPolicy(device).Rules["mia"].BonusMinutes == 15, "concurrent edits serialize");
+    control.Apply("mia", new(3,"addSite",Site:"School.Example"));
+    Check(files.LoadPolicy(device).Rules["mia"].Sites.Contains("school.example"), "approve domain");
+    control.Apply("mia", new(4,"removeSite",Site:"school.example"));
+    Check(!files.LoadPolicy(device).Rules["mia"].Sites.Contains("school.example"), "remove approval");
+    var json = JsonSerializer.Serialize(control.Dashboard(),Files.Json);
+    Check(!json.Contains("S-1-5-21-") && !json.Contains(device.Address), "dashboard excludes SID and server address");
+    var auth = new Pairings(files,clock);
+    var code = auth.Issue();
+    Check(auth.Redeem("wrong") == null, "incorrect pairing");
+    var key = auth.Redeem(code)!;
+    Check(key.Length == 64 && auth.Redeem(code) == null, "one-time pairing");
+    var phone = new Pairings(files,clock).Find(key)!;
+    Check(phone != null && !File.ReadAllText(files.PathOf("control/phones.json")).Contains(key), "restarts and hashed phone records");
+    auth.Revoke(phone!.Id);
+    Check(auth.Find(key) == null, "device revocation");
+    code = auth.Issue();
+    clock.Time = t.AddMinutes(10);
+    Check(auth.Redeem(code) == null, "pairing timeout");
+    key = auth.Redeem(auth.Issue())!;
+    clock.Time = t.AddDays(91);
+    Check(auth.Find(key) == null, "session expiry");
+    control.Apply("mia",new(5,"blockSite",Site:"typing.com"));
+    var blocked = files.LoadPolicy(device).Rules["mia"];
+    Check(!blocked.Sites.Contains("typing.com") && blocked.BlockedSites!.Contains("typing.com"), "moving a site to blocked removes approval");
+    control.Apply("mia",new(6,"addSite",Site:"typing.com"));
+    Check(!files.LoadPolicy(device).Rules["mia"].BlockedSites!.Contains("typing.com"), "approval removes prior block");
+    control.Apply("mia",new(7,"webMode",Mode:"blocked"));
+    Check(files.LoadPolicy(device).Rules["mia"].WebMode == "blocked", "allow except list");
+    Reject<InvalidDataException>(() => control.Apply("mia",new(8,"app",App:"explorer",Minutes:0)), "protect shell");
+    control.Apply("mia",new(8,"app",App:"Mspaint.EXE",Minutes:10));
+    var apps = files.LoadPolicy(device).Rules["mia"];
+    Check(!AppState.Calculate(apps,apps.At(mon,0),new() { ["mspaint"]=599 },true).Restricted.Contains("mspaint"), "app under budget");
+    Check(AppState.Calculate(apps,apps.At(mon,0),new() { ["mspaint"]=600 },true).Restricted.Contains("mspaint"), "app limit");
+    Check(!AppState.Calculate(apps,apps.At(mon,0),new() { ["mspaint"]=601 },false).Restricted.Any(), "preview keeps apps available");
+    control.Apply("mia",new(9,"app",App:"mspaint",Minutes:0));
+    apps = files.LoadPolicy(device).Rules["mia"];
+    Check(AppState.Calculate(apps,apps.At(mon,0),new(),true).Restricted.Contains("mspaint"), "block before first use");
+    var today = DateOnly.FromDateTime(mon);
+    var samples = new List<Slice>();
+    var meter2 = new Meter(Usage.Empty(), TimeZoneInfo.Utc);
+    meter2.Sample("x", t.AddSeconds(-3), 2, "winword",samples);
+    meter2.Sample("x", t.AddSeconds(2), 2, "msedge",samples);
+    Check(samples.Count == 2 && samples[0].Seconds + samples[1].Seconds == 5,"split activity at hour");
+    files.History.Save(Usage.Empty(),samples,today);
+    var day = files.History.Day("x",today);
+    Check(day.Hours[6] == 3 && day.Hours[7] == 2 && day.Apps.Single().App == "winword","SQLite hourly report");
+    Check(files.History.Day("y",today).Apps.Length == 0,"history isolation");
+    files.History.Save(Usage.Empty(),[],today.AddDays(30));
+    Check(files.History.Day("x",today).Apps.Length == 0,"expired app history removed");
+    Reject<InvalidDataException>(() => control.HistoryFor("mia",today),"history out of range");
+    await Network.Test(files,device,Check);
+    Console.WriteLine($"{checks} checks passed");
+}
+finally { dir.Delete(true); }
+
+sealed class TestTime(DateTimeOffset now) : TimeProvider
+{
+    public DateTimeOffset Time { get; set; } = now;
+    public override DateTimeOffset GetUtcNow() => Time;
+}

@@ -1,0 +1,93 @@
+using Microsoft.Data.Sqlite;
+using System.Text.Json;
+
+namespace FamilyPC;
+
+public sealed record Slice(string Child, DateOnly Day, int Hour, string App, int Seconds);
+public sealed record AppTime(string App, int Seconds);
+public sealed record HistoryDay(DateOnly Date, AppTime[] Apps, int[] Hours);
+
+public sealed class History(string path)
+{
+    public const int RetentionDays = 30;
+    private SqliteConnection Open(bool writable)
+    {
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Pooling = false, DefaultTimeout = 3,
+            Mode = writable ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadOnly
+        }.ToString());
+        db.Open();
+        return db;
+    }
+
+    public void Save(Usage current, IEnumerable<Slice> slices, DateOnly today)
+    {
+        using var db = Open(true);
+        using var transaction = db.BeginTransaction();
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = """
+            CREATE TABLE IF NOT EXISTS live (id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS activity (
+                child TEXT NOT NULL, day TEXT NOT NULL, hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),
+                app TEXT NOT NULL, seconds INTEGER NOT NULL CHECK(seconds>0),
+                PRIMARY KEY (child, day, hour, app)) WITHOUT ROWID;
+            INSERT OR REPLACE INTO live VALUES (1, $snapshot);
+            DELETE FROM activity WHERE day < $first OR day > $last;
+            """;
+        cmd.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(current, Files.Json));
+        cmd.Parameters.AddWithValue("$first", today.AddDays(1-RetentionDays).ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$last", today.ToString("yyyy-MM-dd"));
+        cmd.ExecuteNonQuery();
+        cmd.CommandText = """
+            INSERT INTO activity (child,day,hour,app,seconds) VALUES($child,$day,$hour,$app,$seconds)
+            ON CONFLICT(child,day,hour,app) DO UPDATE SET seconds=seconds+excluded.seconds
+            """;
+        foreach (var s in slices)
+        {
+            if (s.Day < today.AddDays(1-RetentionDays) || s.Day > today || s.Seconds <= 0) continue;
+            cmd.Parameters.Clear();
+            cmd.Parameters.AddWithValue("$child", s.Child);
+            cmd.Parameters.AddWithValue("$day", s.Day.ToString("yyyy-MM-dd"));
+            cmd.Parameters.AddWithValue("$hour", s.Hour);
+            cmd.Parameters.AddWithValue("$app", s.App);
+            cmd.Parameters.AddWithValue("$seconds", s.Seconds);
+            cmd.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    public Usage Snapshot()
+    {
+        if (!File.Exists(path)) return Usage.Empty();
+        using var db = Open(false);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT snapshot FROM live WHERE id=1";
+        var value = (string?)cmd.ExecuteScalar();
+        return value == null ? Usage.Empty() : JsonSerializer.Deserialize<Usage>(value, Files.Json)!;
+    }
+
+    public HistoryDay Day(string id, DateOnly date)
+    {
+        int[] hours = new int[24];
+        var apps = new Dictionary<string, int>();
+        if (File.Exists(path))
+        {
+            using var db = Open(false);
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT app,hour,seconds FROM activity WHERE child=$id AND day=$day";
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.Parameters.AddWithValue("$day", date.ToString("yyyy-MM-dd"));
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                string app = reader.GetString(0);
+                int seconds = reader.GetInt32(2);
+                hours[reader.GetInt32(1)] += seconds;
+                apps[app] = apps.GetValueOrDefault(app) + seconds;
+            }
+        }
+        return new(date, apps.OrderByDescending(kv => kv.Value).Select(kv => new AppTime(kv.Key,kv.Value)).ToArray(), hours);
+    }
+}

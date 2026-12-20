@@ -1,0 +1,160 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace FamilyPC;
+
+public record Pairing(string Hash, DateTimeOffset Expires);
+public record Phone(string Id, string Hash, DateTimeOffset Paired, DateTimeOffset Expires);
+public record PairRequest(string Code);
+public record Change(int Revision, string Action, bool? Paused = null, int? Minutes = null,
+    Plan? School = null, Plan? Weekend = null, string? Site = null, string? App = null, string? Mode = null);
+public sealed class StalePolicyException : Exception;
+
+public sealed class Pairings(Files files, TimeProvider clock)
+{
+    private readonly object gate = new();
+    private string Ticket => files.PathOf("control/pair.json");
+    private string Sessions => files.PathOf("control/phones.json");
+    private static string Hash(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
+
+    public string Issue()
+    {
+        var code = string.Concat(Enumerable.Range(0, 3).Select(_ => RandomNumberGenerator.GetInt32(10000).ToString("D4")));
+        Files.Write(Ticket, new Pairing(Hash(code), clock.GetUtcNow().AddMinutes(10)));
+        return code;
+    }
+
+    private List<Phone> Devices() => File.Exists(Sessions) ?
+        Files.Read<List<Phone>>(Sessions).Where(p => p.Expires > clock.GetUtcNow()).ToList() : [];
+
+    public string? Redeem(string code)
+    {
+        lock (gate)
+        {
+            if (!File.Exists(Ticket) || code.Length != 12) return null;
+            var ticket = Files.Read<Pairing>(Ticket);
+            if (ticket.Expires <= clock.GetUtcNow() || Hash(code) != ticket.Hash) return null;
+            File.Delete(Ticket);
+            var phones = Devices();
+            var now = clock.GetUtcNow();
+            var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            phones.Add(new(Guid.NewGuid().ToString("N"), Hash(key), now, now.AddDays(90)));
+            Files.Write(Sessions, phones.TakeLast(8).ToList());
+            return key;
+        }
+    }
+
+    public Phone? Find(string? key)
+    {
+        if (key?.Length != 64) return null;
+        lock (gate) return Devices().FirstOrDefault(p => p.Hash == Hash(key));
+    }
+    public object List(string current)
+    {
+        lock (gate) return Devices().Select(p => new { p.Id, p.Paired, p.Expires, current = p.Id == current }).ToArray();
+    }
+    public void Revoke(string id)
+    {
+        lock (gate) Files.Write(Sessions, Devices().Where(p => p.Id != id).ToArray());
+    }
+}
+
+public sealed class Control(Device device, Files files, TimeProvider clock, bool demo)
+{
+    private readonly object gate = new();
+    private readonly TimeZoneInfo zone = device.Zone();
+
+    public void Apply(string id, Change change)
+    {
+        lock (gate)
+        {
+            var policy = files.LoadPolicy(device);
+            if (policy.Revision != change.Revision) throw new StalePolicyException();
+            if (!policy.Rules.TryGetValue(id, out var rule)) throw new InvalidDataException("Unknown profile.");
+            var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+            var invalid = new InvalidDataException("Check this change and try again.");
+            var blocked = rule.BlockedSites ?? [];
+            var apps = new Dictionary<string,int>(rule.Apps ?? []);
+            if (change.Action == "app")
+            {
+                string key = Guard.App(change.App ?? "");
+                if (change.Minutes is int minutes) apps[key] = minutes;
+                else apps.Remove(key);
+            }
+            policy.Rules[id] = change.Action switch
+            {
+                "pause" => rule with { Paused = change.Paused ?? throw invalid },
+                "bonus" when change.Minutes is 15 or 30 or 60 => rule with
+                {
+                    BonusDate = date,
+                    BonusMinutes = Math.Min(1440, (rule.BonusDate == date ? rule.BonusMinutes : 0) + change.Minutes.Value)
+                },
+                "resetBonus" => rule with { BonusDate = null, BonusMinutes = 0 },
+                "schedule" => rule with { School = change.School ?? throw invalid, Weekend = change.Weekend ?? throw invalid },
+                "app" => rule with { Apps = apps },
+                "webMode" => rule with { WebMode = change.Mode ?? throw invalid },
+                "addSite" => rule with
+                {
+                    Sites = [.. rule.Sites.Append(Guard.Domain(change.Site ?? "")).Distinct().Order()],
+                    BlockedSites = blocked.Where(s => s != Guard.Domain(change.Site ?? "")).ToArray()
+                },
+                "blockSite" => rule with
+                {
+                    BlockedSites = [.. blocked.Append(Guard.Domain(change.Site ?? "")).Distinct().Order()],
+                    Sites = rule.Sites.Where(s => s != Guard.Domain(change.Site ?? "")).ToArray()
+                },
+                "unblockSite" => rule with { BlockedSites = blocked.Where(s => s != Guard.Domain(change.Site ?? "")).ToArray() },
+                "removeSite" => rule with { Sites = rule.Sites.Where(s => s != Guard.Domain(change.Site ?? "")).ToArray() },
+                _ => throw invalid
+            };
+            var next = policy with { Revision = checked(policy.Revision + 1) };
+            next.Validate(device);
+            Files.Write(files.PolicyFile, next);
+        }
+    }
+
+    public HistoryDay HistoryFor(string id, DateOnly date)
+    {
+        Guard.That(device.Children.Any(c => c.Id == id), "Unknown child.");
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).Date);
+        Guard.That(date <= today && date > today.AddDays(-History.RetentionDays), "Choose a date in the past 30 days.");
+        return files.History.Day(id, date);
+    }
+
+    public object Dashboard()
+    {
+        lock (gate)
+        {
+            var policy = files.LoadPolicy(device);
+            var usage = files.LoadUsage();
+            var now = clock.GetUtcNow();
+            var local = TimeZoneInfo.ConvertTime(now, zone);
+            var today = DateOnly.FromDateTime(local.DateTime);
+            var fresh = demo || (now - usage.Updated).TotalSeconds is >= -5 and <= 35;
+            return new
+            {
+                device.Name, device.TimeZone, device.Enforce, demo, local,
+                policy.Revision, fresh, applied = demo || (fresh && policy.Revision == usage.Revision),
+                updated = demo ? now : usage.Updated == DateTimeOffset.MinValue ? (DateTimeOffset?)null : usage.Updated,
+                children = device.Children.Select(c =>
+                {
+                    var rule = policy.Rules[c.Id];
+                    var used = usage.Seconds(c.Id, today);
+                    var decision = rule.At(local.DateTime, used);
+                    var reading = fresh ? usage.Now.GetValueOrDefault(c.Id) : null;
+                    if (demo && decision.Reason != "available") reading = new Reading("locked", "preview");
+                    return new
+                    {
+                        c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
+                        used, decision, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],
+                        apps = rule.Apps ?? [], activity = files.History.Day(c.Id, today).Apps,
+                        days = Enumerable.Range(-6, 7).Select(i => new
+                        {
+                            date = today.AddDays(i), seconds = usage.Seconds(c.Id, today.AddDays(i))
+                        })
+                    };
+                }).ToArray()
+            };
+        }
+    }
+}

@@ -1,0 +1,89 @@
+using System.Runtime.Versioning;
+
+namespace FamilyPC;
+
+[SupportedOSPlatform("windows")]
+public sealed class Worker(Device device, Files files, CompanionLink link, ILogger<Worker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken cancellationToken)
+    {
+        var zone = device.Zone();
+        var usage = files.LoadUsage();
+        List<Slice> pending = [];
+        var meter = new Meter(usage, zone);
+        var policy = files.LoadPolicy(device);
+        var prior = new Dictionary<string, Reading>();
+        var notified = new HashSet<string>();
+        var fiveMinuteWarning = new HashSet<string>();
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        do
+        {
+            var now = DateTimeOffset.UtcNow;
+            var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;
+            var readings = new Dictionary<string, Reading>();
+            try
+            {
+                // Retain the last valid policy if the controller is temporarily unavailable.
+                policy = files.LoadPolicy(device);
+            }
+            catch (Exception e) { log.LogError(e, "Invalid policy. Keeping last known rules."); }
+            ConsoleSession? session = null;
+            bool failed = false;
+            try { session = ConsoleSession.Read(); }
+            catch (Exception e) { failed = true; log.LogError(e, "Cannot read console state"); }
+            foreach (var child in device.Children)
+            {
+                var signedIn = session?.Sid == child.Sid;
+                var state = failed ? "unknown" : signedIn ? session!.State : "away";
+                var rule = policy.Rules[child.Id];
+                var (connected, app) = link.Recent(child.Id, now);
+                if (state != "active") app = null;
+                int used = meter.Sample(child.Id, now, state == "active" ? session!.Id : null, app, pending);
+                var decision = rule.At(local, used);
+                var date = DateOnly.FromDateTime(local);
+                var seconds = new Dictionary<string,int>();
+                if (rule.Apps?.Count > 0)
+                {
+                    foreach (var item in files.History.Day(child.Id, date).Apps) seconds[item.App] = item.Seconds;
+                    foreach (var slice in pending.Where(s => s.Child == child.Id && s.Day == date))
+                        seconds[slice.App] = seconds.GetValueOrDefault(slice.App) + slice.Seconds;
+                }
+                link.Set(child.Id, AppState.Calculate(rule, decision, seconds, device.Enforce));
+                string web;
+                string? warning = failed ? "Cannot read the Windows session." : null;
+                try { web = Browsers.Sync(child, rule, device.Enforce); }
+                catch (Exception e) { web = "error"; log.LogError(e, "Browser policy failed"); }
+                if (state is "active" or "idle")
+                {
+                    try
+                    {
+                        if (device.Enforce && decision.Reason != "available") session!.Pause();
+                        else if (!notified.Contains(child.Id))
+                        {
+                            session!.Notify("Family PC measures active time on this account. Your family can see app names, time and whether the PC is in use for 30 days. " +
+                                (device.Enforce ? "Time limits and website rules are on." : "Time limits are in preview."));
+                            notified.Add(child.Id);
+                        }
+                        else if (device.Enforce && decision.Remaining is > 0 and <= 300 && !fiveMinuteWarning.Contains(child.Id))
+                        {
+                            session!.Notify("Less than five minutes of computer time left today. Please save your work.");
+                            fiveMinuteWarning.Add(child.Id);
+                        }
+                        if (decision.Remaining > 300) fiveMinuteWarning.Remove(child.Id);
+                    }
+                    catch (Exception e) { warning = "Windows could not apply a session action."; log.LogError(e, "Session action failed"); }
+                }
+                else notified.Remove(child.Id);
+                readings[child.Id] = new(state, web, warning, app, connected);
+            }
+            if (usage.Revision != policy.Revision || now - usage.Updated >= TimeSpan.FromSeconds(15) ||
+                readings.Any(r => !Equals(prior.GetValueOrDefault(r.Key), r.Value)))
+            {
+                usage = usage with { Updated = now, Revision = policy.Revision, Now = readings };
+                files.History.Save(usage, pending, DateOnly.FromDateTime(local));
+                pending.Clear();
+                prior = readings;
+            }
+        } while (await timer.WaitForNextTickAsync(cancellationToken));
+    }
+}

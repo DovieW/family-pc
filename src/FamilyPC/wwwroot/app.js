@@ -1,0 +1,416 @@
+import {appName, systemApps, dayLabel, shiftDay} from './activity.js';
+let historyDate, report, reportOwner;
+const $ = s => document.querySelector(s);
+const dialog = $('dialog');
+let data, child, busy = false, tab = 'today', toastTimer, offline = false;
+let phones = [];
+function el(tag, cls, ...children) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  node.append(...children);
+  return node;
+}
+function icon(name) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(node.namespaceURI, 'use');
+  use.setAttribute('href', '#' + name);
+  node.setAttribute('aria-hidden', 'true');
+  node.append(use);
+  return node;
+}
+function button(cls, click, ...children) {
+  const node = el('button', cls, ...children);
+  node.type = 'button';
+  node.onclick = click;
+  return node;
+}
+const sub = text => el('span', 'sub', text);
+const info = text => el('p', 'info', text);
+const duration = minutes => minutes >= 60
+  ? Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + minutes % 60 + 'm' : '')
+  : minutes + 'm';
+const usedTime = seconds => seconds > 0 && seconds < 60 ? '<1m' : duration(Math.floor(seconds / 60));
+function clock(value) {
+  const [hour, minute] = value.split(':');
+  return (Number(hour) % 12 || 12) + ':' + minute + (hour < 12 ? ' am' : ' pm');
+}
+const hours = p => clock(p.start) + ' – ' + clock(p.end);
+const dateTime = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+function toast(text) {
+  $('#toast').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 3200);
+}
+function showPair() {
+  data = child = undefined;
+  phones = [];
+  report = reportOwner = historyDate = undefined;
+  dialog.close();
+  $('#content').replaceChildren();
+  $('#people').replaceChildren();
+  $('#dashboard').hidden = $('nav').hidden = $('#status').hidden = $('#loading').hidden = true;
+  $('#pair').hidden = false;
+  $('#notice').textContent = '';
+}
+async function request(path, payload) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const r = await fetch('/api/' + path, {
+      method: payload ? 'POST' : 'GET',
+      headers: { 'X-Family-PC': '1', 'Content-Type': 'application/json' },
+      body: payload ? JSON.stringify(payload) : undefined,
+      signal: controller.signal, cache: 'no-store'
+    });
+    if (r.status === 401) {
+      showPair();
+      if (path === 'pair') throw new Error('That code expired or doesn’t match. Get a new code on the PC.');
+      return;
+    }
+    if (r.status === 409) {
+      dialog.close();
+      await refresh(true);
+      throw new Error('Someone changed these rules. Review the latest settings and try again.');
+    }
+    if (r.status === 429) throw new Error('Too many attempts. Wait a minute before pairing again.');
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Couldn’t complete that request.');
+    return r.status === 204 ? true : await r.json();
+  } catch (e) {
+    if (e.name === 'AbortError' || e instanceof TypeError) {
+      offline = true;
+      $('#status').textContent = 'Offline';
+      $('#status').dataset.stale = 'true';
+      $('#notice').textContent = 'Can’t reach the PC. Check home Wi-Fi. Displayed readings may be old.';
+      throw new Error('Couldn’t confirm a connection to the PC.');
+    }
+    throw e;
+  } finally { clearTimeout(timeout); }
+}
+function error(e) {
+  (dialog.open ? $('#dialogError') : $('#notice')).textContent = e.message;
+}
+function modal(title, ...body) {
+  $('#title').textContent = title;
+  $('#body').replaceChildren(...body);
+  $('#dialogError').textContent = '';
+  dialog.showModal();
+}
+$('#closeDialog').onclick = () => dialog.close();
+function confirm(title, text, action, callback) {
+  modal(title, el('div', 'stack', info(text), button('primary', callback, action),
+    button('', () => dialog.close(), 'Cancel')));
+}
+function accept(next) {
+  if (!next) return;
+  offline = false;
+  data = next;
+  child = data.children.find(c => c.id === child?.id) || data.children[0];
+  $('#loading').hidden = $('#pair').hidden = true;
+  $('nav').hidden = $('#dashboard').hidden = $('#status').hidden = false;
+  render();
+}
+let sequence = 0;
+async function refresh(force = false) {
+  if (!force && (busy || dialog.open || document.hidden || !$('#pair').hidden)) return;
+  const id = ++sequence;
+  try {
+    const next = await request('home');
+    if (!next || id !== sequence || (!force && (busy || dialog.open))) return;
+    if (tab === 'history') {
+      const who = next.children.find(c => c.id === child?.id) || next.children[0];
+      const date = historyDate ?? who.days.at(-1).date;
+      const result = await request('history/' + who.id + '?date=' + date);
+      if (!result || id !== sequence || dialog.open) return;
+      report = result;
+      reportOwner = who.id;
+    }
+    if (tab === 'devices' && !next.demo) {
+      const result = await request('phones');
+      if (!result || id !== sequence || dialog.open) return;
+      phones = result;
+    }
+    if (!force && !offline && data && tab !== 'devices' && tab !== 'history' &&
+        next.revision === data.revision && next.fresh === data.fresh && next.applied === data.applied &&
+        JSON.stringify(next.children) === JSON.stringify(data.children)) {
+      data.updated = next.updated;
+      return;
+    }
+    accept(next);
+  } catch (e) { if (!offline) error(e); $('#loading').hidden = true; }
+}
+async function update(change, message) {
+  if (busy || !data) return;
+  if (offline) return error(new Error('Reconnect to the PC first.'));
+  busy = true;
+  sequence++;
+  try {
+    const next = await request('children/' + child.id, { revision:data.revision, ...change });
+    if (!next) return;
+    dialog.close();
+    accept(next);
+    toast(message + (next.demo ? ' · Demo' : !next.enforce ? ' · Preview' : ''));
+  } catch (e) { error(e); }
+  finally { busy = false; }
+}
+function pause() {
+  if (child.paused) return update({action:'pause', paused:false}, 'Pause removed. Schedule still applies.');
+  confirm('Pause ' + child.name + '’s time?', 'With enforcement on, Windows returns to sign-in and keeps open work. The pause stays on until you resume.',
+    'Pause computer time', () => update({action:'pause', paused:true}, 'Pause saved'));
+}
+function extra() {
+  const stack = el('div', 'stack', info('Extra time for ' + child.name + ' ends at midnight. Pauses and scheduled hours still apply.'));
+  for (const minutes of [15, 30, 60]) stack.append(button('secondary',
+    () => update({action:'bonus', minutes}, 'Added ' + duration(minutes)), 'Add ' + duration(minutes)));
+  if (child.decision.bonus) stack.append(button('', () => update({action:'resetBonus'}, 'Extra time removed'), 'Remove today’s extra time'));
+  modal('Give extra time', stack);
+}
+function row(symbol, label, detail, click) {
+  const parts = [el('span','badge',icon(symbol)), el('span','desc',label,sub(detail))];
+  return click ? button('row', click, ...parts, icon('right')) : el('div','row',...parts);
+}
+function week() {
+  const peak = Math.max(60, ...child.days.map(d => d.seconds));
+  const total = child.days.reduce((sum, d) => sum + d.seconds, 0);
+  const chart = el('div','chart');
+  for (const {date,seconds} of child.days) {
+    const day = new Date(date + 'T12:00:00').toLocaleDateString('en-US',{weekday:'short'});
+    const bar = el('i');
+    bar.style.height = 100 * seconds / peak + '%';
+    chart.append(el('div', date === child.days.at(-1).date ? 'current' : '',
+      el('span','',Math.ceil(seconds/60)+'m'),el('span','bar',bar),el('b','',day)));
+  }
+  return el('section','card',el('div','spread',el('h2','','Last 7 days'),sub(usedTime(total) + ' total')),chart);
+}
+function today() {
+  const d = child.decision;
+  const activity = { active:'Using the PC', idle:'Idle', locked:'Locked', away:'Signed out or away' };
+  const live = el('span','live',child.reading?.app ? 'Now · ' + appName(child.reading.app) : activity[child.reading?.state] || 'Status unavailable');
+  if (child.reading?.state !== 'active') live.dataset.state = 'quiet';
+  const meter = el('meter');
+  meter.max = Math.max(1, d.budget * 60);
+  meter.value = Math.min(child.used, meter.max);
+  meter.setAttribute('aria-label', 'Daily time used');
+  const label = { paused:'Paused', schedule:'Outside hours', limit:'Limit reached' }[d.reason];
+  const remaining = duration(Math.ceil(d.remaining/60));
+  const hero = el('section','hero', live, el('h1','number',usedTime(child.used)),
+    el('p','', 'of ' + duration(d.budget) + ' used today'), meter,
+    el('p','', label || remaining + ' left' + (d.bonus ? ' · +' + duration(d.bonus) : '')));
+  const actions = el('div','actions',button('primary',pause,icon(child.paused ? 'resume':'pause'),child.paused ? 'Resume':'Pause'),
+    button('secondary',extra,icon('plus'),'Add time'));
+  const summary = el('section','card rows',row('clock','Today’s hours',hours(d.plan),schedule),
+    row('web','Approved sites',child.sites.length + ' domains',() => navigate('rules')));
+  const most = child.activity.slice(0,3);
+  const list = el('section','card rows',button('row',() => navigate('history'),el('span','desc','Apps today'),icon('right')));
+  if (!most.length) list.append(info('No active time recorded yet.'));
+  for (const entry of most) list.append(appRow(entry));
+  return [hero, actions, week(), list, summary, info('Counts active console time. After 3 minutes without input, time stops counting.')];
+}
+function field(label, name, type, value, options={}) {
+  const input = Object.assign(el('input'),{name,type,value,required:true},options);
+  return el('label','',label,input);
+}
+function schedule() {
+  const form = el('form');
+  for (const key of ['school','weekend']) {
+    const plan = child[key];
+    form.append(el('fieldset','',el('legend','',key === 'school' ? 'Monday – Friday' : 'Saturday – Sunday'),
+      field('Daily minutes',key+'Minutes','number',plan.minutes,{min:0,max:1440,inputMode:'numeric'}),
+      el('div','times',field('From',key+'Start','time',plan.start), field('Until',key+'End','time',plan.end))));
+  }
+  form.append(el('button','primary','Save schedule'));
+  form.onsubmit = e => {
+    e.preventDefault();
+    const values = new FormData(form);
+    const plan = key => ({ minutes:Number(values.get(key+'Minutes')), start:values.get(key+'Start'), end:values.get(key+'End') });
+    update({action:'schedule', school:plan('school'), weekend:plan('weekend')},'Schedule saved');
+  };
+  modal(child.name + '’s schedule', form);
+}
+function addSite(block = false) {
+  const form = el('form','',field('Domain','site','text','',{autocapitalize:'none',inputMode:'url',autocorrect:'off',
+    spellcheck:false,placeholder:'typing.com',maxLength:253}), info(block ? 'Block this domain and its subdomains. More specific browser rules take priority.' : 'Allows HTTPS on this domain and its subdomains in managed Edge and Chrome.'),
+    el('button','primary',block ? 'Block site' : 'Approve site'));
+  form.onsubmit = e => {
+    e.preventDefault();
+    const site = form.elements.site.value.trim().toLowerCase();
+    if ((block ? child.blockedSites : child.sites).includes(site.replace(/\.+$/, ''))) return error(new Error('Already on this list.'));
+    update({action:block ? 'blockSite' : 'addSite', site},'Site rule saved');
+  };
+  modal(block ? 'Block a site' : 'Approve a site', form);
+}
+function rules() {
+  const plans = el('section','card rows');
+  for (const key of ['school','weekend']) {
+    const plan = child[key];
+    plans.append(row('clock', key === 'school' ? 'Weekdays' : 'Weekends',
+      duration(plan.minutes) + ' · ' + hours(plan), schedule));
+  }
+  const sites = el('div','card rows');
+  for (const site of child.sites) {
+    const remove = button('text', () => confirm('Remove this site?', site + ' will leave ' + child.name + '’s list.',
+      'Remove site', () => update({action:'removeSite',site},'Site removed')), 'Remove');
+    remove.setAttribute('aria-label','Remove ' + site);
+    sites.append(el('div','row',icon('web'),el('span','desc',site),remove));
+  }
+  if (!child.sites.length) sites.append(info('No websites approved.'));
+  const blocked = el('div','card rows');
+  for (const site of child.blockedSites) {
+    blocked.append(el('div','row',icon('web'),el('span','desc',site),button('text',() =>
+      confirm('Remove block?',site + ' will leave the blocked list.', 'Remove block', () =>
+        update({action:'unblockSite',site},'Block removed')),'Remove')));
+  }
+  if (!child.blockedSites.length) blocked.append(info('No additional blocked sites.'));
+  const mode = child.webMode === 'approved';
+  const apps = el('div','card rows');
+  for (const [app,limit] of Object.entries(child.apps)) apps.append(row('apps',appName(app),
+    limit ? duration(limit) + ' per day' : 'Blocked',() => appLimit(app)));
+  if (!Object.keys(child.apps).length) apps.append(info('No app limits. Pick an app in History or add one by name.'));
+  return [el('h1','','Time limits'), plans,
+    el('div','spread',el('h2','','App limits'),button('secondary',()=>appLimit(),icon('plus'),'Add app')),apps,
+    el('h2','','Website access'),el('div','card rows',row('web',mode ? 'Approved sites only' : 'Allow except blocked sites',
+      'Change browsing mode',() => confirm('Switch browsing mode?', mode ? 'This opens the web except for blocked sites. More specific approvals may override blocks.' : 'Only approved sites will load. Review the list first.',
+      mode ? 'Allow except blocked' : 'Use approved sites only', () => update({action:'webMode',mode:mode ? 'blocked':'approved'},'Mode saved')))),
+    el('div','spread', el('h2','','Approved sites'),
+    button('secondary',() => addSite(false),icon('plus'),'Add site')),sites,
+    el('div','spread',el('h2','','Blocked sites'),button('secondary',() => addSite(true),icon('plus'),'Block site')),blocked,
+    info('Includes subdomains over HTTPS. These rules cover managed Edge and Chrome. Other apps need separate Windows controls.'),
+    info('The PC uses ' + data.timeZone + '. Extra time resets at midnight.')];
+}
+function devices() {
+  const pc = el('div','card',el('h2','',data.name),
+    info(data.updated ? 'Last report ' + dateTime(data.updated) : 'Waiting for a first report.'),
+    info(data.demo ? 'This local demo uses fictional activity.' : data.enforce ? 'Enforcement enabled' : 'Preview only. Windows limits are off.'));
+  const status = {written:'Policy written. Verify in the browser.', pending:'Waiting for sign-in',
+    conflict:'Existing browser rules need review.', retained:'Earlier browser rules remain. Run restore.', preview:'Preview only', error:'Browser rules failed.'};
+  for (const c of data.children) {
+    const description = c.reading?.warning || status[c.reading?.web] || 'No current report';
+    pc.append(row('web',c.name, description + (c.reading?.companion ? ' App reporting connected.' : ' No current app connection.')));
+  }
+  const list = el('section','card', el('h2','','Paired devices'));
+  if (data.demo) list.append(info('In the installed app, pair and revoke phones here using a one-time code from the PC.'));
+  for (const p of phones) {
+    const revoke = async () => {
+      try {
+        if (!await request('phones/'+p.id+'/revoke',{})) return;
+        dialog.close();
+        if (p.current) showPair(); else await refresh(true);
+      } catch(e) { error(e); }
+    };
+    list.append(button('row', () => confirm('Remove device?', 'It will need a new pairing code.', 'Remove access', revoke),
+      el('span','desc', p.current ? 'This device' : 'Paired phone', sub('Added ' + dateTime(p.paired))), icon('right')));
+  }
+  return [el('h1','','Devices'), pc, list, info('Usage stays on the PC for 30 days. No screenshots, keystrokes or browser history are collected.')];
+}
+function render() {
+  if (!data) return;
+  const focused = document.activeElement;
+  const focusIndex = [...document.querySelectorAll('main button')].indexOf(focused);
+  const status = $('#status');
+  status.dataset.stale = String(!data.fresh || offline);
+  status.textContent = offline ? 'Offline' : data.demo ? 'Local demo' : data.fresh ? 'PC online' : 'No report';
+  const warnings = [];
+  if (!data.demo && !data.enforce) warnings.push('Preview only. Time limits and new browser rules are off.');
+  if (!data.fresh) warnings.push('No current Windows report. Changes may be pending.');
+  else if (!data.applied) warnings.push('Saved. Waiting for Windows to read the change.');
+  if (child.reading?.state === 'active' && !child.reading.companion) warnings.push('The app companion is offline. App limits and app names are unavailable.');
+  if (child.reading?.warning) warnings.push(child.reading.warning);
+  if (['error','conflict','retained'].includes(child.reading?.web)) warnings.push('Review browser rules in Devices.');
+  $('#notice').textContent = warnings.join(' ');
+  const people = $('#people');
+  people.hidden = tab === 'devices';
+  people.replaceChildren(...data.children.map(c => {
+    const avatar = el('span','avatar',Array.from(c.name)[0].toUpperCase());
+    avatar.setAttribute('aria-hidden','true');
+    const b = button('',() => {child = c; render(); if (tab === "history") refresh(true);},avatar,c.name);
+    b.setAttribute('aria-pressed',String(c === child));
+    return b;
+  }));
+  $('#content').replaceChildren(...({today,rules,devices,history:historyPage}[tab]()));
+  for (const b of document.querySelectorAll('nav button')) {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');
+  }
+  if (focusIndex >= 0) document.querySelectorAll('main button')[focusIndex]?.focus({preventScroll:true});
+}
+function navigate(next) {
+  tab = next;
+  render();
+  window.scrollTo(0,0);
+  if (next === 'devices' || next === 'history') refresh(true);
+}
+$('#status').onclick = () => navigate('devices');
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => navigate(b.dataset.tab);
+$('#pairForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    if (await request('pair',{code:$('#code').value.replaceAll(' ','')})) {
+      $('#code').value = '';
+      await refresh(true);
+    }
+  } catch(e) { error(e); }
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+setInterval(() => refresh(), 10000);
+refresh(true);
+
+function appRow({app,seconds}) {
+  const limit = child.apps[app];
+  const suffix = limit === undefined ? '' : limit ? ' · limit ' + duration(limit) : ' · blocked';
+  return row('apps',appName(app),usedTime(seconds) + suffix, systemApps.has(app) ? null : () => appLimit(app));
+}
+function appLimit(app = '') {
+  const current = child.apps[app];
+  const name = field('Program name','app','text',app,{placeholder:'msedge.exe',maxLength:75,readOnly:!!app,autocapitalize:'none',spellcheck:false});
+  const fieldMinutes = field('Daily minutes · 0 to block','minutes','number',current ?? 30,{min:0,max:1440,inputMode:'numeric'});
+  const form = el('form','',name,fieldMinutes,info('The Windows companion minimizes this app when time runs out. Background processes can keep running.'),
+    el('button','primary','Save limit'));
+  if (current !== undefined) form.append(button('secondary',() => update({action:'app',app,minutes:null},'App allowed'),'Allow without a limit'));
+  form.onsubmit = e => {
+    e.preventDefault();
+    const values = new FormData(form);
+    update({action:'app',app:values.get('app'),minutes:Number(values.get('minutes'))},'App limit saved');
+  };
+  modal(app ? appName(app) : 'Limit an app',form);
+}
+function historyPage() {
+  const today = child.days.at(-1).date;
+  const date = historyDate ?? today;
+  const picker = el('input');
+  picker.type = 'date';
+  picker.min = shiftDay(today,-29);
+  picker.max = today;
+  picker.value = date;
+  picker.setAttribute('aria-label','Activity date');
+  function select(next) {
+    if (!next || next < picker.min || next > picker.max) return;
+    historyDate = next === today ? undefined : next;
+    render();
+    refresh(true);
+  }
+  picker.onchange = () => select(picker.value);
+  const prev = button('secondary',()=>select(shiftDay(date,-1)),'‹');
+  const next = button('secondary',()=>select(shiftDay(date,1)),'›');
+  prev.setAttribute('aria-label','Previous day');
+  next.setAttribute('aria-label','Next day');
+  next.disabled = date === today;
+  prev.disabled = date === picker.min;
+  const nodes = [el('h1','','Activity history'), el('div','spread dates',prev,picker,next)];
+  if (!report || report.date !== date || reportOwner !== child.id) return [...nodes,info('Loading the day…')];
+  const total = report.hours.reduce((sum,v)=>sum+v,0);
+  const card = el('section','card',el('div','spread',el('h2','',date === today ? 'Today' : dayLabel(date)),sub(usedTime(total) + ' active')));
+  const list = el('section','card rows');
+  for (const a of report.apps) list.append(appRow(a));
+  if (!report.apps.length) card.append(info('No activity recorded on this day.'));
+  else {
+    const times = el('div','hours');
+    report.hours.forEach((seconds,h) => {
+      if (!seconds) return;
+      const bar = el('i');
+      bar.style.width = Math.min(100, seconds/36)+'%';
+      times.append(el('div','hour',sub(clock(String(h).padStart(2,'0')+':00')),el('span','rail',bar),sub(usedTime(seconds))));
+    });
+    card.append(times);
+  }
+  return [...nodes,card,...(report.apps.length ? [el('h2','','Time by app'),list] : []),
+    info('History stays on the PC for 30 days. App names come from the Windows companion. Missing names appear as unattributed time.')];
+}

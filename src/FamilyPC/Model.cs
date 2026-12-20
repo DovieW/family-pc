@@ -1,0 +1,176 @@
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace FamilyPC;
+
+public sealed record Child(string Id, string Name, string Sid);
+public sealed record Device(string Name, string Host, string Address, string TimeZone, bool Enforce, Child[] Children)
+{
+    public TimeZoneInfo Zone() => TimeZoneInfo.FindSystemTimeZoneById(TimeZone);
+
+    public void Validate()
+    {
+        _ = Zone();
+        Guard.That(Name.Length is > 0 and <= 50 && !Name.Any(char.IsControl), "Choose a computer name.");
+        Guard.That(Host == Address || Host == Guard.Domain(Host), "Use a lowercase DNS name.");
+        var parsed = IPAddress.Parse(Address);
+        Guard.That(parsed.ToString() == Address, "Use a canonical IPv4 address.");
+        var ip = parsed.GetAddressBytes();
+        Guard.That(ip.Length == 4 && (ip[0] == 10 || ip[0] == 192 && ip[1] == 168 ||
+            ip[0] == 172 && ip[1] is >= 16 and <= 31), "Use a private LAN IPv4 address.");
+        Guard.That(Children.Length is > 0 and <= 12 &&
+            Children.DistinctBy(c => c.Id).Count() == Children.Length &&
+            Children.DistinctBy(c => c.Sid).Count() == Children.Length, "Use one entry per child account.");
+        foreach (var c in Children)
+        {
+            Guard.That(Regex.IsMatch(c.Id, @"\A[a-z][a-z0-9-]{0,23}\z") &&
+                Regex.IsMatch(c.Sid, @"\AS-1-5-21-(?:[0-9]{1,10}-){3}[0-9]{1,10}\z") &&
+                !string.IsNullOrWhiteSpace(c.Name) && c.Name.Length <= 28 && !c.Name.Any(char.IsControl),
+                "Check each account ID, display name and Windows SID.");
+        }
+    }
+}
+
+public sealed record Plan(int Minutes, string Start, string End)
+{
+    private static TimeOnly ToTime(string time) => TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture);
+
+    public void Validate()
+    {
+        Guard.That(Minutes is >= 0 and <= 1440 && ToTime(Start) < ToTime(End),
+            "Choose 0–1,440 minutes and an end time later than the start.");
+    }
+
+    public bool Includes(TimeOnly time) => time >= ToTime(Start) && time < ToTime(End);
+}
+
+public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused = false,
+    DateOnly? BonusDate = null, int BonusMinutes = 0, string WebMode = "approved",
+    string[]? BlockedSites = null, Dictionary<string,int>? Apps = null)
+{
+    public void Validate()
+    {
+        Guard.That(WebMode is "approved" or "blocked", "Unknown browser mode.");
+        var blocked = BlockedSites ?? [];
+        Guard.That(blocked.Length <= 200 && blocked.All(v => v == Guard.Domain(v)) &&
+            blocked.Distinct().Count() == blocked.Length && !blocked.Intersect(Sites).Any(), "Check blocked domains.");
+        Guard.That(Apps is null || Apps.Count <= 100 && Apps.All(k => Guard.App(k.Key) == k.Key &&
+            k.Value is >= 0 and <= 1440 && !Guard.ProtectedApps.Contains(k.Key)), "Check application limits.");
+        School.Validate();
+        Weekend.Validate();
+        Guard.That(BonusMinutes is >= 0 and <= 1440 && Sites.Length <= 200 &&
+            Sites.Distinct().Count() == Sites.Length && Sites.All(site => Guard.Domain(site) == site),
+            "Use up to 200 distinct domain names.");
+    }
+
+    public Decision At(DateTime local, int used)
+    {
+        var plan = local.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? Weekend : School;
+        int bonus = DateOnly.FromDateTime(local) == BonusDate ? BonusMinutes : 0;
+        int budget = Math.Min(1440, plan.Minutes + bonus);
+        int left = Math.Max(0, budget * 60 - used);
+        string reason = Paused ? "paused" : !plan.Includes(TimeOnly.FromDateTime(local)) ? "schedule"
+            : left == 0 ? "limit" : "available";
+        return new(reason, left, budget, bonus, plan);
+    }
+}
+
+public sealed record Decision(string Reason, int Remaining, int Budget, int Bonus, Plan Plan);
+public sealed record Policy(int Revision, Dictionary<string, Rule> Rules)
+{
+    public void Validate(Device device)
+    {
+        Guard.That(Revision >= 1 && Rules.Count == device.Children.Length &&
+            device.Children.All(c => Rules.ContainsKey(c.Id)), "Policy must match the enrolled accounts.");
+        foreach (var rule in Rules.Values) rule.Validate();
+    }
+}
+
+public sealed record Reading(string State, string Web, string? Warning = null, string? App = null, bool Companion = false);
+public sealed record Usage(DateTimeOffset Updated, int Revision, Dictionary<string, Reading> Now,
+    Dictionary<string, Dictionary<DateOnly, int>> Days)
+{
+    public static Usage Empty() => new(DateTimeOffset.MinValue, 0, new(), new());
+    public int Seconds(string id, DateOnly date) => Days.GetValueOrDefault(id)?.GetValueOrDefault(date) ?? 0;
+}
+
+public static class Guard
+{
+    public static void That(bool ok, string error)
+    {
+        if (!ok) throw new InvalidDataException(error);
+    }
+
+    public static readonly string[] ProtectedApps =
+        ["explorer", "familycompanion", "familypc", "shellexperiencehost", "searchhost", "startmenuexperiencehost", "taskmgr", "lockapp", "logonui"];
+    public static string App(string input)
+    {
+        var value = input.Trim().ToLowerInvariant();
+        if (value.EndsWith(".exe")) value = value[..^4];
+        That(Regex.IsMatch(value, @"\A[a-z0-9_-][a-z0-9_. -]{0,70}\z") &&
+            !value.EndsWith('.') && !value.EndsWith(' '), "Use a Windows application name like msedge.");
+        return value;
+    }
+
+    public static string Domain(string input)
+    {
+        string value = input.Trim().TrimEnd('.').ToLowerInvariant();
+        That(value.Length is >= 4 and <= 253 && value.Contains('.') &&
+            value.Split('.').All(label => Regex.IsMatch(label, @"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z")) &&
+            value.Split('.')[^1].Any(char.IsAsciiLetter) && !IPAddress.TryParse(value, out _),
+            "Enter a domain like typing.com, without a path, port or wildcard.");
+        return value;
+    }
+}
+
+public sealed class Files(string root)
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true
+    };
+    public string PathOf(string file) => Path.Combine(root, file);
+    public string PolicyFile => PathOf("control/policy.json");
+    public History History { get; } = new(Path.Combine(root, "reports", "family.db"));
+    public Device LoadDevice()
+    {
+        var device = Read<Device>(PathOf("device.json"));
+        device.Validate();
+        return device;
+    }
+    public Policy LoadPolicy(Device device)
+    {
+        var policy = Read<Policy>(PolicyFile);
+        policy.Validate(device);
+        return policy;
+    }
+    public Usage LoadUsage() => History.Snapshot();
+
+    public static T Read<T>(string path)
+    {
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        Guard.That(input.Length <= 1024 * 1024, "Store too large.");
+        return JsonSerializer.Deserialize<T>(input, Json) ?? throw new InvalidDataException("Empty store.");
+    }
+
+    public static void Write<T>(string path, T value)
+    {
+        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var writer = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(writer, value, Json);
+                writer.Flush(true);
+            }
+            File.Move(tmp, path, true);
+        }
+        finally { File.Delete(tmp); }
+    }
+}
