@@ -31,7 +31,7 @@ internal static class Gallery
             EnumThreadWindows(thread,(window,_)=>{
                 var kind=new System.Text.StringBuilder(128);
                 GetClassName(window,kind,kind.Capacity);
-                if (kind.ToString()=="#32770" && GetDlgItem(window,answer)!=IntPtr.Zero)
+                if (kind.ToString()=="#32770" && (answer==1 || GetDlgItem(window,answer)!=IntPtr.Zero))
                 {
                     dialog=window;
                     return false;
@@ -55,7 +55,11 @@ internal static class Gallery
                 bitmap.Save("screens/"+name+".png",System.Drawing.Imaging.ImageFormat.Png);
                 completed=true;
             }
-            finally { PostMessageW(GetDlgItem(dialog,answer),0x00F5,IntPtr.Zero,IntPtr.Zero); } // BM_CLICK
+            finally
+            {
+                if(answer==1) PostMessageW(dialog,0x0010,IntPtr.Zero,IntPtr.Zero); // Close the notice.
+                else PostMessageW(GetDlgItem(dialog,answer),0x00F5,IntPtr.Zero,IntPtr.Zero); // Choose No.
+            }
         };
         capture.Start();
         show();
