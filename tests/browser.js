@@ -7,7 +7,7 @@ async page => {
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
       throw Error("Horizontal overflow at "+width);
   };
-  await page.goto('http://127.0.0.1:5077');
+  await page.goto(new URL('/',page.url()).href);
   await text('Local demo');
   for (const w of [320,375,390,430,1280]) await layout(w);
   await layout(390);

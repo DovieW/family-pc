@@ -14,6 +14,13 @@ internal sealed class ChildPanel : Form
     private readonly TextBox target = new() { Width=220, MaxLength=60, AccessibleName="Site or program name" };
     private readonly TabControl tabs = new() { Dock=DockStyle.Fill };
     private readonly string[] kinds = ["time","site","app","install","usb"];
+    private readonly Screen[] displays = Screen.AllScreens;
+    private readonly ComboBox screenChoice = new() { DropDownStyle=ComboBoxStyle.DropDownList,Width=170,AccessibleName="Display to share" };
+    private readonly Button share;
+    private readonly FlowLayoutPanel screenRow;
+    private string shareMode = "off";
+    private SharePrompt? sharing;
+    internal bool ShareReady => shareMode == "signin" && sharing is { Visible:true, Permit:not null };
     public event Action<string,string?>? Send;
 
     public ChildPanel()
@@ -49,8 +56,14 @@ internal sealed class ChildPanel : Form
             kind.SelectedIndex = parts[0] switch { "app"=>2, "site"=>1, _=>0 };
             target.Text = parts[1];
         };
-        Controls.Add(Ui.Stack(4,title,hours,bar,Ui.Row(kind,target,ask),tabs,status,
-            Ui.Text("Your family can see app names and active time. History stays on this PC permanently.",9)));
+        for (int i=0;i<displays.Length;i++) screenChoice.Items.Add($"Display {i+1}" + (displays[i].Primary ? " · Main" : ""));
+        if (displays.Length > 0) screenChoice.SelectedIndex = Math.Max(0,Array.FindIndex(displays,s=>s.Primary));
+        share=Ui.Button("Share for this sign-in",ToggleSharing);
+        screenRow=Ui.Row(screenChoice,share,Ui.Text("Parents can see this screen until you stop or lock.",9));
+        screenRow.Visible=false;
+        Controls.Add(Ui.Stack(4,title,hours,bar,Ui.Row(kind,target,ask),tabs,status,screenRow,
+            Ui.Text("Your family sees app names and time. History stays on this PC. Live View never records.",9)));
+        Disposed += (_,_) => sharing?.Close();
         FormClosing += (_,e) =>
         {
             if (e.CloseReason != CloseReason.UserClosing) return;
@@ -59,6 +72,46 @@ internal sealed class ChildPanel : Form
         };
     }
 
+    internal void SetSharing(string mode)
+    {
+        if (mode == shareMode) return;
+        sharing?.Close();
+        shareMode = mode;
+        screenRow.Visible = mode == "signin";
+    }
+    private void ToggleSharing()
+    {
+        if (sharing != null) { sharing.Close(); return; }
+        if (shareMode != "signin" || screenChoice.SelectedIndex < 0) return;
+        var bar = new SharePrompt(null);
+        Track(bar);
+        bar.AllowUntilLock(displays[screenChoice.SelectedIndex]);
+        if (!ShareReady)
+        {
+            bar.Dispose();
+            Feedback("Cannot verify the display. Try signing in again.");
+            return;
+        }
+        screenChoice.Enabled = false;
+        share.Text = "Stop sharing";
+    }
+    private void Track(SharePrompt form)
+    {
+        sharing=form;
+        form.Disposed += (_,_) => {
+            sharing=null;
+            if (!IsDisposed) { screenChoice.Enabled=true; share.Text="Share for this sign-in"; }
+        };
+    }
+    internal SharePrompt? BeginVisit(CancellationTokenSource visit)
+    {
+        if (shareMode == "signin") return ShareReady && sharing!.Watch(visit) ? sharing : null;
+        if (shareMode != "ask" || sharing != null) return null;
+        var prompt = new SharePrompt(visit);
+        Track(prompt);
+        prompt.Show();
+        return prompt;
+    }
     internal void Feedback(string message) => status.Text=message;
 
     internal void Display(ChildView view)

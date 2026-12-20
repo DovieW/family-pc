@@ -10,6 +10,7 @@ public static class Dashboard
     {
         var phones = new Pairings(files, TimeProvider.System);
         var control = new Control(device, files, demo ? new DemoTime() : TimeProvider.System, demo);
+        var live = LiveView.Create(device, files, demo);
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -18,6 +19,7 @@ public static class Dashboard
             WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot")
         });
         builder.Services.AddWindowsService(o => o.ServiceName = "FamilyPC");
+        builder.Services.AddHostedService(_ => live);
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Services.AddRateLimiter(o =>
         {
@@ -53,7 +55,11 @@ public static class Dashboard
             var res = ctx.Response;
             res.Headers.CacheControl = "no-store";
             res.Headers.XContentTypeOptions = "nosniff";
-            res.Headers.ContentSecurityPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+            res.Headers.ContentSecurityPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'; img-src 'self' blob:";
+            res.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+            res.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+            res.Headers["X-Frame-Options"] = "DENY";
+            res.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), display-capture=()";
             res.Headers["Referrer-Policy"] = "no-referrer";
             if (!string.Equals(req.Scheme + "://" + req.Host.Value, origin, StringComparison.OrdinalIgnoreCase))
             {
@@ -61,7 +67,7 @@ public static class Dashboard
                 return;
             }
             if (!req.Path.StartsWithSegments("/api")) { await next(); return; }
-            if (req.Headers["X-Family-PC"] != "1" || (req.Method != "GET" &&
+            if (req.Headers["Sec-Fetch-Site"] == "cross-site" || req.Headers["X-Family-PC"] != "1" || (req.Method != "GET" &&
                 (!req.HasJsonContentType() || req.Headers.Origin != origin)))
             {
                 res.StatusCode = 403;
@@ -81,15 +87,16 @@ public static class Dashboard
                 await res.WriteAsJsonAsync(new { error = e is InvalidDataException ? e.Message : "Check your entry." });
             }
         });
-        app.UseDefaultFiles();
-        app.UseStaticFiles();
+        WebShell.Map(app);
         app.UseRouting();
         app.UseRateLimiter();
+        live.Map(app,device);
         app.MapGet("/api/history/{id}", (string id, DateOnly date) => control.HistoryFor(id, date));
         app.MapGet("/api/home", () => control.Dashboard());
         app.MapPost("/api/children/{id}", (string id, Change input) =>
         {
             control.Apply(id, input);
+            if (input is {Action: "pause", Paused: true} or {Action: "shareMode"}) live.Pause(id);
             return control.Dashboard();
         });
         app.MapPost("/api/pair", (PairRequest request, HttpContext ctx) =>
@@ -105,6 +112,7 @@ public static class Dashboard
         app.MapPost("/api/phones/{id}/revoke", (string id, HttpContext ctx) =>
         {
             phones.Revoke(id);
+            live.Stop(id);
             if (id == (string?)ctx.Items["phone"]) ctx.Response.Cookies.Delete(CookieName, new CookieOptions { Secure = true, Path = "/" });
             return Results.NoContent();
         });

@@ -76,7 +76,7 @@ dialog:modal { overscroll-behavior:contain }
 dialog::backdrop { background:#0a25238a; overflow:hidden; overscroll-behavior:contain }
 dialog .spread { margin-bottom:.7rem }
 #closeDialog { padding:.5rem; background:var(--canvas); border-radius:100% }
-dialog p, #pair p { margin:.75rem 0 1rem }
+dialog p { margin:.75rem 0 1rem }
 form,.stack { display:grid; gap:.85rem }
 input { display:block; width:100%; min-width:0; min-height:3rem; background:#f8faf7; border:1px solid #9baea6; padding:.72rem; font-size:1rem; line-height:1.25 }
 input[type=time] { appearance:none; -webkit-appearance:none }
@@ -84,8 +84,6 @@ fieldset { min-width:0; padding:.9rem; border:1px solid var(--line); border-radi
 legend { font-weight:700; padding:0 .3rem }
 label { display:grid; gap:.32rem; min-width:0; font-weight:600; font-size:.88rem }
 .times { display:grid; grid-template-columns:1fr 1fr; gap:.65rem; margin-top:.7rem }
-#pair { max-width:25rem; margin:1.5rem auto }
-#pair img { display:block; background:var(--deep); margin:0 auto 1.5rem; border-radius:2rem; width:100%; object-fit:contain }
 #code { letter-spacing:.14em; font-size:1.2rem }
 #toast { position:fixed; bottom:calc(6rem + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); color:white; background:var(--deep); border-radius:1.4rem; padding:.9rem 1.3rem; width:max-content; max-width:90%; z-index:5; box-shadow:0 5px 24px #0a252322 }
 @media (min-width:34rem) {
@@ -116,3 +114,45 @@ nav button { min-width:0; padding-inline:.25rem }
 .wish+.wish { border-top:1px solid var(--line) }
 .wish .actions { margin-bottom:.7rem }
 .wish .actions button { min-height:2.75rem }
+
+/* Keep controls clear of iPhone cutouts in both orientations. */
+html { scroll-padding-block:calc(1rem + env(safe-area-inset-top)) calc(6rem + env(safe-area-inset-bottom)); color-scheme:light }
+body,nav {
+  padding-left:max(clamp(1rem,5vw,1.65rem),env(safe-area-inset-left));
+  padding-right:max(clamp(1rem,5vw,1.65rem),env(safe-area-inset-right));
+}
+h1,h2,h3 { text-wrap:balance }
+p { text-wrap:pretty }
+#title { font-size:1.28rem; overflow-wrap:anywhere }
+#closeDialog { flex:none }
+.welcome { max-width:25rem; margin:1.5rem auto }
+.welcome img { display:block; background:var(--deep); margin:0 auto 1.5rem; border-radius:2rem; width:100%; object-fit:contain }
+.welcome p { margin:.75rem 0 1rem }
+.addHome,#retry { width:100%; margin-bottom:1.25rem }
+.standalone .addHome { display:none }
+.standalone nav { box-shadow:0 -3px 24px #0a25230a }
+.standalone { overscroll-behavior-y:contain }
+#shellUpdate { font-size:.85rem; background:var(--mint); color:#163e35; padding:.8rem; border-radius:1rem; margin:.5rem 0 }
+#sheet { background:var(--paper) }
+.steps { list-style:none; margin:1rem 0; padding:0 }
+.steps li { display:flex; gap:.85rem; padding:.85rem 0 }
+.steps li+li { border-top:1px solid var(--line) }
+.steps .badge { flex:none; width:2.65rem; height:2.65rem; display:grid; place-items:center; border-radius:.9rem; background:var(--mint); color:#164c3e }
+.steps .sub { display:block; margin-top:.18rem }
+.steps~button { width:100% }
+button:disabled { cursor:default }
+nav { padding-left:max(.5rem,env(safe-area-inset-left)); padding-right:max(.5rem,env(safe-area-inset-right)) }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme:dark; --ink:#eef7f0; --muted:#b5cac5; --canvas:#101e1e; --paper:#1b2d2c; --line:#334b46; --error:#ffafa2 }
+  .brand img { outline:1px solid #396662; border-radius:26% }
+  .card, nav, #people button,.dates input, input { background:var(--paper) }
+  .row>.badge,.rail { background:#273f3c }
+  .primary { background:#ade4ca; color:#143f3b }
+  .secondary,nav button[aria-current=page] { background:#294d47; color:#ceefdd }
+  #people button[aria-pressed=true] { border-color:#9dd6be; box-shadow:inset 0 0 0 1px #9dd6be }
+  .chart .current, nav button { color:#c7deda }
+  .chart .current .bar i,.rail i { background:#87ddae }
+  .bar i { background:#518275 }
+  #notice,#dialogError { color:#ffe8d9; background:#532d21 }
+  :focus-visible { outline-color:#ffce78 }
+}

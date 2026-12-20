@@ -108,6 +108,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 "usb" when change.Minutes is 15 => rule with { BlockStorage=true, AllowStorageUntil=clock.GetUtcNow().AddMinutes(15) },
                 "usb" when change.Paused.HasValue => rule with { BlockStorage=change.Paused.Value, AllowStorageUntil=null },
                 "webMode" => rule with { WebMode = change.Mode ?? throw invalid },
+                "shareMode" => rule with { ShareMode = change.Mode ?? throw invalid },
                 "addSite" => rule with
                 {
                     Sites = [.. rule.Sites.Append(Guard.Domain(change.Site ?? "")).Distinct().Order()],
@@ -160,7 +161,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                     if (demo && decision.Reason != "available") reading = new Reading("locked", "preview");
                     return new
                     {
-                        c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
+                        c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused, rule.ShareMode,
                         requests = files.History.Requests(c.Id, rule.Answers),
                         storageBlocked = rule.StorageBlocked(now), rule.AllowStorageUntil,
                         used, decision, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],

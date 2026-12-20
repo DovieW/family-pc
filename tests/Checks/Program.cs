@@ -28,6 +28,9 @@ try
     var device = files.LoadDevice();
     var policy = files.LoadPolicy(device);
     var rule = policy.Rules["mia"];
+    Check(rule.ShareMode == "signin","default sharing requires local sign-in choice");
+    Reject<InvalidDataException>(() => (rule with {ShareMode="invalid"}).Validate(),"sharing mode allowlist");
+    await LiveChecks.Run(device,Check);
     DateTime mon = new(2026, 12, 21, 7, 0, 0);
     Check(rule.At(mon.AddSeconds(-1), 0).Reason == "schedule", "before start");
     Check(rule.At(mon, 0).Remaining == 5400 && rule.At(mon, 0).Reason == "available", "start inclusive");

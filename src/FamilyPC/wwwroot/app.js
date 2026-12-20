@@ -1,8 +1,12 @@
 import {appName, systemApps, dayLabel, shiftDay} from './activity.js';
+import {installed, startShell} from './pwa.js';
+import {view, endView} from './live.js';
 let historyDate, report, reportOwner;
 const $ = s => document.querySelector(s);
-const dialog = $('dialog');
-let data, child, busy = false, tab = 'today', toastTimer, offline = false;
+const dialog = $('#sheet');
+const sectionNames = {today:'Today', history:'History', rules:'Rules', devices:'Devices'};
+const section = () => Object.hasOwn(sectionNames, location.hash.slice(1)) ? location.hash.slice(1) : 'today';
+let data, child, busy = false, tab = section(), toastTimer, offline = false, pairing = false;
 let phones = [];
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -42,6 +46,10 @@ function toast(text) {
   toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 3200);
 }
 function showPair() {
+  endView();
+  offline = false;
+  $('#offline').hidden = true;
+  document.title = 'Pair this device · Family PC';
   data = child = undefined;
   phones = [];
   report = reportOwner = historyDate = undefined;
@@ -80,7 +88,13 @@ async function request(path, payload) {
       offline = true;
       $('#status').textContent = 'Offline';
       $('#status').dataset.stale = 'true';
-      $('#notice').textContent = 'Can’t reach the PC. Check home Wi-Fi. Displayed readings may be old.';
+      $('#loading').hidden = true;
+      if (!data && $('#pair').hidden) {
+        $('#offline').hidden = false;
+        document.title = 'Offline · Family PC';
+      } else {
+        $('#notice').textContent = 'Can’t reach the PC. Check home Wi-Fi. Displayed readings may be old.';
+      }
       throw new Error('Couldn’t confirm a connection to the PC.');
     }
     throw e;
@@ -105,7 +119,8 @@ function accept(next) {
   offline = false;
   data = next;
   child = data.children.find(c => c.id === child?.id) || data.children.find(c => c.reading?.state === "active") || data.children[0];
-  $('#loading').hidden = $('#pair').hidden = true;
+  if (!canShare()) endView('This profile is no longer available.');
+  $('#offline').hidden = $('#loading').hidden = $('#pair').hidden = true;
   $('nav').hidden = $('#dashboard').hidden = $('#status').hidden = false;
   render();
 }
@@ -148,7 +163,9 @@ async function update(change, message) {
     if (!next) return;
     dialog.close();
     accept(next);
-    toast(message + (next.demo ? ' · Demo' : !next.enforce ? ' · Preview' : ''));
+    const saved = message + (next.demo ? ' · Demo' : !next.enforce ? ' · Preview' : '');
+    if ($('#viewer').open) $('#viewInfo').textContent = saved;
+    else toast(saved);
   } catch (e) { error(e); }
   finally { busy = false; }
 }
@@ -181,6 +198,28 @@ function week() {
   }
   return el('section','card',el('div','spread',el('h2','','Last 7 days'),sub(usedTime(total) + ' total')),chart);
 }
+function canShare() {
+  return !!(data?.fresh && !offline && child && !child.paused && child.reading?.companion &&
+    (child.shareMode === 'ask' || (child.shareMode === 'signin' && child.reading?.shareReady)) &&
+    ['active','idle'].includes(child.reading.state));
+}
+function sharing() {
+  const ready = canShare();
+  const detail = ready ? data.demo ? 'Try a fictional desktop' : child.shareMode === 'ask'
+    ? 'Ask '+child.name+' to share their screen' : 'Open shared display'
+    : child.shareMode === 'off' ? 'Disabled in Rules' : child.paused ? 'Paused'
+    : child.reading?.companion && child.shareMode === 'signin' ? 'Waiting for sharing on the PC' : 'Needs an unlocked child session';
+  const open = () => view(child,data.demo,{pause, extra, showPair, refresh, rules:() => {
+    const app = child.reading?.app;
+    const controls = el('div','stack',button('secondary',()=>addSite(true),'Block a website'),
+      button('secondary',()=>addSite(false),'Allow a website'));
+    if (app && !systemApps.has(app)) controls.append(button('secondary',()=>appLimit(app),'Limit '+appName(app)));
+    modal('Change access',controls);
+  }});
+  const link = row('screen','Live View',detail,ready ? open : null);
+  if (ready) link.setAttribute('aria-haspopup','dialog');
+  return el('section','card rows shareRow',link);
+}
 function today() {
   const d = child.decision;
   const activity = { active:'Using the PC', idle:'Idle', locked:'Locked', away:'Signed out or away' };
@@ -205,7 +244,7 @@ function today() {
   for (const entry of most) list.append(appRow(entry));
   const pending = child.requests.filter(w => w.status === 'pending');
   const inbox = pending.length ? [requestList(pending)] : [];
-  return [hero, actions, ...inbox, week(), list, summary, info('Counts active console time. After 3 minutes without input, time stops counting.')];
+  return [hero, actions, ...inbox, sharing(), week(), list, summary, info('Counts active console time. After 3 minutes without input, time stops counting.')];
 }
 function field(label, name, type, value, options={}) {
   const input = Object.assign(el('input'),{name,type,value,required:true},options);
@@ -269,7 +308,19 @@ function rules() {
   if (!Object.keys(child.apps).length) apps.append(info('No app limits. Pick an app in History or add one by name.'));
   const usb = el('section','card rows',row('devices','Removable storage',child.storageBlocked ? 'Blocked in rules' :
     child.allowStorageUntil ? 'Allowed until '+ dateTime(child.allowStorageUntil) : 'Allowed in rules', storageDialog));
-  return [el('h1','','Time limits'), plans,usb,
+  const modes = {signin:'Once per sign-in',ask:'Ask every time',off:'Off'};
+  const sharingOptions = () => {
+    const list = el('div','stack',info('Once per sign-in lets '+child.name+' share from the PC dashboard. You can view without repeat prompts until they stop or lock the PC. A visible bar shows when you’re watching.'));
+    for (const [mode,name] of Object.entries(modes)) {
+      const choice = button(mode === child.shareMode ? 'primary':'secondary',
+        ()=>update({action:'shareMode',mode},'Live View preference saved'),name);
+      choice.setAttribute('aria-pressed',String(mode === child.shareMode));
+      list.append(choice);
+    }
+    modal('Live View access',list);
+  };
+  const access = el('section','card rows',row('screen','Live View',modes[child.shareMode] || 'Off',sharingOptions));
+  return [el('h1','','Time limits'), plans,usb,access,
     el('div','spread',el('h2','','App limits'),button('secondary',()=>appLimit(),icon('plus'),'Add app')),apps,
     el('h2','','Website access'),el('div','card rows',row('web',mode ? 'Approved sites only' : 'Allow except blocked sites',
       'Change browsing mode',() => confirm('Switch browsing mode?', mode ? 'This opens the web except for blocked sites. More specific approvals may override blocks.' : 'Only approved sites will load. Review the list first.',
@@ -280,6 +331,20 @@ function rules() {
     info('Includes subdomains over HTTPS. These rules cover managed Edge and Chrome. Other apps need separate Windows controls.'),
     info('The PC uses ' + data.timeZone + '. Extra time resets at midnight.')];
 }
+function installGuide() {
+  const items = el('ol','steps');
+  for (const [symbol,title,note] of [
+    ['web','Open this page in Safari','Use home Wi-Fi and the PC’s trusted HTTPS address.'],
+    ['share','Tap Share','On some iPhones, open the More menu first.'],
+    ['home-add','Choose Add to Home Screen','Turn on Open as Web App if shown, then tap Add.'],
+    ['devices','Open Family PC from the new icon','Pair there with a fresh code if asked.']
+  ]) {
+    items.append(el('li','',el('span','badge',icon(symbol)),el('div','',el('strong','',title),sub(note))));
+  }
+  modal('Add to Home Screen',items, info('In Chrome or Edge, choose Install Family PC in the browser menu.'),
+    button('primary',()=>dialog.close(),'Got it'));
+}
+$('.addHome').onclick = installGuide;
 function devices() {
   const pc = el('div','card',el('h2','',data.name),
     info(data.updated ? 'Last report ' + dateTime(data.updated) : 'Waiting for a first report.'),
@@ -306,10 +371,15 @@ function devices() {
   const health = el('section','card',el('h2','','PC health'));
   for (const [label,value] of Object.entries(data.health ?? {})) health.append(row('devices',label,value));
   if (!data.health) health.append(info(data.demo ? 'The installed worker checks power, SSH, Tailscale, available disk space and Windows application control.' : 'No current health report.'));
-  return [el('h1','','Devices'), pc, health, list, info('The PC keeps usage history permanently. No screenshots, keystrokes or browser history are collected.')];
+  const app = el('section','card rows', installed()
+    ? row('home-add','Home Screen app','Opens in its own window')
+    : row('home-add','Add to Home Screen','Launch Family PC like an app',installGuide));
+  if (document.documentElement.classList.contains('online-only')) app.append(info('Offline launch is unavailable in this browser.'));
+  return [el('h1','','Devices'), app, pc, health, list, info('Usage history stays on the PC permanently. The PC shows when you’re viewing. Family PC does not save frames, keystrokes or browsing history.')];
 }
 function render() {
   if (!data) return;
+  document.title = sectionNames[tab] + ' · Family PC';
   const focused = document.activeElement;
   const focusIndex = [...document.querySelectorAll('main button')].indexOf(focused);
   const status = $('#status');
@@ -348,23 +418,31 @@ function render() {
   }
   if (focusIndex >= 0) document.querySelectorAll('main button')[focusIndex]?.focus({preventScroll:true});
 }
-function navigate(next) {
+function navigate(next, push = true) {
+  if (push && next !== tab) history.pushState(null,'','#' + next);
   tab = next;
   render();
   window.scrollTo(0,0);
   if (next === 'devices' || next === 'history') refresh(true);
 }
+window.addEventListener('popstate', () => { dialog.close(); endView(); navigate(section(),false); });
+$('#retry').onclick = () => refresh(true);
+window.addEventListener('online', () => refresh());
 $('#status').onclick = () => navigate('devices');
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => navigate(b.dataset.tab);
 $('#pairForm').onsubmit = async e => {
   e.preventDefault();
+  if (pairing) return;
+  pairing = true;
   try {
     if (await request('pair',{code:$('#code').value.replaceAll(' ','')})) {
       $('#code').value = '';
       await refresh(true);
     }
   } catch(e) { error(e); }
+  finally { pairing = false; }
 };
+startShell(() => !busy && !offline && !pairing, () => { if (tab === 'devices') render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(() => refresh(), 10000);
 refresh(true);

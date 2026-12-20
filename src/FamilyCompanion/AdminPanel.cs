@@ -26,7 +26,7 @@ internal sealed class AdminPanel : Form
     private readonly TextBox domain = new() { Width=235, PlaceholderText="example.org", AccessibleName="Domain" };
     private readonly TextBox app = new() { Width=210, PlaceholderText="mspaint.exe", AccessibleName="Executable name" };
     private readonly NumericUpDown minutes = new() { Minimum=0, Maximum=1440, Value=30, Width=80, AccessibleName="Daily app minutes" };
-    private readonly Button pause, web, usb;
+    private readonly Button pause, web, usb, sharing;
     private readonly System.Windows.Forms.Timer refresh = new() { Interval=5000 };
     private readonly TabControl tabs = new() { Dock=DockStyle.Fill };
     private int revision;
@@ -49,9 +49,14 @@ internal sealed class AdminPanel : Form
                 Apply("webMode",mode:mode);
         });
         usb=Ui.Button("Storage",()=>Apply("usb",paused:!selected!.StorageBlocked(DateTimeOffset.UtcNow)));
+        sharing = Ui.Button("Live View",()=> {
+            var next = selected!.ShareMode switch { "signin" => "ask", "ask" => "off", _ => "signin" };
+            string description = next switch { "ask"=>"Ask before every visit", "off"=>"Disable Live View", _=>"Allow sharing once per sign-in" };
+            if (Confirm(description+" for this account?")) Apply("shareMode",mode:next);
+        });
         var live = Ui.Stack(1,allowance,current, Ui.Row(pause,Ui.Button("+15 min",()=>Apply("bonus",15)),
             Ui.Button("+30 min",()=>Apply("bonus",30)),Ui.Button("Reset extra time",()=>Apply("resetBonus")),
-            Ui.Button("Edit schedule",EditHours)),Ui.Row(usb,Ui.Button("Allow storage for 15 min",()=>Apply("usb",15))),
+            Ui.Button("Edit schedule",EditHours)),Ui.Row(usb,Ui.Button("Allow storage for 15 min",()=>Apply("usb",15)),sharing),
             Ui.Text("Select a child before changing rules. USB policy changes may need reconnecting the drive.",9));
         current.SelectedIndexChanged += (_,_) =>
         {
@@ -190,6 +195,7 @@ internal sealed class AdminPanel : Form
             pause.Text=selected.Paused ? "Resume":"Pause";
             usb.Text = selected.StorageBlocked(now) ? "Allow removable storage":"Block removable storage";
             web.Text = selected.WebMode=="approved" ? "Approved sites only · change":"Allow except blocked · change";
+            sharing.Text = "Live View · " + (selected.ShareMode switch { "ask"=>"Ask each time", "off"=>"Off", _=>"Per sign-in" });
             var inbox = device.Children.SelectMany(c => files.History.Requests(c.Id,policy.Rules[c.Id].Answers)
                 .Select(w => (Child:c,Wish:w))).OrderByDescending(x=>x.Wish.Status=="pending").ThenByDescending(x=>x.Wish.Updated).ToList();
             int total = inbox.Count(x=>x.Wish.Status=="pending");

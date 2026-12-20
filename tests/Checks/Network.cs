@@ -70,6 +70,13 @@ internal static class Network
             check((await client.GetAsync("/api/home")).StatusCode == HttpStatusCode.Forbidden, "header required");
             client.DefaultRequestHeaders.Add("X-Family-PC","1");
             check((await client.GetAsync("/api/home")).StatusCode == HttpStatusCode.Unauthorized, "pairing required");
+            using (var blocked = new HttpRequestMessage(HttpMethod.Post,"/api/live/request") { Content=JsonContent.Create(new Invite("mia")) })
+            {
+                blocked.Headers.Add("Origin",origin);
+                check((await client.SendAsync(blocked)).StatusCode==HttpStatusCode.Unauthorized,"unpaired live request denied");
+            }
+            var shell = await client.GetStringAsync("/sw.js");
+            check(shell.Contains("/icon-192.png") && !shell.Contains("__BUILD__") && !shell.Contains("/api/"),"versioned PWA shell excludes private routes");
             var pairing = new Pairings(files,TimeProvider.System);
             var ticket = new PairRequest(pairing.Issue());
             check((await client.PostAsJsonAsync("/api/pair",ticket)).StatusCode == HttpStatusCode.Forbidden, "origin required");

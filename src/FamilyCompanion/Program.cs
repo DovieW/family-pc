@@ -58,6 +58,8 @@ internal sealed class Companion : ApplicationContext
         timer.Tick += async (_,_) => await Poll();
         timer.Start();
         dashboard.Show();
+        var sessionToken = shutdown.Token;
+        _ = Task.Run(() => ScreenSharing.Listen(sid,dashboard,sessionToken),sessionToken);
         icon.ShowBalloonTip(12000, "Family PC", "Your family can see time and app names. History stays on this PC permanently. Click here for your dashboard.", ToolTipIcon.Info);
     }
 
@@ -86,13 +88,14 @@ internal sealed class Companion : ApplicationContext
             timeout.CancelAfter(TimeSpan.FromSeconds(4));
             await using var link = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
             await link.ConnectAsync(1500,timeout.Token);
-            var request = new ChildMessage(label, kind, value, dashboard.Visible);
+            var request = new ChildMessage(label, kind, value, dashboard.Visible, dashboard.ShareReady);
             await link.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request)+"\n"),timeout.Token);
             using var reader = new StreamReader(link);
             string raw = await reader.ReadLineAsync(timeout.Token) ?? throw new IOException();
             var reply = JsonSerializer.Deserialize<ChildReply>(raw) ?? throw new IOException();
             if (disposed) return;
             icon.Text = "Family PC · " + (int)Math.Ceiling(reply.Remaining/60.0) + " minutes left today";
+            dashboard.SetSharing(reply.ShareMode);
             if (reply.Panel != null) dashboard.Display(reply.Panel);
             if (reply.Feedback != null) dashboard.Feedback(reply.Feedback);
             if (reply.Minimize && window != IntPtr.Zero && window == GetForegroundWindow())
@@ -109,6 +112,7 @@ internal sealed class Companion : ApplicationContext
         {
             if (!disposed)
             {
+                dashboard.SetSharing("off");
                 dashboard.Feedback("Waiting for the PC service. Check that your request appears below before retrying.");
                 icon.Text = "Family PC · Waiting for connection";
             }

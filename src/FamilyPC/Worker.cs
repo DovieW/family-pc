@@ -49,7 +49,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 var signedIn = session?.Sid == child.Sid;
                 var state = failed ? "unknown" : signedIn ? session!.State : "away";
                 var rule = policy.Rules[child.Id];
-                var (connected, app) = link.Recent(child.Id, now);
+                var (connected, app, shareReady) = link.Recent(child.Id, now);
                 if (state != "active") app = null;
                 int used = meter.Sample(child.Id, now, state == "active" ? session!.Id : null, app, pending);
                 var decision = rule.At(local, used);
@@ -90,7 +90,8 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                     catch (Exception e) { warning = "Windows could not apply a session action."; log.LogError(e, "Session action failed"); }
                 }
                 else notified.Remove(child.Id);
-                readings[child.Id] = new(state, web, warning, app, connected, storage);
+                readings[child.Id] = new(state, web, warning, app, connected, storage,
+                    shareReady && state is "active" or "idle");
             }
             if (usage.Revision != policy.Revision || now - usage.Updated >= TimeSpan.FromSeconds(15) ||
                 readings.Any(r => !Equals(prior.GetValueOrDefault(r.Key), r.Value)))

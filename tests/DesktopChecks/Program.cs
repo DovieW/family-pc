@@ -21,6 +21,7 @@ internal static class Screens
             files.History.Save(usage, [],DateOnly.FromDateTime(DateTime.UtcNow));
             using var parent = new AdminPanel(files);
             using var kids = new ChildPanel();
+            kids.SetSharing("signin");
             var view = new ChildView("Noah",false,"available",3150,"08:00","19:30","approved",
                 ["typing.com","math.example"],["games.example"],new(){["mspaint"]=30},true,[],files.History.Requests("noah"),90);
             parent.Show();
@@ -35,6 +36,30 @@ internal static class Screens
             }
             Render(parent,"parent");
             Render(kids,"child");
+            using var visit=new CancellationTokenSource();
+            if (kids.ShareReady || kids.BeginVisit(visit)!=null) throw new Exception("Sign-in did not require a local choice.");
+            kids.SetSharing("off");
+            if (kids.BeginVisit(visit)!=null) throw new Exception("Sharing disabled.");
+            kids.SetSharing("ask");
+            using var prompt = kids.BeginVisit(visit) ?? throw new Exception("No sharing prompt");
+            Application.DoEvents();
+            if (prompt.Permit!=null) throw new Exception("Prompt granted permission by itself.");
+            Render(prompt,"prompt");
+            prompt.Close();
+            if (!visit.IsCancellationRequested) throw new Exception("Declining did not cancel the visit.");
+            using var sample = new Bitmap(1440,900);
+            using (var graphics = Graphics.FromImage(sample)) graphics.Clear(Color.Teal);
+            using (var encoder = new ReadingFrames())
+            {
+                for (byte q=1;q<=3;q++)
+                {
+                    var bytes = encoder.Encode(sample,q);
+                    using var input = new MemoryStream(bytes.ToArray());
+                    using var decoded = new Bitmap(input);
+                    if (decoded.Width != new[]{800,1280,1440}[q-1]) throw new Exception("Image size");
+                }
+            }
+            Console.WriteLine("PASS sharing defaults, decline and three synthetic screen qualities");
             using var proc = Process.GetCurrentProcess();
             long before = GC.GetTotalMemory(true);
             uint gdi = GetGuiResources(proc.Handle,0);

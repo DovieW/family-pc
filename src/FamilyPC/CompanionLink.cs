@@ -25,12 +25,12 @@ public record AppState(int Remaining, HashSet<string> Restricted)
 [SupportedOSPlatform("windows")]
 public sealed class CompanionLink(Device device, Files files, ILogger<CompanionLink> log) : BackgroundService
 {
-    private readonly ConcurrentDictionary<string,(DateTimeOffset At, string? App)> reports = new();
+    private readonly ConcurrentDictionary<string,(DateTimeOffset At, string? App, bool ShareReady)> reports = new();
     private readonly ConcurrentDictionary<string, (AppState Limits, Rule Rule, Decision Decision)> rules = new();
 
-    public (bool Online, string? App) Recent(string id, DateTimeOffset time) =>
+    public (bool Online, string? App, bool ShareReady) Recent(string id, DateTimeOffset time) =>
         reports.TryGetValue(id, out var result) && (time - result.At).TotalSeconds is >= -1 and <= 8
-        ? (true, result.App) : (false, null);
+        ? (true, result.App, result.ShareReady) : (false, null, false);
 
     public void Set(string id, AppState state, Rule rule, Decision decision) => rules[id] = (state, rule, decision);
 
@@ -43,7 +43,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             catch (InvalidDataException) { }
         }
         var now = DateTimeOffset.UtcNow;
-        reports[child.Id] = (now, app);
+        reports[child.Id] = (now, app, message.ShareReady);
         if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.");
         var (limits, rule, decision) = status;
         string? feedback = null;
@@ -55,7 +55,8 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         var panel = message.Panel ? new ChildView(child.Name, device.Enforce, decision.Reason, limits.Remaining,
             decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
             rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget) : null;
-        return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel);
+        return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel,
+            rule.Paused || (device.Enforce && decision.Reason != "available") ? "off" : rule.ShareMode);
     }
 
     protected override Task ExecuteAsync(CancellationToken token) =>

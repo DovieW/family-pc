@@ -13,7 +13,7 @@ public static class Demo
         });
         var now = new DemoTime().GetUtcNow();
         var usage = Usage.Empty() with { Updated = now, Revision = 1 };
-        usage.Now["mia"] = new("active", "preview", null, "msedge", true);
+        usage.Now["mia"] = new("active", "preview", null, "msedge", true, ShareReady:true);
         usage.Now["noah"] = new("locked", "preview");
         static Dictionary<DateOnly, int> Week(DateTimeOffset now, int[] minutes) =>
             minutes.Select((m, i) => (day: DateOnly.FromDateTime(now.Date).AddDays(i - 6), m))

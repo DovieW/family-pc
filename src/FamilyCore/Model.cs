@@ -50,7 +50,8 @@ public sealed record Plan(int Minutes, string Start, string End)
 public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused = false,
     DateOnly? BonusDate = null, int BonusMinutes = 0, string WebMode = "approved",
     string[]? BlockedSites = null, Dictionary<string,int>? Apps = null,
-    bool BlockStorage = true, DateTimeOffset? AllowStorageUntil = null, Dictionary<string,Outcome>? Answers = null)
+    bool BlockStorage = true, DateTimeOffset? AllowStorageUntil = null, Dictionary<string,Outcome>? Answers = null,
+    string ShareMode = "signin")
 {
     public void Validate()
     {
@@ -58,6 +59,7 @@ public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused
             Guid.TryParseExact(kv.Key,"N",out _) && kv.Value.Status is "approved" or "declined" or "adult needed"),
             "Invalid request status.");
         Guard.That(WebMode is "approved" or "blocked", "Unknown browser mode.");
+        Guard.That(ShareMode is "signin" or "ask" or "off","Unknown screen sharing option.");
         var blocked = BlockedSites ?? [];
         Guard.That(blocked.Length <= 200 && blocked.All(v => v == Guard.Domain(v)) &&
             blocked.Distinct().Count() == blocked.Length && !blocked.Intersect(Sites).Any(), "Check blocked domains.");
@@ -95,7 +97,8 @@ public sealed record Policy(int Revision, Dictionary<string, Rule> Rules)
     }
 }
 
-public sealed record Reading(string State, string Web, string? Warning = null, string? App = null, bool Companion = false, string Storage = "pending");
+public sealed record Reading(string State, string Web, string? Warning = null, string? App = null, bool Companion = false,
+    string Storage = "pending", bool ShareReady = false);
 public sealed record Usage(DateTimeOffset Updated, int Revision, Dictionary<string, Reading> Now,
     Dictionary<string, Dictionary<DateOnly, int>> Days, Dictionary<string,string>? Health = null)
 {

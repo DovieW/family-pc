@@ -3,13 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f7f7f2">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f2">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101e1e">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Family PC">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="description" content="Manage family computer time, review requests and check in from home.">
   <title>Family PC</title>
   <link rel="icon" href="/icon.svg">
-  <link rel="apple-touch-icon" href="/apple.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/live.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -26,17 +32,31 @@
   <symbol id="web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
   <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V2m-5 5 5-5 5 5M6 10H4v11h16V10h-2"/></symbol>
+  <symbol id="home-add" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12h10M12 7v10"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v6h-6m6 0a8 8 0 1 0-1 5"/></symbol>
+  <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4 0v-4"/><path d="m10 7 5 3-5 3z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></symbol>
+  <symbol id="zoom" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6m-3-3v6"/></symbol>
 </svg>
 <header>
   <div class="brand"><img src="/icon.svg" alt="" width="34" height="34">Family PC</div>
   <button id="status" hidden></button>
 </header>
 <div id="notice" role="status"></div>
+<div id="shellUpdate" role="status" hidden>Update ready. Family PC will refresh when you’re done.</div>
 <main>
-  <section id="pair" hidden>
+  <section id="offline" class="welcome" hidden>
+    <img src="/hill.svg" alt="" width="216" height="164">
+    <h1>Can’t reach the PC</h1>
+    <p>Check home Wi-Fi and make sure the PC is on. Your controls will return when it reconnects.</p>
+    <button id="retry" class="primary"><svg aria-hidden="true"><use href="#refresh"/></svg>Try again</button>
+  </section>
+  <section id="pair" class="welcome" hidden>
     <img src="/hill.svg" alt="" width="216" height="164">
     <h1>Pair this iPhone</h1>
-    <p>On your home Wi-Fi, open Family PC from your Home Screen. Enter the one-time code from the PC administrator.</p>
+    <p>Connect to home Wi-Fi and enter the one-time code from the PC administrator.</p>
+    <button class="addHome secondary" type="button"><svg aria-hidden="true"><use href="#home-add"/></svg>Add to Home Screen</button>
     <form id="pairForm">
       <label for="code">Pairing code</label>
       <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9 ]{12,16}" maxlength="16" placeholder="0000 0000 0000">
@@ -55,8 +75,44 @@
   <button data-tab="rules"><svg><use href="#rules"/></svg>Rules</button>
   <button data-tab="devices"><svg><use href="#devices"/></svg>Devices</button>
 </nav>
-<dialog aria-labelledby="title">
-  <div class="spread"><h2 id="title"></h2><button id="closeDialog" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+<dialog id="viewer" aria-labelledby="viewTitle">
+  <div class="viewHead">
+    <div><h1 id="viewTitle">Live View</h1><span id="viewerChild"></span></div>
+    <button id="leave" aria-label="Close Live View" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button>
+  </div>
+  <div id="stage">
+    <div id="picture" role="region" aria-label="Shared screen" tabindex="0" hidden>
+      <img id="display" alt="Shared display" draggable="false">
+    </div>
+    <div id="viewMessage" role="status">
+      <svg aria-hidden="true"><use href="#screen"/></svg>
+      <h2 id="viewHeading"></h2>
+      <p id="viewNote"></p>
+    </div>
+    <button id="leaveFocus" aria-label="Exit expanded view" hidden><svg aria-hidden="true"><use href="#close"/></svg></button>
+  </div>
+  <div id="viewBar">
+    <span id="viewStatus" role="status">Waiting</span>
+    <span id="viewTime"></span>
+    <button id="zoomView" aria-label="Zoom in" aria-pressed="false" disabled><svg aria-hidden="true"><use href="#zoom"/></svg></button>
+    <button id="expandView" aria-label="Expand view" disabled><svg aria-hidden="true"><use href="#expand"/></svg></button>
+  </div>
+  <div id="viewOptions">
+    <div class="quality" role="group" aria-label="Picture quality">
+      <button data-mode="low">Data saver</button><button data-mode="auto" aria-pressed="true">Auto</button><button data-mode="detail">Detail</button>
+    </div>
+    <p id="viewTip">Rotate for landscape or zoom in to read.</p>
+    <div class="viewActions">
+      <button id="viewPause"><svg aria-hidden="true"><use href="#pause"/></svg>Pause PC</button>
+      <button id="viewExtra"><svg aria-hidden="true"><use href="#plus"/></svg>Add time</button>
+      <button id="viewRules"><svg aria-hidden="true"><use href="#rules"/></svg>Rules</button>
+    </div>
+    <p id="viewInfo" role="status"></p>
+  </div>
+  <button id="stopView">Cancel request</button>
+</dialog>
+<dialog id="sheet" aria-labelledby="title">
+  <div class="spread"><h1 id="title"></h1><button id="closeDialog" aria-label="Close" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button></div>
   <div id="body"></div>
   <p id="dialogError" role="alert"></p>
 </dialog>
