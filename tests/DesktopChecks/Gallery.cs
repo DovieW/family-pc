@@ -91,7 +91,7 @@ internal static class Gallery
         history.Submit("noah","usb",null,now.AddMinutes(-41));
         history.Submit("noah","remind",history.Requests("noah").First(w=>w.Kind=="site").Id,now);
         var usage=files.LoadUsage() with { Updated=now, Health=new() {
-            ["Family PC"]="v0.2.0", ["AC power"]="Sleep and hibernation disabled on AC",
+            ["Family PC"]="v0.4.0", ["AC power"]="Sleep and hibernation disabled on AC",
             ["Automatic updates"]="Up to date",["Child dashboard"]="Set to start on child sign-in",
             ["Codex CLI"]="Check · Codex is not running",["Family PC worker"]="Running · Automatic",
             ["OpenSSH"]="Running · Automatic",["Free disk space"]="118 GB",
@@ -102,7 +102,7 @@ internal static class Gallery
 
     public static void Take(AdminPanel parent,ChildPanel child,ChildView view,Action<Form,string> render)
     {
-        var tabs=Find<TabControl>(parent).Single();
+        var tabs=Find<Sections>(parent).Single();
         static Button ActionButton(FormControl root,string label)=>Find<Button>(root).Single(b=>b.Text.StartsWith(label,StringComparison.Ordinal));
         void Display(Form form,string file)
         {
@@ -111,11 +111,23 @@ internal static class Gallery
             Application.DoEvents();
             render(form,file);
         }
+        using (var editor=new OptionsEditor("Mia",new ChildOptions(IdleLockMinutes:10),ComputerOptions.Defaults,false))
+        {
+            editor.Show();
+            Display(editor,"admin-options");
+            editor.Close();
+        }
+        using (var pc=new OptionsEditor("Mia",ChildOptions.Defaults,ComputerOptions.Defaults,true))
+        {
+            pc.Show();
+            Display(pc,"admin-pc");
+            pc.Close();
+        }
         string[] names=["today","requests","sites","apps","history","programs","health"];
         for(int i=0;i<names.Length;i++)
         {
             tabs.SelectedIndex=i;
-            var page=tabs.TabPages[i];
+            var page=tabs.Pages[i];
             if(i==5)
             {
                 // No real inventory appears in a picture.

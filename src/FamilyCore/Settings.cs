@@ -68,3 +68,56 @@ public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictio
         return updated;
     }
 }
+
+// Shared labels and dependencies keep the desktop and web editors in sync.
+// Every data key is checked against the serialized options in the rule tests.
+public sealed record SwitchInfo(string Key, string Title, string Hint, string? Requires = null);
+public sealed record OptionGroup(string Title, SwitchInfo[] Items);
+public static class OptionsCatalog
+{
+    public static readonly OptionGroup[] Child =
+    [
+        new("Time and activity", [
+            new("activity","Record activity","Count active time and app names. Previous history stays on the PC."),
+            new("dailyLimit","Daily allowance","Stop computer time when the daily allowance runs out.","activity"),
+            new("hours","Scheduled hours","Apply the weekday and weekend start and end times."),
+            new("fiveMinuteWarning","Five-minute reminder","Warn the child before time runs out.","dailyLimit")
+        ]),
+        new("Apps and browsing", [
+            new("websites","Filter websites","Apply saved site rules in Chrome and Edge."),
+            new("blockIncognito","Block Chrome Incognito","Prevent private windows in managed Chrome profiles."),
+            new("appLimits","App limits","Minimize blocked apps and apps that run out of time.","activity")
+        ]),
+        new("Requests", [
+            new("requests","Allow requests","Children can ask for help. Existing replies stay available."),
+            new("reminders","Remind a parent","Allow a reminder every 15 minutes.","requests"),
+            new("chromeRequests","Chrome popup","Respond to the registered browser helper.","requests")
+        ]),
+        new("What this child can ask for", [
+            new("askTime","Extra time","15 more minutes when the daily allowance is on.","requests"),
+            new("askSite","Website access","Ask for a site when filtering is on.","requests"),
+            new("askApp","App access","Ask to lift an app limit when limits are on.","requests"),
+            new("askInstall","Install a program","An adult still chooses and runs the installer.","requests"),
+            new("askUsb","Use a USB drive","Ask for 15 minutes of removable storage access.","requests")
+        ])
+    ];
+    public static readonly OptionGroup[] Computer =
+    [
+        new("Updates", [
+            new("automaticUpdates","Automatic updates","Use the signed feed and quiet window if configured. Recovery stays on.")
+        ]),
+        new("PC health checks", [
+            new("hardwareStatus","Camera and sensor status","Count connected devices. No camera access or facial recognition."),
+            new("power","Sleep and power","Check sleep and hibernation on AC power."),
+            new("adminStartup","Administrator startup","Check the configured task and sign-in status.")
+        ]),
+        new("Windows protection", [
+            new("applicationControl","Windows application control","Check AppLocker and Application Identity.")
+        ]),
+        new("Remote administration", [
+            new("openSsh","SSH","Check the service and local port 22."),
+            new("tailscale","Tailscale","Check whether the service is running."),
+            new("codex","Codex CLI","Check the process owner and startup task when configured.")
+        ])
+    ];
+}

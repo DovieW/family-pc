@@ -8,9 +8,15 @@ internal static class PaintText
         TextFormatFlags alignment = TextFormatFlags.Left)
     {
         if (rect.Width<=0 || rect.Height<=0) return;
-        TextRenderer.DrawText(g,text,face,rect,color,alignment | TextFormatFlags.NoPrefix |
-            TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
-            TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping);
+        var old=g.TextRenderingHint;
+        g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        using var style=new StringFormat(StringFormat.GenericTypographic) {
+            Alignment=alignment==TextFormatFlags.HorizontalCenter ? StringAlignment.Center : StringAlignment.Near,
+            LineAlignment=StringAlignment.Center, Trimming=StringTrimming.EllipsisCharacter,
+            FormatFlags=StringFormatFlags.NoWrap };
+        using var brush=new SolidBrush(color);
+        g.DrawString(text,face,brush,rect,style);
+        g.TextRenderingHint=old;
     }
 }
 
@@ -209,11 +215,15 @@ internal sealed class ChildList : ListBox
         }
         finally { EndUpdate(); }
     }
-    protected override void OnDpiChangedAfterParent(EventArgs e)
+    private void FitRows()
     {
-        base.OnDpiChangedAfterParent(e);
-        ItemHeight=Ui.Px(this,54);
+        int height=ClientSize.Height;
+        int count=Math.Max(1,(int)Math.Round(height/(double)Ui.Px(this,53)));
+        int row=Math.Clamp(height/count,Ui.Px(this,45),Math.Min(255,Ui.Px(this,64)));
+        if (row!=ItemHeight) ItemHeight=row;
     }
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); FitRows(); }
+    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); FitRows(); }
     protected override void OnDrawItem(DrawItemEventArgs e)
     {
         if (e.Index<0 || e.Index>=Items.Count || Items[e.Index] is not ChildRow item) return;

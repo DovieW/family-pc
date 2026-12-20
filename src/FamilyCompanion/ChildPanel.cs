@@ -315,7 +315,7 @@ internal sealed class ChildPanel : Form
             foreach (var (app,limit) in view.Apps)
             {
                 bool blocked=view.Restricted.Contains(app) || limit==0;
-                rows.Add(new("app:"+app,"app",app,"App",blocked ? "Unavailable" : limit+" min daily",blocked));
+                rows.Add(new("app:"+app,"app",Ui.AppName(app),"App",blocked ? "Unavailable" : limit+" min daily",blocked));
             }
         if (options.Websites)
         {

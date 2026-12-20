@@ -54,19 +54,15 @@ internal static class Ui
         }
         return panel;
     }
-    internal static TabPage Page(string title, Control content)
+    internal static Panel Page(string title, Control content)
     {
-        var page = new TabPage(title);
+        var page = new Panel { Text=title, Dock=DockStyle.Fill, Margin=Padding.Empty, BackColor=Color.White };
+        content.BackColor=Color.White;
+        content.Padding=Padding.Empty;
         page.Controls.Add(content);
         return page;
     }
-    internal static ListView List(params (string Title,int Width)[] columns)
-    {
-        var view = new ListView { Dock=DockStyle.Fill, View=View.Details, FullRowSelect=true, HideSelection=false,
-            MultiSelect=false, HeaderStyle=ColumnHeaderStyle.Nonclickable, BorderStyle=BorderStyle.FixedSingle };
-        foreach (var (name,width) in columns) view.Columns.Add(name,width);
-        return view;
-    }
+    internal static ListView List(params (string Title,int Width)[] columns) => new AdminTable(columns);
     internal static void Rows(ListView list, IEnumerable<(string Id,string[] Values)> source)
     {
         var rows = source.ToArray();
@@ -79,7 +75,7 @@ internal static class Ui
             list.Items.Clear();
             foreach (var (id,values) in rows)
             {
-                var item = new ListViewItem(values) { Name=id };
+                var item = new ListViewItem(values) { Name=id, ToolTipText=string.Join("   ·   ",values) };
                 list.Items.Add(item);
                 if (id == chosen) item.Selected=true;
             }
@@ -87,7 +83,17 @@ internal static class Ui
         finally { list.EndUpdate(); }
     }
     internal static string? Selected(ListView list) => list.SelectedItems.Count > 0 ? list.SelectedItems[0].Name : null;
-    internal static string Minutes(int seconds) => $"{seconds/3600}h {seconds%3600/60:00}m";
+    internal static string Minutes(int seconds)
+    {
+        int minutes=(int)Math.Ceiling(seconds/60d);
+        return minutes>=60 ? $"{minutes/60}h {minutes%60:00}m" : $"{minutes} min";
+    }
+    internal static string AppName(string app) => app switch
+    {
+        "msedge"=>"Microsoft Edge", "chrome"=>"Google Chrome", "mspaint"=>"Paint", "winword"=>"Word",
+        "explorer"=>"Windows desktop", "powerpnt"=>"PowerPoint", "excel"=>"Excel", "firefox"=>"Firefox",
+        "notepad"=>"Notepad", "code"=>"Visual Studio Code", ""=>"Unattributed", _=>app
+    };
     internal static void Window(Form form,string title,Size size)
     {
         form.Text=title;

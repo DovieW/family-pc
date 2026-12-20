@@ -13,7 +13,9 @@ internal sealed class AdminPanel : Form
     private readonly ComboBox people = new() { DropDownStyle=ComboBoxStyle.DropDownList, Width=190, AccessibleName="Child" };
     private readonly Label title = Ui.Text("Family PC",20,true);
     private readonly Label state = Ui.Text("Checking Windows…");
-    private readonly ProgressBar allowance = new() { Dock=DockStyle.Fill,Height=9,Maximum=100,AccessibleName="Time used today" };
+    private readonly TimeBanner allowance = new() { MinimumSize=new Size(120,135), Margin=new Padding(0,0,0,10) };
+    private readonly Button extra15,extra30;
+    private ComputerOptions checks=ComputerOptions.Defaults;
     private readonly Label feedback = Ui.Text("");
     private readonly ListView requests = Ui.List(("Child",115),("Request",300),("Status",120),("Updated",165),("Reminders",95));
     private readonly ListView current = Ui.List(("Account",160),("State",120),("App",175),("Used",100),("Left",100),("Access",115),("Requests",90));
@@ -28,14 +30,15 @@ internal sealed class AdminPanel : Form
     private readonly NumericUpDown minutes = new() { Minimum=0, Maximum=1440, Value=30, Width=80, AccessibleName="Daily app minutes" };
     private readonly Button pause, web, usb, sharing;
     private readonly System.Windows.Forms.Timer refresh = new() { Interval=5000 };
-    private readonly TabControl tabs = new() { Dock=DockStyle.Fill };
+    private readonly Sections tabs = new();
     private int revision;
     private Rule? selected;
     private string Id => device.Children[people.SelectedIndex].Id;
 
     public AdminPanel(Files store)
     {
-        Ui.Window(this,"Family PC · Administrator",new Size(1010,675));
+        Ui.Window(this,"Family PC · Administrator",new Size(1080,705));
+        MinimumSize=new Size(880,630);
         files=store;
         device=files.LoadDevice();
         parent=new Controller(device,files,TimeProvider.System,false);
@@ -54,10 +57,12 @@ internal sealed class AdminPanel : Form
             string description = next switch { "ask"=>"Ask before every visit", "off"=>"Disable Live View", _=>"Allow sharing once per sign-in" };
             if (Confirm(description+" for this account?")) Apply("shareMode",mode:next);
         });
-        var live = Ui.Stack(1,allowance,current, Ui.Row(pause,Ui.Button("+15 min",()=>Apply("bonus",15)),
-            Ui.Button("+30 min",()=>Apply("bonus",30)),Ui.Button("Reset extra time",()=>Apply("resetBonus")),
+        extra15=Ui.Button("+15 min",()=>Apply("bonus",15));
+        extra30=Ui.Button("+30 min",()=>Apply("bonus",30));
+        var live = Ui.Stack(1,allowance,current, Ui.Row(pause,extra15,extra30,
+            Ui.Button("Reset extra time",()=>Apply("resetBonus")),
             Ui.Button("Edit schedule",EditHours)),Ui.Row(usb,Ui.Button("Allow storage for 15 min",()=>Apply("usb",15)),sharing),
-            Ui.Text("Select a child before changing rules. USB policy changes may need reconnecting the drive.",9));
+            Ui.Text("These actions apply to the selected child. Reconnect a drive after changing USB access.",9));
         current.SelectedIndexChanged += (_,_) =>
         {
             if (Ui.Selected(current) is { } id)
@@ -83,14 +88,44 @@ internal sealed class AdminPanel : Form
         var diagnostics = Ui.Stack(0,health,Ui.Row(Ui.Button("Refresh",RefreshData),
             Ui.Button("Pair a phone",Pair),Ui.Button("Windows services",()=>Start("services.msc")),
             Ui.Button("Event log",()=>Start("eventvwr.msc"))));
-        tabs.TabPages.AddRange([Ui.Page("Today",live),Ui.Page("Requests",wishes),Ui.Page("Websites",browsing),
+        tabs.AddPages([Ui.Page("Today",live),Ui.Page("Requests",wishes),Ui.Page("Websites",browsing),
             Ui.Page("App limits",limits),Ui.Page("History",days),Ui.Page("Programs",inventory),Ui.Page("PC health",diagnostics)]);
-        Controls.Add(Ui.Stack(2,Ui.Row(title,people),state,tabs,feedback));
+        people.Anchor=AnchorStyles.Left;
+        people.Margin=new Padding(4,11,16,0);
+        people.FlatStyle=FlatStyle.Flat;
+        var brand=new PictureBox { Size=new Size(34,34), Margin=new Padding(0,7,5,0), Image=Ui.Logo.ToBitmap(), SizeMode=PictureBoxSizeMode.Zoom };
+        brand.Disposed+=(_,_)=>brand.Image?.Dispose();
+        var heading=new TableLayoutPanel { ColumnCount=3,RowCount=1,Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty };
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        heading.Controls.Add(Ui.Row(brand,title),0,0);
+        var actions=Ui.Row(Ui.Text("Child",9,true),people,Ui.Button("Child controls",()=>Preferences(false),true),
+            Ui.Button("PC options",()=>Preferences(true)));
+        actions.WrapContents=false;
+        heading.Controls.Add(actions,2,0);
+        state.ForeColor=feedback.ForeColor=Ui.Muted;
+        state.Margin=new Padding(2,0,2,15);
+        var window=Ui.Stack(2,heading,state,tabs,feedback);
+        window.Padding=new Padding(22,10,22,6);
+        Controls.Add(window);
         people.SelectedIndexChanged+=(_,_)=>{ domain.Clear(); app.Clear(); RefreshData(); };
         tabs.SelectedIndexChanged+=(_,_)=>{ if (tabs.SelectedIndex==5) Inventory(); RefreshData(); };
         day.ValueChanged+=(_,_)=>RefreshData();
         refresh.Tick+=(_,_)=>RefreshData();
         Shown+=(_,_)=>{ RefreshData(); refresh.Start(); };
+    }
+
+    private void Preferences(bool forComputer)
+    {
+        if (selected==null) { feedback.Text="Wait for the PC settings."; return; }
+        refresh.Stop();
+        try
+        {
+            using var form=new OptionsEditor(people.Text,selected.Controls,checks,forComputer);
+            if (form.ShowDialog(this)==DialogResult.OK) Save(form.Read(revision));
+        }
+        finally { refresh.Start(); }
     }
 
     private bool Confirm(string message) => MessageBox.Show(this,message,"Family PC · "+people.Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;
@@ -123,10 +158,13 @@ internal sealed class AdminPanel : Form
 
     private void Apply(string action, int? amount=null, bool? paused=null,string? site=null,string? program=null,
         string? mode=null,string? request=null, Plan? school=null, Plan? weekend=null)
+        => Save(new(revision,action,paused,amount,school,weekend,site,program,mode,request));
+
+    private void Save(Change change)
     {
         try
         {
-            parent.Apply(Id,new(revision,action,paused,amount,school,weekend,site,program,mode,request));
+            parent.Apply(Id,change);
             feedback.Text=device.Enforce ? "Saved. Check the Windows report for application." : "Saved in preview.";
         }
         catch (StalePolicyException) { feedback.Text="Rules changed elsewhere. Review and retry."; }
@@ -188,12 +226,12 @@ internal sealed class AdminPanel : Form
             var local = TimeZoneInfo.ConvertTime(now,device.Zone()).DateTime;
             var today = DateOnly.FromDateTime(local);
             var fresh = (now-usage.Updated).TotalSeconds is >= -5 and <= 35;
-            selected=policy.Rules[Id]; revision=policy.Revision;
+            selected=policy.Rules[Id]; revision=policy.Revision; checks=policy.Checks;
             var active = usage.Now.GetValueOrDefault(Id);
             string sync = !fresh ? "No recent worker report" : usage.Revision==revision ? "Worker current" : "Waiting for worker";
-            state.Text = (device.Enforce ? "Enforcement enabled" : "Preview only") + "   ·   " + sync + "   ·   " + device.Name;
+            state.Text = (device.Enforce ? "Enforcement enabled" : "Preview only") + "   ·   " + sync;
             int warnings = fresh ? usage.Health?.Values.Count(v=>v.StartsWith("Check ·",StringComparison.Ordinal)) ?? 0 : 0;
-            tabs.TabPages[6].Text = warnings>0 ? $"PC health ({warnings})" : "PC health";
+            tabs.Pages[6].Text = warnings>0 ? $"PC health ({warnings})" : "PC health";
             if (warnings>0) state.Text += $"   ·   {warnings} health {(warnings==1 ? "alert" : "alerts")}";
             pause.Text=selected.Paused ? "Resume":"Pause";
             usb.Text = selected.StorageBlocked(now) ? "Allow removable storage":"Block removable storage";
@@ -202,11 +240,23 @@ internal sealed class AdminPanel : Form
             var inbox = device.Children.SelectMany(c => files.History.Requests(c.Id,policy.Rules[c.Id].Answers)
                 .Select(w => (Child:c,Wish:w))).OrderByDescending(x=>x.Wish.Status=="pending").ThenByDescending(x=>x.Wish.Updated).ToList();
             int total = inbox.Count(x=>x.Wish.Status=="pending");
-            tabs.TabPages[1].Text=$"Requests ({total})";
-            Ui.Rows(requests,inbox.Select(x=>(x.Child.Id+":"+x.Wish.Id,new[]{x.Child.Name,x.Wish.Description(),x.Wish.Status,
+            tabs.Pages[1].Text=$"Requests ({total})";
+            Ui.Rows(requests,inbox.Select(x=>(x.Child.Id+":"+x.Wish.Id,new[]{x.Child.Name,x.Wish.Description(),char.ToUpperInvariant(x.Wish.Status[0])+x.Wish.Status[1..],
                 x.Wish.Updated.LocalDateTime.ToString("g"),x.Wish.Reminders.ToString()})));
             var time = selected.At(local,usage.Seconds(Id,today));
-            allowance.Value=Math.Clamp(100*usage.Seconds(Id,today)/Math.Max(1,time.Budget*60),0,100);
+            var options=selected.Controls;
+            bool limited=options.Activity && options.DailyLimit;
+            extra15.Enabled=extra30.Enabled=limited;
+            var activeApp=fresh && options.Activity && !string.IsNullOrEmpty(active?.App) ? "  ·  "+Ui.AppName(active.App) : "";
+            var summary=options.Activity ? Ui.Minutes(usage.Seconds(Id,today))+" used today" : "Recording is off";
+            var hours=options.Hours ? time.Plan.Start+" – "+time.Plan.End : "Schedule off";
+            var left=limited ? Ui.Minutes(time.Remaining)+" left" : "No daily limit";
+            allowance.Set(people.Text + activeApp,left,summary+"   ·   "+hours,Reason(time.Reason),
+                limited ? Math.Clamp(100*time.Remaining/Math.Max(1,time.Budget*60),0,100) : -1);
+            static string Reason(string code)=>code switch
+            {
+                "available"=>"Available", "paused"=>"Paused","limit"=>"Limit reached", "schedule"=>"Outside hours",_=>"Waiting"
+            };
             if (total>0) state.Text += $"   ·   {total} pending across the family";
             if (tabs.SelectedIndex==0)
                 Ui.Rows(current,device.Children.Select(c=>
@@ -214,7 +264,10 @@ internal sealed class AdminPanel : Form
                     int used=usage.Seconds(c.Id,today);
                     var decision=policy.Rules[c.Id].At(local,used);
                     var live=fresh?usage.Now.GetValueOrDefault(c.Id):null;
-                    return (c.Id,new[]{c.Name,live?.State??"Unknown",live?.App??"—",Ui.Minutes(used),Ui.Minutes(decision.Remaining),decision.Reason,
+                    var settings=policy.Rules[c.Id].Controls;
+                    string status=live?.State switch { "active"=>"Active","idle"=>"Idle","away"=>"Away","locked"=>"Locked",_=>"Unknown" };
+                    return (c.Id,new[]{c.Name,status,settings.Activity && live?.App is string label?Ui.AppName(label):"—",
+                        settings.Activity ? Ui.Minutes(used) : "Off",settings.Activity && settings.DailyLimit ? Ui.Minutes(decision.Remaining):"Off",Reason(decision.Reason),
                         inbox.Count(x=>x.Child.Id==c.Id && x.Wish.Status=="pending").ToString()});
                 }));
             if (tabs.SelectedIndex==2)
@@ -228,7 +281,7 @@ internal sealed class AdminPanel : Form
             }
             if (tabs.SelectedIndex==4)
                 Ui.Rows(history,files.History.Day(Id,DateOnly.FromDateTime(day.Value)).Apps.Select(a=>
-                    (a.App,new[]{a.App==""?"Unattributed":a.App,Ui.Minutes(a.Seconds)})));
+                    (a.App,new[]{Ui.AppName(a.App),Ui.Minutes(a.Seconds)})));
             if (tabs.SelectedIndex==6)
             {
                 var checks = new List<(string,string[])>();
