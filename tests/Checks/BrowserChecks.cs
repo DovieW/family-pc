@@ -67,6 +67,33 @@ internal static class BrowserChecks
             AssertLists(blocked);
             check(Browsers.Apply(child,approved,false) == "retained", "preview reports existing policies without overwriting");
             AssertLists(blocked);
+            var off = approved with { Options=new ChildOptions(Websites:false,BlockIncognito:false) };
+            check(Browsers.Apply(child,off,false)=="retained" && chrome.GetValue(ChromePrivacy.Policy) is 1,
+                "preview leaves previously managed browser settings untouched when switches are off");
+            AssertLists(blocked);
+            Browsers.Apply(child,approved with { Options=new ChildOptions(BlockIncognito:false) },true);
+            check(chrome.GetValue(ChromePrivacy.Policy)==null && chrome.GetValue(ChromePrivacy.Owner)==null,
+                "Incognito can be released independently of websites");
+            AssertLists(approved);
+            Browsers.Apply(child,approved with { Options=new ChildOptions(Websites:false) },true);
+            check(chrome.GetValue(ChromePrivacy.Policy) is 1 && chrome.GetValue("FamilyPCManaged")==null &&
+                chrome.GetValue("FamilyPCManagedURLAllowlist")==null && chrome.GetValue("FamilyPCManagedURLBlocklist")==null &&
+                chrome.SubKeyCount==0 && chrome.GetValue("ExtensionSettings") as string=="fixture",
+                "filtering can be disabled without changing Incognito or extension settings");
+            Browsers.Apply(child,approved,true);
+            AssertLists(approved);
+            using var edited = chrome.OpenSubKey("URLBlocklist",true)!;
+            edited.SetValue("2","edited.example");
+            edited.SetValue("7","external.example");
+            chrome.SetValue(ChromePrivacy.Policy,2);
+            check(Browsers.Apply(child,off,true)=="conflict" && edited.GetValue("1")==null &&
+                edited.GetValue("2") as string=="edited.example" && edited.GetValue("7") as string=="external.example" &&
+                chrome.GetValue(ChromePrivacy.Policy) is 2 && chrome.GetValue(ChromePrivacy.Owner)==null,
+                "release removes only matching entries and leaves later changes alone");
+            check(Browsers.Apply(child,approved,true)=="conflict" && edited.GetValue("7") as string=="external.example",
+                "re-enabling refuses to overwrite other policy owners");
+            Browsers.Apply(external,off,true);
+            check(existing.GetValue("1") as string=="https://existing.example","turning off ignores externally managed lists");
             check(adult.SubKeyCount == 0 && adult.ValueCount == 0, "sibling registry fixture untouched");
         }
         finally { user.DeleteSubKeyTree(name,false); }

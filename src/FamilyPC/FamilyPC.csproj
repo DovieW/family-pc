@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Checks" />
     <EmbeddedResource Include="shell-worker.js" LogicalName="FamilyPC.ShellWorker" />
     <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../FamilyCore/FamilyCore.csproj" />

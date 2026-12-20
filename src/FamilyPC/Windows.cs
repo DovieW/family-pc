@@ -8,7 +8,7 @@ using System.Security.Principal;
 namespace FamilyPC;
 
 [SupportedOSPlatform("windows")]
-public sealed record ConsoleSession(int Id, string Sid, string State)
+public sealed record ConsoleSession(int Id, string Sid, string State, long IdleTicks = 0)
 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct Info
@@ -60,17 +60,18 @@ public sealed record ConsoleSession(int Id, string Sid, string State)
                 Guard.That(info.Level == 1 && info.Id == id, "Session changed.");
                 if (info.Connection != 0 || info.Flags == 0) return new(id, sid, "locked");
                 Guard.That(info.Flags == 1, "Unknown lock status.");
-                bool idle = info.LastInput > 0 && info.Current - info.LastInput >= TimeSpan.FromMinutes(3).Ticks;
-                return new(id, sid, idle ? "idle" : "active");
+                long idle = info.LastInput > 0 && info.Current > info.LastInput ? info.Current - info.LastInput : 0;
+                return new(id, sid, idle >= TimeSpan.FromMinutes(3).Ticks ? "idle" : "active", idle);
             }
             finally { WTSFreeMemory(data); }
         }
     }
 
-    public void Pause()
+    public void Pause(ChildOptions? idleOnly = null)
     {
         var current = Read();
         if (current?.Id != Id || current.Sid != Sid || current.State == "locked") return;
+        if (idleOnly != null && !idleOnly.LocksAfter(current.IdleTicks)) return;
         if (!WTSDisconnectSession(IntPtr.Zero, Id, false)) throw new Win32Exception();
     }
 
@@ -103,14 +104,49 @@ public static class Browsers
 
     public static string Sync(Child profile, Rule rule, bool enforce)
     {
-        using var hive = Registry.Users.OpenSubKey(profile.Sid, writable: enforce);
+        using var hive = Registry.Users.OpenSubKey(profile.Sid, writable:enforce);
         if (hive is null) return "pending";
         return Apply(hive, rule, enforce);
     }
 
     public static string Apply(RegistryKey hive, Rule rule, bool enforce)
     {
-        var privacy = ChromePrivacy.Sync(hive, enforce);
+        var privacy = ChromePrivacy.Sync(hive, enforce, rule.Controls.BlockIncognito);
+        if (!rule.Controls.Websites)
+        {
+            bool conflict = false;
+            foreach (var path in Paths)
+            {
+                using var browser = hive.OpenSubKey(path, writable:enforce);
+                if (browser == null || !Owned(browser)) continue;
+                if (!enforce) return "retained";
+                foreach (var list in Lists)
+                {
+                    using var key = browser.OpenSubKey(list, writable:true);
+                    if (key == null)
+                    {
+                        browser.DeleteValue(Owner + list,false);
+                        continue;
+                    }
+                    var prior = browser.GetValue(Owner + list) as string[];
+                    foreach (string name in key.GetValueNames())
+                    {
+                        // Version 0.2 used only a list ownership marker. Keep entries
+                        // another administrator added or edited after the last write.
+                        if (int.TryParse(name, out int i) && i > 0 && name == i.ToString() &&
+                            (prior == null || (i <= prior.Length && Equals(key.GetValue(name),prior[i-1]))))
+                            key.DeleteValue(name,false);
+                        else conflict = true;
+                    }
+                    if (key.ValueCount == 0 && key.SubKeyCount == 0) browser.DeleteSubKey(list,false);
+                    else conflict = true;
+                    browser.DeleteValue(Owner + list,false);
+                }
+                browser.DeleteValue(Owner,false);
+            }
+            if (conflict || privacy == ChromePrivacy.Action.Conflict) return "conflict";
+            return privacy == ChromePrivacy.Action.Retained ? "retained" : "off";
+        }
         foreach (var path in Paths)
         {
             using var existing = hive.OpenSubKey(path);
@@ -130,8 +166,16 @@ public static class Browsers
             Replace(deny, lists.Blocked);
             using var allow = browser.CreateSubKey(Lists[1]);
             Replace(allow, lists.Allowed);
+            Remember(browser, Lists[0], lists.Blocked);
+            Remember(browser, Lists[1], lists.Allowed);
         }
         return privacy == ChromePrivacy.Action.Conflict ? "conflict" : "written";
+    }
+
+    private static void Remember(RegistryKey browser, string name, string[] entries)
+    {
+        if (browser.GetValue(Owner + name) is not string[] old || !old.SequenceEqual(entries))
+            browser.SetValue(Owner + name, entries, RegistryValueKind.MultiString);
     }
 
     private static void Replace(RegistryKey list, string[] entries)

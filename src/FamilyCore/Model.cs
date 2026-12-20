@@ -51,24 +51,26 @@ public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused
     DateOnly? BonusDate = null, int BonusMinutes = 0, string WebMode = "approved",
     string[]? BlockedSites = null, Dictionary<string,int>? Apps = null,
     bool BlockStorage = true, DateTimeOffset? AllowStorageUntil = null, Dictionary<string,Outcome>? Answers = null,
-    string ShareMode = "signin")
+    string ShareMode = "signin", ChildOptions? Options = null)
 {
+    [JsonIgnore] public ChildOptions Controls => Options ?? ChildOptions.Defaults;
     public void Validate()
     {
+        Controls.Validate();
         Guard.That(Answers == null || Answers.Count <= 32 && Answers.All(kv =>
             Guid.TryParseExact(kv.Key,"N",out _) && kv.Value.Status is "approved" or "declined" or "adult needed"),
             "Invalid request status.");
         Guard.That(WebMode is "approved" or "blocked", "Unknown browser mode.");
         Guard.That(ShareMode is "signin" or "ask" or "off","Unknown screen sharing option.");
         var blocked = BlockedSites ?? [];
-        Guard.That(blocked.Length <= 200 && blocked.All(v => v == Guard.Domain(v)) &&
+        Guard.That(blocked.Length <= 200 && blocked.All(v => v != null && v == Guard.Domain(v)) &&
             blocked.Distinct().Count() == blocked.Length && !blocked.Intersect(Sites).Any(), "Check blocked domains.");
         Guard.That(Apps is null || Apps.Count <= 100 && Apps.All(k => Guard.App(k.Key) == k.Key &&
             k.Value is >= 0 and <= 1440 && !Guard.ProtectedApps.Contains(k.Key)), "Check application limits.");
         School.Validate();
         Weekend.Validate();
         Guard.That(BonusMinutes is >= 0 and <= 1440 && Sites.Length <= 200 &&
-            Sites.Distinct().Count() == Sites.Length && Sites.All(site => Guard.Domain(site) == site),
+            Sites.Distinct().Count() == Sites.Length && Sites.All(site => site != null && Guard.Domain(site) == site),
             "Use up to 200 distinct domain names.");
     }
 
@@ -80,15 +82,16 @@ public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused
         int bonus = DateOnly.FromDateTime(local) == BonusDate ? BonusMinutes : 0;
         int budget = Math.Min(1440, plan.Minutes + bonus);
         int left = Math.Max(0, budget * 60 - used);
-        string reason = Paused ? "paused" : !plan.Includes(TimeOnly.FromDateTime(local)) ? "schedule"
-            : left == 0 ? "limit" : "available";
+        string reason = Paused ? "paused" : Controls.Hours && !plan.Includes(TimeOnly.FromDateTime(local)) ? "schedule"
+            : Controls.Activity && Controls.DailyLimit && left == 0 ? "limit" : "available";
         return new(reason, left, budget, bonus, plan);
     }
 }
 
 public sealed record Decision(string Reason, int Remaining, int Budget, int Bonus, Plan Plan);
-public sealed record Policy(int Revision, Dictionary<string, Rule> Rules)
+public sealed record Policy(int Revision, Dictionary<string, Rule> Rules, ComputerOptions? Computer = null)
 {
+    [JsonIgnore] public ComputerOptions Checks => Computer ?? ComputerOptions.Defaults;
     public void Validate(Device device)
     {
         Guard.That(Revision >= 1 && Rules.Count == device.Children.Length &&
@@ -162,14 +165,15 @@ public sealed class Files(string root)
     }
     public Usage LoadUsage() => History.Snapshot();
 
-    public static T Read<T>(string path)
+    private const int MaxStoreBytes = 1024 * 1024;
+    public static T Read<T>(string path, JsonSerializerOptions? format = null)
     {
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        Guard.That(input.Length <= 1024 * 1024, "Store too large.");
-        return JsonSerializer.Deserialize<T>(input, Json) ?? throw new InvalidDataException("Empty store.");
+        Guard.That(input.Length <= MaxStoreBytes, "Store too large.");
+        return JsonSerializer.Deserialize<T>(input, format ?? Json) ?? throw new InvalidDataException("Empty store.");
     }
 
-    public static void Write<T>(string path, T value)
+    public static void Write<T>(string path, T value, bool overwrite = true)
     {
         var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -177,9 +181,10 @@ public sealed class Files(string root)
             using (var writer = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(writer, value, Json);
+                Guard.That(writer.Length <= MaxStoreBytes, "Store too large.");
                 writer.Flush(true);
             }
-            File.Move(tmp, path, true);
+            File.Move(tmp, path, overwrite);
         }
         finally { File.Delete(tmp); }
     }

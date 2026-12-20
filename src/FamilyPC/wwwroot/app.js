@@ -108,6 +108,7 @@ function modal(title, ...body) {
   $('#body').replaceChildren(...body);
   $('#dialogError').textContent = '';
   dialog.showModal();
+  dialog.scrollTop = 0;
 }
 $('#closeDialog').onclick = () => dialog.close();
 function confirm(title, text, action, callback) {
@@ -176,6 +177,7 @@ function pause() {
     'Pause computer time', () => update({action:'pause', paused:true}, 'Pause saved'));
 }
 function extra() {
+  if(child.options?.activity===false || child.options?.dailyLimit===false) return preferences(false);
   const stack = el('div', 'stack', info('Extra time for ' + child.name + ' ends at midnight. Pauses and scheduled hours still apply.'));
   for (const minutes of [15, 30, 60]) stack.append(button('secondary',
     () => update({action:'bonus', minutes}, 'Added ' + duration(minutes)), 'Add ' + duration(minutes)));
@@ -212,9 +214,13 @@ function sharing() {
     : child.reading?.companion && child.shareMode === 'signin' ? 'Waiting for sharing on the PC' : 'Needs an unlocked child session';
   const open = () => view(child,data.demo,{pause, extra, showPair, refresh, rules:() => {
     const app = child.reading?.app;
-    const controls = el('div','stack',button('secondary',()=>addSite(true),'Block a website'),
+    const controls = el('div','stack');
+    if (child.options?.websites!==false) controls.append(button('secondary',()=>addSite(true),'Block a website'),
       button('secondary',()=>addSite(false),'Allow a website'));
-    if (app && !systemApps.has(app)) controls.append(button('secondary',()=>appLimit(app),'Limit '+appName(app)));
+    if (app && child.options?.activity!==false && child.options?.appLimits!==false && !systemApps.has(app))
+      controls.append(button('secondary',()=>appLimit(app),'Limit '+appName(app)));
+    if (!controls.children.length) controls.append(info('Website filtering and current app actions are unavailable.'),
+      button('secondary',()=>preferences(false),'Child controls'));
     modal('Change access',controls);
   }});
   const link = row('screen','Live View',detail,ready ? open : null);
@@ -223,8 +229,11 @@ function sharing() {
 }
 function today() {
   const d = child.decision;
+  const options = child.options || {};
+  const tracking = options.activity !== false;
+  const limited = tracking && options.dailyLimit !== false;
   const activity = { active:'Using the PC', idle:'Idle', locked:'Locked', away:'Signed out or away' };
-  const live = el('span','live',child.reading?.app ? 'Now · ' + appName(child.reading.app) : activity[child.reading?.state] || 'Status unavailable');
+  const live = el('span','live',tracking && child.reading?.app ? 'Now · ' + appName(child.reading.app) : activity[child.reading?.state] || 'Status unavailable');
   if (child.reading?.state !== 'active') live.dataset.state = 'quiet';
   const meter = el('meter');
   meter.max = Math.max(1, d.budget * 60);
@@ -235,17 +244,32 @@ function today() {
   const hero = el('section','hero', live, el('h1','number',usedTime(child.used)),
     el('p','', 'of ' + duration(d.budget) + ' used today'), meter,
     el('p','', label || remaining + ' left' + (d.bonus ? ' · +' + duration(d.bonus) : '')));
+  if (!limited) {
+    meter.hidden=true;
+    const [summary,detail]=hero.querySelectorAll('p');
+    summary.textContent='used today';
+    detail.textContent=label || 'No daily limit';
+    if (!tracking) {
+      hero.querySelector('h1').textContent='Tracking off';
+      summary.textContent='Activity is not being recorded.';
+      detail.textContent=label || 'Daily time and app limits are off.';
+    }
+  }
   const actions = el('div','actions',button('primary',pause,icon(child.paused ? 'resume':'pause'),child.paused ? 'Resume':'Pause'),
     button('secondary',extra,icon('plus'),'Add time'));
-  const summary = el('section','card rows',row('clock','Today’s hours',hours(d.plan),schedule),
-    row('web','Approved sites',child.sites.length + ' domains',() => navigate('rules')));
+  if (!limited) {
+    actions.lastElementChild.remove();
+    actions.append(button('secondary',()=>preferences(false),icon('clock'),'Controls'));
+  }
+  const summary = el('section','card rows',row('clock','Today’s hours',options.hours===false?'Off':hours(d.plan),schedule),
+    row('web','Approved sites',options.websites===false?'Filtering off':child.sites.length + ' domains',() => navigate('rules')));
   const most = child.activity.slice(0,3);
   const list = el('section','card rows',button('row',() => navigate('history'),el('span','desc','Apps today'),icon('right')));
   if (!most.length) list.append(info('No active time recorded yet.'));
   for (const entry of most) list.append(appRow(entry));
   const pending = child.requests.filter(w => w.status === 'pending');
   const inbox = pending.length ? [requestList(pending)] : [];
-  return [hero, actions, ...inbox, sharing(), week(), list, summary, info('Counts active console time. After 3 minutes without input, time stops counting.')];
+  return [hero, actions, ...inbox, sharing(), week(), list, summary, info(!tracking ? 'New activity recording is off. You can still review earlier history.' : 'Counts active console time. After 3 minutes without input, time stops counting.')];
 }
 function field(label, name, type, value, options={}) {
   const input = Object.assign(el('input'),{name,type,value,required:true},options);
@@ -280,6 +304,73 @@ function addSite(block = false) {
   };
   modal(block ? 'Block a site' : 'Approve a site', form);
 }
+let optionLabels;
+async function preferences(pc = false) {
+  const selected = child.id;
+  const heading = pc ? 'PC options' : child.name + '’s controls';
+  const form = el('form','settingsForm');
+  modal(heading,form);
+  form.append(info('Getting your settings…'));
+  try {
+    optionLabels ??= await request('options');
+    if (!dialog.open || !form.isConnected || selected !== child.id || !optionLabels) return;
+    const groups = pc ? optionLabels.computer : optionLabels.child;
+    const saved = pc ? data.computer : child.options;
+    const switches = new Map();
+    const requires = new Map();
+    form.replaceChildren(info(pc
+      ? 'These settings apply to the entire PC. Health checks report status without starting or stopping any programs.'
+      : 'Turn a control off without losing its rules. Manual pause stays available.'));
+    let idle, idleEnabled;
+    if (!pc) {
+      idleEnabled = Object.assign(el('input'), {type:'checkbox', checked:saved.idleLockMinutes>0});
+      idleEnabled.setAttribute('role','switch');
+      idleEnabled.setAttribute('aria-label','Idle lock');
+      idle = Object.assign(el('input'), {type:'number',min:1,max:240,required:true,inputMode:'numeric',
+        value:saved.idleLockMinutes || 10,disabled:!idleEnabled.checked});
+      idle.setAttribute('aria-label','Minutes away');
+      const timer = el('label','idleMinutes','Minutes away',idle);
+      timer.hidden=!idleEnabled.checked;
+      idleEnabled.onchange=()=>{idle.disabled=timer.hidden=!idleEnabled.checked;};
+      form.append(el('section','prefGroup',el('label','prefRow',
+        el('span','desc','Idle lock',sub('Return to Windows sign-in after 1 to 240 minutes without input. Open work stays in place.')),idleEnabled),timer));
+    }
+    for (const group of groups) {
+      const section = el('section','prefGroup',el('h3','',group.title));
+      for (const {key,title,hint,requires:dependency,alsoRequires} of group.items) {
+        if(typeof saved[key]!=='boolean')throw Error('Refresh Family PC before changing these settings.');
+        const toggle=Object.assign(el('input'), {type:'checkbox', name:key, checked:saved[key]});
+        toggle.setAttribute('role','switch');
+        toggle.setAttribute('aria-label',title);
+        switches.set(key,toggle);
+        if(dependency)requires.set(key,[dependency,alsoRequires].filter(Boolean));
+        section.append(el('label','prefRow',el('span','desc',title,sub(hint)),toggle));
+      }
+      form.append(section);
+    }
+    const refreshOptions = () => {
+      for (const [key,dependencies] of requires) {
+        const control = switches.get(key);
+        control.disabled = dependencies.some(name=>switches.get(name).disabled || !switches.get(name).checked);
+        control.closest('label').classList.toggle('unavailable',control.disabled);
+      }
+    };
+    form.onchange=refreshOptions;
+    refreshOptions();
+    const commit=el('button','primary',pc?'Save PC options':'Save controls');
+    form.append(el('div','prefSave',commit));
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(selected!==child.id || !dialog.open)return;
+      const next={...saved};
+      for(const [key,input] of switches)next[key]=input.checked;
+      if(!pc)next.idleLockMinutes=idleEnabled.checked?Number(idle.value):0;
+      const payload=pc?{action:'computer',computer:next}:{action:'options',options:next};
+      update(payload, pc?'PC options saved':'Controls saved');
+    };
+  } catch(e) { if(form.isConnected)error(e); }
+}
+
 function rules() {
   const plans = el('section','card rows');
   for (const key of ['school','weekend']) {
@@ -321,9 +412,24 @@ function rules() {
     modal('Live View access',list);
   };
   const access = el('section','card rows',row('screen','Live View',modes[child.shareMode] || 'Off',sharingOptions));
-  return [el('h1','','Time limits'), plans,usb,access,
-    el('div','spread',el('h2','','App limits'),button('secondary',()=>appLimit(),icon('plus'),'Add app')),apps,
-    el('h2','','Website access'),el('div','card rows',row('web',mode ? 'Approved sites only' : 'Allow except blocked sites',
+  const options=child.options || {};
+  const label=options.idleLockMinutes ? 'Idle lock after '+duration(options.idleLockMinutes) : 'Idle lock off';
+  const controls=el('section','card rows',row('clock','Child controls',label+' · Time, apps, sites and requests',()=>preferences(false)));
+  const inactive=[];
+  if(options.activity===false)inactive.push('Activity recording, daily allowance and app limits');
+  else {
+    if(options.dailyLimit===false)inactive.push('Daily allowance');
+    if(options.appLimits===false)inactive.push('App limits');
+  }
+  if(options.hours===false)inactive.push('Scheduled hours');
+  if(options.websites===false)inactive.push('Website filtering');
+  if(options.blockIncognito===false)inactive.push('Chrome Incognito restriction');
+  if(options.requests===false)inactive.push('New requests');
+  const warnings=inactive.length ? [info('Off for '+child.name+' · '+inactive.join(' · '))] : [];
+  return [el('h1','','Rules'), controls,...warnings,el('h2','','Time limits'),plans,usb,access,
+    el('div','spread',el('h2','',options.activity===false || options.appLimits===false ? 'Saved app limits · off':'App limits'),
+      button('secondary',()=>appLimit(),icon('plus'),'Add app')),apps,
+    el('h2','',options.websites===false ? 'Saved websites · off':'Website access'),el('div','card rows',row('web',mode ? 'Approved sites only' : 'Allow except blocked sites',
       'Change browsing mode',() => confirm('Switch browsing mode?', mode ? 'This opens the web except for blocked sites. More specific approvals may override blocks.' : 'Only approved sites will load. Review the list first.',
       mode ? 'Allow except blocked' : 'Use approved sites only', () => update({action:'webMode',mode:mode ? 'blocked':'approved'},'Mode saved')))),
     el('div','spread', el('h2','','Approved sites'),
@@ -350,11 +456,13 @@ function devices() {
   const pc = el('div','card',el('h2','',data.name),
     info(data.updated ? 'Last report ' + dateTime(data.updated) : 'Waiting for a first report.'),
     info(data.demo ? 'This local demo uses fictional activity.' : data.enforce ? 'Enforcement enabled' : 'Preview only. Windows limits are off.'));
-  const status = {written:'Policy written. Verify in the browser.', pending:'Waiting for sign-in',
+  const status = {off:'Website filtering off.',written:'Policy written. Verify in the browser.', pending:'Waiting for sign-in',
     conflict:'Existing browser rules need review.', retained:'Earlier browser rules remain. Run restore.', preview:'Preview only', error:'Browser rules failed.'};
   for (const c of data.children) {
     const description = c.reading?.warning || status[c.reading?.web] || 'No current report';
-    pc.append(row('web',c.name, description + (c.reading?.companion ? ' App reporting connected.' : ' No current app connection.')));
+    const reports=c.options?.activity===false ? ' Activity tracking off.' :
+      c.reading?.companion ? ' App reporting connected.' : ' No current app connection.';
+    pc.append(row('web',c.name,description+reports));
   }
   const list = el('section','card', el('h2','','Paired devices'));
   if (data.demo) list.append(info('In the installed app, pair and revoke phones here using a one-time code from the PC.'));
@@ -370,6 +478,7 @@ function devices() {
       el('span','desc', p.current ? 'This device' : 'Paired phone', sub('Added ' + dateTime(p.paired))), icon('right')));
   }
   const health = el('section','card',el('h2','','PC health'));
+  health.append(row('devices','PC options','Health checks and automatic updates',()=>preferences(true)));
   const checks = Object.entries(data.health ?? {}).sort((a,b)=>Number(needsReview(b[1]))-Number(needsReview(a[1])));
   for (const [label,value] of checks) {
     const item = row('devices',label,value);
@@ -381,7 +490,7 @@ function devices() {
     ? row('home-add','Home Screen app','Opens in its own window')
     : row('home-add','Add to Home Screen','Launch Family PC like an app',installGuide));
   if (document.documentElement.classList.contains('online-only')) app.append(info('Offline launch is unavailable in this browser.'));
-  return [el('h1','','Devices'), app, pc, health, list, info('Usage history stays on the PC permanently. The PC shows when you’re viewing. Family PC does not save frames, keystrokes or browsing history.')];
+  return [el('h1','','Devices'), app, health, pc, list, info('Usage history stays on the PC permanently. The PC shows when you’re viewing. Family PC does not save frames, keystrokes or browsing history.')];
 }
 const needsReview = value => value.startsWith('Check ·');
 function render() {
@@ -398,7 +507,8 @@ function render() {
   if (!data.demo && !data.enforce) warnings.push('Preview only. Time limits and new browser rules are off.');
   if (!data.fresh) warnings.push('No current Windows report. Changes may be pending.');
   else if (!data.applied) warnings.push('Saved. Waiting for Windows to read the change.');
-  if (child.reading?.state === 'active' && !child.reading.companion) warnings.push('The app companion is offline. App limits and app names are unavailable.');
+  if (child.reading?.state === 'active' && !child.reading.companion && child.options?.activity!==false)
+    warnings.push('The app companion is offline. App limits and app names are unavailable.');
   if (child.reading?.warning) warnings.push(child.reading.warning);
   if (['conflict','error'].includes(child.reading?.storage)) warnings.push('Removable storage rules need review.');
   if (['error','conflict','retained'].includes(child.reading?.web)) warnings.push('Review browser rules in Devices.');
@@ -458,14 +568,17 @@ refresh(true);
 
 function appRow({app,seconds}) {
   const limit = child.apps[app];
-  const suffix = limit === undefined ? '' : limit ? ' · limit ' + duration(limit) : ' · blocked';
+  const suffix = limit === undefined ? '' : child.options?.activity===false || child.options?.appLimits===false
+    ? ' · limit off' : limit ? ' · limit ' + duration(limit) : ' · blocked';
   return row('apps',appName(app),usedTime(seconds) + suffix, systemApps.has(app) ? null : () => appLimit(app));
 }
 function appLimit(app = '') {
   const current = child.apps[app];
   const name = field('Program name','app','text',app,{placeholder:'msedge.exe',maxLength:75,readOnly:!!app,autocapitalize:'none',spellcheck:false});
   const fieldMinutes = field('Daily minutes · 0 to block','minutes','number',current ?? 30,{min:0,max:1440,inputMode:'numeric'});
-  const form = el('form','',name,fieldMinutes,info('The Windows companion minimizes this app when time runs out. Background processes can keep running.'),
+  const form = el('form','',name,fieldMinutes,info(child.options?.activity===false || child.options?.appLimits===false
+    ? 'This rule stays saved. Turn on Record activity and App limits in Child controls to apply it.'
+    : 'The Windows companion minimizes this app when time runs out. Background processes can keep running.'),
     el('button','primary','Save limit'));
   if (current !== undefined) form.append(button('secondary',() => update({action:'app',app,minutes:null},'App allowed'),'Allow without a limit'));
   form.onsubmit = e => {

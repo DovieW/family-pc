@@ -19,6 +19,7 @@ public static class Dashboard
             WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot")
         });
         builder.Services.AddWindowsService(o => o.ServiceName = "FamilyPC");
+        builder.Services.ConfigureHttpJsonOptions(o => FamilySettings.RequireCompleteOptions(o.SerializerOptions));
         builder.Services.AddHostedService(_ => live);
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Services.AddRateLimiter(o =>
@@ -102,6 +103,7 @@ public static class Dashboard
         live.Map(app,device);
         app.MapGet("/api/history/{id}", (string id, DateOnly date) => control.HistoryFor(id, date));
         app.MapGet("/api/home", () => control.Dashboard());
+        app.MapGet("/api/options", () => new { child = OptionsCatalog.Child, computer = OptionsCatalog.Computer });
         app.MapPost("/api/children/{id}", (string id, Change input) =>
         {
             control.Apply(id, input);

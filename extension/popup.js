@@ -7,6 +7,7 @@ let state;
 let busy = false;
 let changed = false;
 let pendingView = false;
+let suggestedOnce = false;
 
 function el(tag, text, cls = '') {
   const node = document.createElement(tag);
@@ -38,7 +39,7 @@ function refreshSite() {
   };
   $('rule').textContent = match ? 'You already asked. Check My requests.' :
     (hints[rule] || 'Enter a domain like typing.com, without a path or port.');
-  $('send').disabled = busy || !site || match || rule === 'approved';
+  $('send').disabled = busy || state.options?.site === false || !site || match || rule === 'approved';
   $('send').textContent = match ? 'Waiting for a reply' : rule === 'approved' ? 'Already approved' : 'Ask to open this site';
 }
 
@@ -46,7 +47,13 @@ function render() {
   const wishes = state.requests;
   const pending = wishes.filter(w => w.status === 'pending');
   $('person').textContent = state.name;
-  $('time').textContent = displayTime(state.remaining);
+  const opt = state.options ?? {site:true,time:true,reminders:true,hasLimit:true};
+  $('site').hidden = !opt.site;
+  $('extra').hidden = !opt.time;
+  $('none').hidden = opt.site || opt.time;
+  $('nudge-note').hidden = !opt.reminders;
+  $('time').textContent = opt.hasLimit ? displayTime(state.remaining) : 'No daily limit';
+  if (opt.site && !suggestedOnce) { suggestedOnce = true; void prefill(); }
   const status = {available:'Computer time available', paused:'Paused by a parent',
     limit:'Daily limit reached',schedule:'Outside computer hours'};
   $('state').textContent = state.enforce ? (status[state.reason] || 'Check My time on the PC') : 'Preview · limits off';
@@ -66,7 +73,7 @@ function render() {
     row.append(el('strong', w.kind === 'site' ? w.target : '15 more minutes'),
       el('span', w.status.charAt(0).toUpperCase() + w.status.slice(1), 'badge ' + w.status));
     item.append(row);
-    if (w.status === 'pending') {
+    if (w.status === 'pending' && opt.reminders && (w.kind === 'site' ? opt.site : opt.time)) {
       const text = w.reminders === 1 ? '1 reminder sent' : w.reminders + ' reminders sent';
       const wait = w.waitSeconds ? ' · Try again in ' + Math.ceil(w.waitSeconds / 60) + ' min' : '';
       const remind = el('button', 'Remind a parent');
@@ -89,6 +96,16 @@ async function send(action = 'status', value = null) {
     const next = await chrome.runtime.sendNativeMessage('app.family_pc.requests', {action, value});
     if (!next || !Array.isArray(next.requests) || !Array.isArray(next.approved) || !Array.isArray(next.blocked)
         || !Number.isInteger(next.remaining) || next.remaining < 0) throw new Error('No current profile');
+    $('disabled').hidden = next.options?.enabled !== false;
+    if (!$('disabled').hidden) {
+      state = null;
+      panel.hidden = $('offline').hidden = true;
+      $('list').replaceChildren();
+      nameField.value = '';
+      suggestedOnce = changed = false;
+      notice('');
+      return;
+    }
     state = next;
     if (action !== 'status') pendingView = true;
     render();
@@ -96,6 +113,7 @@ async function send(action = 'status', value = null) {
     $('offline').hidden = true;
     notice(state.feedback || '');
   } catch {
+    $('disabled').hidden = true;
     panel.hidden = true;
     $('offline').hidden = false;
     notice(action === 'status' ? '' : 'Couldn’t confirm delivery.', true);
@@ -123,11 +141,10 @@ nameField.oninput = () => { changed = true; refreshSite(); };
 async function prefill() {
   try {
     const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
-    if (!changed && tab && !tab.incognito) {
+    if (state && state.options?.site !== false && !changed && tab && !tab.incognito) {
       nameField.value = suggested(tab.url);
       refreshSite();
     }
   } catch { /* Manual entry also works on browser error pages. */ }
 }
-void prefill();
 void send();

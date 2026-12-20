@@ -16,7 +16,8 @@ See the [administrator dashboard](docs/preview/parent.png), [child dashboard](do
 
 - **Parents** can see who's active, time remaining, the foreground app and a family request inbox. Review any day by hour and app. Activity history stays on the PC indefinitely.
 - **Time and access** include weekday and weekend hours, daily budgets, same-day bonuses, pause and resume, and per-app limits. Use an approved list or a block list for managed Edge and Chrome.
-- **Chrome Incognito** is disabled for enrolled child accounts during enforcement. Verify the effective policy on Windows. Guest mode and other browsers have separate controls.
+- **[Child controls](docs/preview/controls.png)** let a parent turn individual features off and back on, including tracking, limits, requests, reminders and each request type. Set an optional idle lock independently for each child.
+- **Chrome Incognito** is blocked by default for enrolled child accounts during enforcement. A separate switch controls website filtering. Verify the effective policy on Windows. Guest mode and other browsers have separate controls.
 - **[Chrome extension](docs/chrome.md)** lets a child ask for a site or more time, see replies and remind a parent. The popup suggests a domain locally when opened. Only a submitted domain goes into the request inbox. Site blocking works independently.
 - **Children** can see their own allowance, rules and requests. They can ask for time, sites, apps, temporary storage access or help installing a program. A reminder moves a pending request back up the list.
 - **Windows administrators** can review installed programs, stage installer and launch restrictions, manage removable storage and check Windows services, update status, power, SSH, Tailscale and Codex startup.
@@ -24,6 +25,12 @@ See the [administrator dashboard](docs/preview/parent.png), [child dashboard](do
 - **Updates** can use a signed release feed, a quiet overnight window and automatic restart and recovery. The Windows services start before desktop sign-in. External administration tools are configured separately.
 
 The visible companion reports foreground executable names. App limits minimize windows and require the companion. Windows application control is a separate, reviewed step for restricting launches and installers. Browser policies apply only to supported profiles and clients. Family PC does not record Live View, audio, typed input, window titles or URLs.
+
+## Keep settings in a private repository
+
+Use **Child controls** and **PC options** in Windows, or **Rules → Child controls** and **Devices → PC options** in the Home Screen app. Both edit the same policy. Hardware status and idle lock start off. Optional hardware status counts devices without opening the camera or identifying anyone.
+
+Under **PC health** in Windows, export long-term rules to a new JSON file and [review proposed changes](docs/preview/review.png) before applying a saved version. The [policy reference](docs/settings.md) lists all switches, defaults and CLI commands. The export excludes live activity, credentials, requests and temporary grants.
 
 ## Try it on the development computer
 
@@ -37,7 +44,7 @@ Open [the local demo](http://127.0.0.1:5077). It binds to loopback, draws a fict
 
 ## Set up Windows and the iPhone
 
-Follow the [installation and recovery guide](docs/windows.md) for preview mode, certificate trust, phone pairing, enforcement checks, safe updates and rollback. On an iPhone, use [Add to Home Screen](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) and enable **Open as Web App**. The web app needs no developer membership. An [optional native SwiftUI client](ios/) is available for a signed build.
+Follow the [installation and recovery guide](docs/windows.md) for preview mode, certificate trust, phone pairing, enforcement checks, safe updates and rollback. On an iPhone, use [Add to Home Screen](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) and enable **Open as Web App**. The Home Screen app is the maintained iPhone interface. It needs no developer membership. Development of the [SwiftUI client](ios/) is paused.
 
 The installed web app can open an offline connection screen. Controls and activity need a connection to the PC. Its offline cache contains only public interface assets.
 
@@ -52,13 +59,13 @@ node --test tests/chrome/domain.test.mjs
 python3 ops/Build-Chrome.py
 ```
 
-Read the [mutation test record](docs/mutation-testing.md) for reproducible bugs, the counting rule and coverage limits. The [Windows preview check](https://github.com/DovieW/family-pc/actions/runs/50677647388) builds the software and runs the rule tests, synthetic UI and frame rendering, policy generation and simulated recovery. The [iPhone check](https://github.com/DovieW/family-pc/actions/runs/50675247554) compiles the unsigned SwiftUI client. These manual checks leave service installation, real display sharing, physical storage devices and enforcement on target hardware for separate verification.
+Read the [mutation test record](docs/mutation-testing.md) for reproducible bugs, the counting rule and coverage limits. The [Windows desktop checks](https://github.com/DovieW/family-pc/actions/workflows/desktop.yml) build the software and run rule tests, synthetic UI and frame rendering, isolated browser policy checks and simulated recovery. Service installation, real display sharing, physical storage devices and enforcement on target hardware need separate verification.
 
 With the loopback demo running, use an isolated Playwright CLI session.
 
 ```sh
 playwright-cli -s=family-pc open http://127.0.0.1:5077 --browser=chromium
-for suite in browser pwa viewer health
+for suite in controls browser pwa viewer health
 do
     playwright-cli -s=family-pc run-code --filename="tests/$suite.js"
 done

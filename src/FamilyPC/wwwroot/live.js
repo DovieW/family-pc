@@ -172,6 +172,7 @@ export function view(child,demo,actions) {
   $('viewInfo').textContent = '';
   $('expandView').disabled = $('zoomView').disabled = true;
   $('viewPause').onclick = actions.pause;
+  $('viewExtra').hidden = child.options?.activity===false || child.options?.dailyLimit===false;
   $('viewExtra').onclick = actions.extra;
   $('viewRules').onclick = actions.rules;
   $('stopView').textContent = 'Cancel request';

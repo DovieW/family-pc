@@ -7,7 +7,8 @@ public record Pairing(string Hash, DateTimeOffset Expires);
 public record Phone(string Id, string Hash, DateTimeOffset Paired, DateTimeOffset Expires);
 public record PairRequest(string Code);
 public record Change(int Revision, string Action, bool? Paused = null, int? Minutes = null,
-    Plan? School = null, Plan? Weekend = null, string? Site = null, string? App = null, string? Mode = null, string? RequestId = null);
+    Plan? School = null, Plan? Weekend = null, string? Site = null, string? App = null, string? Mode = null, string? RequestId = null,
+    ChildOptions? Options = null, ComputerOptions? Computer = null);
 public sealed class StalePolicyException : Exception;
 
 public sealed class Pairings(Files files, TimeProvider clock)
@@ -98,6 +99,8 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             }
             policy.Rules[id] = change.Action switch
             {
+                "options" => rule with { Options = change.Options ?? throw invalid },
+                "computer" when change.Computer != null => rule,
                 "pause" => rule with { Paused = change.Paused ?? throw invalid },
                 "bonus" when change.Minutes is 15 or 30 or 60 => rule with
                 {
@@ -126,9 +129,21 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 "removeSite" => rule with { Sites = rule.Sites.Where(s => s != Guard.Domain(change.Site ?? "")).ToArray() },
                 _ => throw invalid
             };
-            var next = policy with { Revision = checked(policy.Revision + 1) };
+            var next = policy with { Revision = checked(policy.Revision + 1),
+                Computer = change.Action == "computer" ? change.Computer : policy.Computer };
             next.Validate(device);
             Files.Write(files.PolicyFile, next);
+        }
+    }
+
+    public void Import(FamilySettings settings, int expectedRevision)
+    {
+        lock (gate)
+        {
+            using var writer = new FileStream(files.PathOf("control/revision.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            var policy = files.LoadPolicy(device);
+            if (policy.Revision != expectedRevision) throw new StalePolicyException();
+            Files.Write(files.PolicyFile, settings.Merge(policy,device));
         }
     }
 
@@ -153,7 +168,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             return new
             {
                 device.Name, device.TimeZone, device.Enforce, demo, local, health = fresh ? usage.Health : null,
-                policy.Revision, fresh, applied = demo || (fresh && policy.Revision == usage.Revision),
+                policy.Revision, computer = policy.Checks, fresh, applied = demo || (fresh && policy.Revision == usage.Revision),
                 updated = demo ? now : usage.Updated == DateTimeOffset.MinValue ? (DateTimeOffset?)null : usage.Updated,
                 children = device.Children.Select(c =>
                 {
@@ -162,9 +177,10 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                     var decision = rule.At(local.DateTime, used);
                     var reading = fresh ? usage.Now.GetValueOrDefault(c.Id) : null;
                     if (demo && decision.Reason != "available") reading = new Reading("locked", "preview");
+                    if (!rule.Controls.Activity && reading?.App != null) reading = reading with { App=null };
                     return new
                     {
-                        c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused, rule.ShareMode,
+                        c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused, rule.ShareMode, options = rule.Controls,
                         requests = files.History.Requests(c.Id, rule.Answers),
                         storageBlocked = rule.StorageBlocked(now), rule.AllowStorageUntil,
                         used, decision, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],

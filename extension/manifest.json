@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Family PC — Ask a parent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "See your time left, ask for a website or 15 more minutes, and check replies on a shared Windows PC running Family PC.",
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "action": {

@@ -22,9 +22,20 @@ public static class ChromePrivacy
 
     // The caller supplies only a loaded, enrolled child's hive.
     [SupportedOSPlatform("windows")]
-    public static Action Sync(RegistryKey childHive, bool enforce)
+    public static Action Sync(RegistryKey childHive, bool enforce, bool enabled = true)
     {
         using var existing = childHive.OpenSubKey(Path);
+        if (!enabled && !enforce) return existing?.GetValue(Owner) is 1 ? Action.Retained : Action.Ignore;
+        if (!enabled)
+        {
+            if (existing?.GetValue(Owner) is 1)
+            {
+                using var owned = childHive.OpenSubKey(Path, writable:true);
+                if (owned?.GetValue(Policy) is Disabled) owned.DeleteValue(Policy, false);
+                owned?.DeleteValue(Owner, false);
+            }
+            return Action.Ignore;
+        }
         var action = Plan(enforce, existing?.GetValue(Owner) is 1, existing?.GetValue(Policy));
         if (action == Action.Apply)
         {

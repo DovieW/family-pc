@@ -15,6 +15,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
         var meter = new Meter(usage, zone);
         var policy = files.LoadPolicy(device);
         var nextHealth = DateTimeOffset.MinValue;
+        ComputerOptions? lastChecks = null;
         var prior = new Dictionary<string, Reading>();
         var notified = new HashSet<string>();
         var fiveMinuteWarning = new HashSet<string>();
@@ -22,11 +23,6 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
         do
         {
             var now = DateTimeOffset.UtcNow;
-            if (now >= nextHealth)
-            {
-                usage = usage with { Health = Health.Inspect(files) };
-                nextHealth = now.AddMinutes(1);
-            }
             var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;
             var readings = new Dictionary<string, Reading>();
             try
@@ -35,6 +31,12 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 policy = files.LoadPolicy(device);
             }
             catch (Exception e) { log.LogError(e, "Invalid policy. Keeping last known rules."); }
+            if (now >= nextHealth || lastChecks != policy.Checks)
+            {
+                usage = usage with { Health = Health.Inspect(files, policy.Checks) };
+                nextHealth = now.AddMinutes(1);
+                lastChecks = policy.Checks;
+            }
             if (policy.Revision != answeredRevision)
             {
                 files.History.RecordAnswers(policy);
@@ -50,12 +52,14 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 var state = failed ? "unknown" : signedIn ? session!.State : "away";
                 var rule = policy.Rules[child.Id];
                 var (connected, app, shareReady) = link.Recent(child.Id, now);
-                if (state != "active") app = null;
-                int used = meter.Sample(child.Id, now, state == "active" ? session!.Id : null, app, pending);
+                var options = rule.Controls;
+                bool measuring = options.Activity && state == "active";
+                if (!measuring) app = null;
+                int used = meter.Sample(child.Id, now, measuring ? session!.Id : null, app, pending);
                 var decision = rule.At(local, used);
                 var date = DateOnly.FromDateTime(local);
                 var seconds = new Dictionary<string,int>();
-                if (rule.Apps?.Count > 0)
+                if (options.Activity && options.AppLimits && rule.Apps?.Count > 0)
                 {
                     foreach (var item in files.History.Day(child.Id, date).Apps) seconds[item.App] = item.Seconds;
                     foreach (var slice in pending.Where(s => s.Child == child.Id && s.Day == date))
@@ -74,18 +78,22 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                     try
                     {
                         if (device.Enforce && decision.Reason != "available") session!.Pause();
-                        else if (!notified.Contains(child.Id))
+                        else if (device.Enforce && options.LocksAfter(session!.IdleTicks)) session.Pause(options);
+                        else if (options.Activity && !notified.Contains(child.Id))
                         {
                             session!.Notify("Family PC measures active time on this account. Your family can see app names, time and whether the PC is in use. History is kept permanently. " +
-                                (device.Enforce ? "Time limits and website rules are on." : "Time limits are in preview."));
+                                (device.Enforce ? "Check My time for your current rules." : "Rules are in preview."));
                             notified.Add(child.Id);
                         }
-                        else if (device.Enforce && decision.Remaining is > 0 and <= 300 && !fiveMinuteWarning.Contains(child.Id))
+                        else if (device.Enforce && options.Activity && options.DailyLimit && options.FiveMinuteWarning &&
+                            decision.Remaining is > 0 and <= 300 && !fiveMinuteWarning.Contains(child.Id))
                         {
                             session!.Notify("Less than five minutes of computer time left today. Please save your work.");
                             fiveMinuteWarning.Add(child.Id);
                         }
-                        if (decision.Remaining > 300) fiveMinuteWarning.Remove(child.Id);
+                        if (!options.Activity) notified.Remove(child.Id);
+                        if (!options.Activity || !options.DailyLimit || !options.FiveMinuteWarning || decision.Remaining > 300)
+                            fiveMinuteWarning.Remove(child.Id);
                     }
                     catch (Exception e) { warning = "Windows could not apply a session action."; log.LogError(e, "Session action failed"); }
                 }

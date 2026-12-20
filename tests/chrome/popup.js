@@ -14,11 +14,14 @@ async page => {
         blocked:['games.example'],requests:[],enforce:true};
       const tab=flags.has('restricted')?'chrome://settings':'https://science.example/lesson/2?q=private#test';
       window.sent=[];
+      window.queries=0;
+      if(flags.has('disabled')||flags.has('restrictedActions'))profile.options={
+        enabled:!flags.has('disabled'),site:false,time:false,reminders:false,hasLimit:false};
       if(flags.has('responses'))profile.requests=[
         {kind:'site',target:'science.example',status:'pending',id:'a',reminders:0,waitSeconds:0},
         {kind:'time',target:'',status:'approved',id:'b',reminders:0,waitSeconds:0},
         {kind:'site',target:'games.example',status:'declined',id:'c',reminders:0,waitSeconds:0}];
-      Object.defineProperty(window.chrome,'tabs',{value:{query:async()=>[{url:tab}]}});
+      Object.defineProperty(window.chrome,'tabs',{value:{query:async()=>{window.queries++;return [{url:tab}]}}});
       Object.defineProperty(window.chrome,'runtime',{value:{
         sendNativeMessage:async(host,message)=>{
           if(flags.has('offline') || host!=='app.family_pc.requests')throw Error('offline');
@@ -45,7 +48,9 @@ async page => {
     const go=async args=>{
       await page.goto(url.href+args);
       await snap();
-      await button(args==='?offline'?'Try again':'Ask a parent').waitFor({timeout:2500});
+      const ready=args==='?disabled'?page.getByRole('heading',{name:'Chrome requests are off'}):
+        button(args==='?offline'?'Try again':'Ask a parent');
+      await ready.waitFor({timeout:2500});
     };
     const field=page.getByLabel('Website');
     await go('');
@@ -80,6 +85,15 @@ async page => {
     await shot('manual');
     await hit(/^My requests/);
     await shot('empty');
+    await go('?disabled');
+    ensure(await field.isHidden() && await page.evaluate(()=>window.queries)===0,'disabled popup looked at a tab');
+    await shot('disabled');
+    await go('?restrictedActions&responses');
+    ensure((await snap()).includes('No daily limit') && await field.isHidden() &&
+      await page.evaluate(()=>window.queries)===0,'disabled actions still active');
+    await shot('restricted-actions');
+    await hit(/^My requests/);
+    ensure((await snap()).includes('science.example') && !await button('Remind a parent').count(),'disabled reminder or lost reply');
     await go('?offline');
     await shot('offline');
     await hit('Try again');

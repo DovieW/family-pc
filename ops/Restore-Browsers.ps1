@@ -25,11 +25,11 @@ foreach ($child in $device.children) {
         }
         if ((Get-ItemProperty -LiteralPath $path -Name FamilyPCManaged -ErrorAction SilentlyContinue).FamilyPCManaged -ne 1) { continue }
         if ($PSCmdlet.ShouldProcess("$browser for $($child.name)", 'Remove the two Family PC managed URL lists')) {
-            foreach ($list in @('URLBlocklist','URLAllowlist')) {
-                $key = "$path\$list"
-                if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse }
+            $key = [Microsoft.Win32.Registry]::Users.OpenSubKey("$($child.sid)\Software\Policies\$browser",$true)
+            if ($key) {
+                try { Remove-FamilyPCBrowserLists $key }
+                finally { $key.Dispose() }
             }
-            Remove-ItemProperty -LiteralPath $path -Name FamilyPCManaged
         }
     }
 }

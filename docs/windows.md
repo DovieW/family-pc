@@ -26,6 +26,7 @@ Use a 64-bit Windows 11 PC with a reserved private IPv4 address, a local recover
 ```json
 {
   "revision": 1,
+  "computer": {"hardwareStatus":false,"automaticUpdates":true},
   "rules": {
     "child-1": {
       "school": {"minutes":90,"start":"07:00","end":"19:30"},
@@ -35,13 +36,18 @@ Use a 64-bit Windows 11 PC with a reserved private IPv4 address, a local recover
       "shareMode": "signin",
       "blockStorage": true,
       "blockedSites": [],
-      "apps": {}
+      "apps": {},
+      "options": {"idleLockMinutes":0,"websites":true,"blockIncognito":true}
     }
   }
 }
 ```
 
 The school plan covers Monday through Friday. Time windows stay within a calendar day. Zero minutes blocks use for that day. A pause stays in force across restarts. Extra minutes expire at local midnight and never override a pause or scheduled hours.
+
+See the [settings reference](settings.md) for all child and computer switches. The initial policy above uses defaults for omitted switches. After enrollment, use the administrator's **PC health → Export settings** command to create a complete private settings file. **Review settings file** compares a saved version with the current rules. The iPhone app edits the same controls under **Rules → Child controls** and **Devices → PC options**.
+
+Idle lock starts off. During enforcement, a value from 1 to 240 minutes returns an inactive enrolled child to Windows sign-in. Check resume, lock and switching users locally. Optional hardware status counts devices without opening a camera. For a separate private inventory, add `-IncludeSignInHardware` to the inspection command. This only includes present device descriptions. Windows Hello support requires separate verification.
 
 ## Start in preview
 
@@ -64,7 +70,7 @@ Omit the last switch when supplying server.pfx. The installer creates versioned 
 
 Windows recovery actions request restarts after 10, 30 and then 60 seconds on failures. Intentional service stops are respected. See [Microsoft’s Windows service guidance](https://learn.microsoft.com/en-us/dotnet/core/extensions/windows-service) for failure handling. Keep the dashboard on the private network.
 
-**Preview collects real activity.** Explain this to the family first. The companion shows a notification and a tray icon. Only enrolled accounts contribute usage. Preview leaves browser and time controls inactive. An already running user should sign out and sign in again to start the companion.
+**Preview collects activity by default.** Explain this to the family first. To start without recording, set `options.activity` to `false` for each child before enrollment. The worker notifies children when recording is on. The companion shows a tray icon. Only enrolled accounts contribute usage. Preview leaves browser and time controls inactive. An already running user should sign out and sign in again to start the companion.
 
 ## Pair the phone
 
@@ -108,7 +114,7 @@ The Windows companion shares one selected monitor on an enrolled standard accoun
 | Apps | Set a foreground limit for a test program. Confirm it minimizes, then remove the limit. If the companion stops, the phone should flag the missing connection. |
 | Browsers | Check effective URLBlocklist and URLAllowlist values in edge://policy and chrome://policy in each child's actual profile. Test allowed and disallowed navigation, including subdomains and embedded content. A written registry value is not proof of browser enforcement. |
 | Chrome requests | Optionally [connect the child request popup](chrome.md). Check PC health, then open the popup and verify that a test request reaches the correct family inbox. Verify site blocking with the popup closed. |
-| Chrome Incognito | During enforcement check that chrome://policy shows [IncognitoModeAvailability](https://chromeenterprise.google/policies/incognito-mode-availability/) set to 1 with status OK for each enrolled child. Restart Chrome, try Ctrl+Shift+N and verify the administrator remains unaffected. Check Guest mode and other browsers separately. |
+| Chrome Incognito | With the restriction enabled during enforcement, check that chrome://policy shows [IncognitoModeAvailability](https://chromeenterprise.google/policies/incognito-mode-availability/) set to 1 with status OK for each enrolled child. Restart Chrome, try Ctrl+Shift+N and verify the administrator remains unaffected. Check Guest mode and other browsers separately. |
 | Other clients | Review other browsers, installed web wrappers and networked applications. Use Windows application control where stronger launch restrictions are needed. Do not remove an existing filter until all required paths are covered. |
 | Continuity | Restart the PC with the phone disconnected. Confirm services, policy and day totals return. Connect from home Wi-Fi and check Devices. |
 
@@ -128,7 +134,7 @@ On the PC, check **Settings → Accounts → Sign-in options → Facial recognit
 
 ## Recovery and updates
 
-Chrome Incognito is disabled for enrolled children during enforcement. Family PC preserves pre-existing settings and reports a conflict for incompatible values or URL exceptions. Check the effective machine and user policies, including IncognitoModeUrlAllowlist. Switching to preview stops new writes. The restore script clears only a Family PC-owned Incognito restriction that still has the disabled value.
+Chrome Incognito is blocked by default for enrolled children during enforcement. To release the restriction for an individual child, turn off **Block Chrome Incognito**. Website filtering has a separate switch. Family PC preserves pre-existing settings and reports a conflict for incompatible values or URL exceptions. Check the effective machine and user policies, including IncognitoModeUrlAllowlist. Switching to preview stops new writes. The restore script clears only a Family PC-owned Incognito restriction that still has the disabled value.
 
 For an immediate return to preview, run the following as the recovery administrator. Restore browser policies while the child's hive is loaded. Switch users without signing out if needed. Restore operates only on browser keys marked as owned by Family PC. Check for policies added later by another administrator before proceeding.
 
@@ -141,6 +147,8 @@ For an immediate return to preview, run the following as the recovery administra
 To upgrade manually, verify the archive at its destination, then run `.\Update.ps1 -Computer $computer` in the new extracted release. It stages a separate release, validates existing policy and checks dashboard and database health after switching. On failure it attempts to restore the previous service paths. Run `.\Update.ps1 -Computer $computer -Rollback` to revert a successful upgrade. The companion reloads at a safe opportunity when it has no focus, draft or sharing session, or at the next sign-in. Reopen an existing admin window to use its replacement. This switch changes executables only. Future database migrations must preserve rollback compatibility or supply their own restore plan.
 
 ### Signed automatic updates
+
+**PC options → Automatic updates** controls automatic checks and activation. Switching it off keeps interrupted-update recovery and manual updates available. Changes to the release repository, verification key and maintenance window require local administrator access to the protected update configuration.
 
 The publishing computer holds the signing key. Use a new protected directory outside the source tree for the first key only. Replace `owner/repository` with the public GitHub repository. The release executable can generate the key or sign a locally built archive.
 

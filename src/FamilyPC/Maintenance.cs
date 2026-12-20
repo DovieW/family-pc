@@ -15,6 +15,7 @@ internal sealed class Maintenance(Files files, ILogger<Maintenance> log) : Servi
     private readonly QuietTime quiet = new(TimeProvider.System);
     private DateTimeOffset nextCheck;
     private ReleaseInfo? offered;
+    private bool suspended;
     private void Report(string state) =>
         Files.Write(Status,new UpdateReport(state,DateTimeOffset.UtcNow,offered?.Version));
 
@@ -56,6 +57,16 @@ internal sealed class Maintenance(Files files, ILogger<Maintenance> log) : Servi
             Report("Recovered after an interrupted update");
             return;
         }
+        var device = files.LoadDevice();
+        if (!files.LoadPolicy(device).Checks.AutomaticUpdates)
+        {
+            if (!suspended) Report("Off by family preference");
+            suspended = true;
+            offered = null;
+            quiet.Reset();
+            return;
+        }
+        if (suspended) { suspended = false; nextCheck = now; }
         if (nextCheck > now && offered == null) return;
         if (!File.Exists(Trust))
         {
@@ -66,7 +77,7 @@ internal sealed class Maintenance(Files files, ILogger<Maintenance> log) : Servi
         var settings=Files.Read<UpdateSettings>(Trust);
         settings.Validate();
         var feed=new ReleaseFeed(http,settings);
-        var zone=files.LoadDevice().Zone();
+        var zone=device.Zone();
         var current=Current();
         var floor=File.Exists(Hold) ? ReleaseInfo.Parse(Files.Read<VersionFloor>(Hold).Version) : current;
         if (floor < current) floor=current;
@@ -106,7 +117,7 @@ internal sealed class Maintenance(Files files, ILogger<Maintenance> log) : Servi
             if (approved!=offered) { nextCheck=now; offered=null; return; }
             await feed.Download(approved,archive,deadline.Token);
             approved.Extract(archive,prepared);
-            if (settings!=Files.Read<UpdateSettings>(Trust) || !settings.InWindow(TimeZoneInfo.ConvertTime(DateTimeOffset.Now,zone).Hour)
+            if (!files.LoadPolicy(device).Checks.AutomaticUpdates || settings!=Files.Read<UpdateSettings>(Trust) || !settings.InWindow(TimeZoneInfo.ConvertTime(DateTimeOffset.Now,zone).Hour)
                 || WindowsIdle.Busy(files,settings) || Current()!=current)
             {
                 quiet.Reset();

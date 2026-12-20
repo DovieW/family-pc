@@ -37,6 +37,7 @@ try
     var policy = files.LoadPolicy(device);
     var rule = policy.Rules["mia"];
     BrowserChecks.Run(rule,Check,mutant);
+    SettingsChecks.Run(dir.FullName,Check);
     Check(ChromePrivacy.Disabled == 1 && ChromePrivacy.Policy == "IncognitoModeAvailability" &&
         ChromePrivacy.Path == @"Software\Policies\Google\Chrome", "Chrome per-user Incognito policy");
     Check(ChromePrivacy.Plan(false,false,null)==PrivacyAction.Ignore,"preview leaves a new profile unchanged");

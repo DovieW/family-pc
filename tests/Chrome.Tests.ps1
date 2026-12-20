@@ -1,6 +1,6 @@
 # Only the test subtree and a disposable directory are modified.
 $ErrorActionPreference = 'Stop'
-foreach ($file in 'Chrome.ps1','Common.ps1','Set-ChromeExtension.ps1') {
+foreach ($file in 'Chrome.ps1','Common.ps1','Set-ChromeExtension.ps1','Restore-Browsers.ps1','Inspect-PC.ps1') {
     $parseErrors = $null
     [void][Management.Automation.Language.Parser]::ParseFile(
         (Resolve-Path "$PSScriptRoot/../ops/$file").Path, [ref]$null, [ref]$parseErrors)
@@ -85,6 +85,20 @@ try {
     Invoke-Sample Remove
     if ($bridge.GetValue('') -ne 'changed.json' -or $rules.GetValue('ExtensionSettings') -cne $foreign -or
         $rules.GetValue('IncognitoModeAvailability') -ne 1) { throw 'Unrelated settings were changed.' }
+    $rules.SetValue('FamilyPCManaged',1)
+    $rules.SetValue('FamilyPCManagedURLAllowlist',[string[]]@('https://one.example','https://two.example'),[Microsoft.Win32.RegistryValueKind]::MultiString)
+    $rules.SetValue('FamilyPCManagedURLBlocklist',[string[]]@('*'),[Microsoft.Win32.RegistryValueKind]::MultiString)
+    $examples = $rules.CreateSubKey('URLAllowlist')
+    try {
+        $examples.SetValue('1','https://one.example')
+        $examples.SetValue('2','https://edited.example')
+        $examples.SetValue('3','https://extra.example')
+        Remove-FamilyPCBrowserLists $rules
+        if ($examples.GetValue('1') -or $examples.GetValue('2') -cne 'https://edited.example' -or
+            $examples.GetValue('3') -cne 'https://extra.example' -or $rules.GetValue('FamilyPCManaged') -or
+            $rules.GetValue('FamilyPCManagedURLAllowlist') -or $rules.GetValue('FamilyPCManagedURLBlocklist') -or
+            $rules.GetValue('ExtensionSettings') -cne $foreign) { throw 'Incorrect URL policy removal.' }
+    } finally { $examples.Dispose() }
     Write-Host 'PASS isolated Chrome registration, store policies, activation, rollback, conflicts and cleanup'
 } finally {
     $rules.Dispose()

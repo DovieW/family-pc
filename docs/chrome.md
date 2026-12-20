@@ -17,6 +17,12 @@ For example, approving `school.example` includes `https://math.school.example`. 
 
 Chrome Incognito uses the separate `IncognitoModeAvailability` policy set to `1` for enrolled children in enforcement mode. Website filtering and Incognito restrictions work without the popup or a DNS service. They do not cover every application, every profile or every in-page change. A page already loaded may remain visible. Test Guest mode, other browsers, embedded content and direct links. Use the [Windows guide](windows.md) to verify application restrictions separately.
 
+## Turn controls off independently
+
+In [Child controls](settings.md), **Filter websites**, **Block Chrome Incognito** and **Chrome popup** have independent switches. During enforcement the worker removes the URL entries it owns when filtering is turned off. It compares current entries with its last saved lists and leaves edited or added values for review. Older policies with only an ownership marker treat numbered values in those lists as managed. A disabled Incognito restriction removes only a marked DWORD still set to 1. Preview leaves browser values untouched. Check the effective policies after changing either setting.
+
+Turning off the popup leaves its registration in place. Version 1.1 displays an off message and skips the active tab lookup. Turning off **Allow requests** also turns off the popup. With only one kind of request enabled, the popup offers that action. A parent can separately turn off reminders. The worker checks these settings before writing any request.
+
 ## Choose how to distribute the popup
 
 On a standalone Windows PC the supported everyday route is a Chrome Web Store build, which can be listed as unlisted. Anyone with an unlisted link may find the listing. A self-hosted CRX requires a supported managed environment on Windows. The Linux self-hosting option does not carry over automatically. See [Chrome distribution](https://developer.chrome.com/docs/extensions/how-to/distribute) and [Windows extension policies](https://support.google.com/chrome/a/answer/7532015?hl=en).
@@ -34,7 +40,7 @@ For a development test without store publication, use Chrome’s [Load unpacked]
 
 ## Connect one child
 
-Use the scripts from a matching Windows package, version 0.3.0 or later. Sign the enrolled standard user into Windows, then switch to the separate administrator while leaving the child signed in. In elevated 64-bit Windows PowerShell, supply the expected PC name, the exact enrolled ID and the verified extension ID. Run the first command to preview the target. Run the second only when ready to register.
+Use the scripts from a matching Windows package, version 0.4.0 or later for the feature switches. Sign the enrolled standard user into Windows, then switch to the separate administrator while leaving the child signed in. In elevated 64-bit Windows PowerShell, supply the expected PC name, the exact enrolled ID and the verified extension ID. Run the first command to preview the target. Run the second only when ready to register.
 
 ```powershell
 $computer = Read-Host 'Expected Windows computer name'
@@ -86,7 +92,7 @@ playwright-cli -s=family-popup close
 To exercise the packaged popup and parent web app together, build the extension ZIP, then start the optional integration fixture in a new terminal. It uses an isolated loopback port, native message framing, a fresh named pipe, the application request handler and temporary SQLite history. Chromium's extension API and the Windows process launcher are simulated. No real account or Chrome installation is involved. Start each run with a fresh fixture.
 
 ```sh
-dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-1.0.0.zip
+dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-1.1.0.zip
 ```
 
 From a second terminal, run the following. Stop the fixture with Ctrl+C when finished.

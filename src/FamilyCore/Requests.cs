@@ -30,8 +30,9 @@ public record Outcome(string Status, DateTimeOffset At);
 public record ChildMessage(string? Program, string? Kind = null, string? Value = null, bool Panel = false, bool ShareReady = false);
 public record ChildView(string Name, bool Enforce, string Reason, int Remaining, string Start, string End,
     string WebMode, string[] Approved, string[] Blocked, Dictionary<string,int> Apps,
-    bool StorageBlocked, string[] Restricted, Wish[] Requests, int Budget = 0);
-public record ChildReply(int Remaining, bool Minimize, string? Feedback = null, ChildView? Panel = null, string ShareMode = "off");
+    bool StorageBlocked, string[] Restricted, Wish[] Requests, int Budget = 0, ChildOptions? Options = null);
+public record ChildReply(int Remaining, bool Minimize, string? Feedback = null, ChildView? Panel = null,
+    string ShareMode = "off", bool Activity = true, bool Limited = true, bool CanAskApp = true);
 
 public sealed partial class History
 {

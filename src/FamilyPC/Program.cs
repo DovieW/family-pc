@@ -4,6 +4,8 @@ using FamilyPC;
 var action = args.FirstOrDefault();
 if (action?.StartsWith("chrome-extension://", StringComparison.Ordinal) == true)
     return await ChromeHost.MainAsync(args);
+if (action is "export-settings" or "check-settings" or "apply-settings")
+    return SettingsCommand.Run(args, Console.Out, Console.Error);
 if (args is ["release-key",var folder,var repository])
 {
     ReleaseInfo.NewKey(Path.GetFullPath(folder),repository);
@@ -17,7 +19,7 @@ if (args is ["sign", var key, var archive])
 }
 if (action is not ("demo" or "validate" or "certificate" or "pair" or "serve" or "worker" or "care" or "quiet" or "health"))
 {
-    Console.Error.WriteLine("FamilyPC demo [port] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
+    Console.Error.WriteLine("FamilyPC demo [port] | export-settings|check-settings|apply-settings <store> <file> [expected-revision] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
     return 2;
 }
 var demo = action == "demo";
@@ -49,7 +51,7 @@ if (action == "quiet")
     if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
     var config=Files.Read<UpdateSettings>(files.PathOf("updates.json"));
     config.Validate();
-    return config.InWindow(TimeZoneInfo.ConvertTime(DateTimeOffset.Now,device.Zone()).Hour) && !WindowsIdle.Busy(files,config) ? 0 : 75;
+    return files.LoadPolicy(device).Checks.AutomaticUpdates && config.InWindow(TimeZoneInfo.ConvertTime(DateTimeOffset.Now,device.Zone()).Hour) && !WindowsIdle.Busy(files,config) ? 0 : 75;
 }
 if (action == "validate")
 {
