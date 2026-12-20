@@ -16,8 +16,8 @@ final class InterfaceChecks: XCTestCase {
             Child.Day(date:formatter.string(from:Calendar.current.date(byAdding:.day,value:index-6,to:Date())!),seconds:minutes*60)
         }
         let activity = [AppTime(app:"msedge",seconds:1320),AppTime(app:"winword",seconds:660),AppTime(app:"mspaint",seconds:660)]
-        func profile(_ paused:Bool) -> Child {
-            Child(id:paused ? "noah":"mia",name:paused ? "Noah":"Mia",firstDay:days[0].date,webMode:"approved",
+        func profile(_ paused:Bool, sharing:Bool = false) -> Child {
+            Child(id:paused || sharing ? "noah":"mia",name:paused || sharing ? "Noah":"Mia",firstDay:days[0].date,webMode:"approved",
                   shareMode:"signin",used:paused ? 1080:2640,paused:paused,storageBlocked:true,
                   reading:.init(state:paused ? "locked":"active",app:paused ? nil:"msedge",companion:true,shareReady:!paused),
                   decision:.init(remaining:paused ? 4320:2760,budget:90,reason:paused ? "paused":"available"),
@@ -41,16 +41,16 @@ final class InterfaceChecks: XCTestCase {
         parent.report = Report(date:days.last!.date,apps:activity,hours:hours)
         var windows=[UIWindow]()
         defer { for win in windows { win.isHidden=true; win.rootViewController=nil } }
-        @MainActor func snap<V:View>(_ name:String,_ content:V, dark:Bool=false, scroll:Bool=false) async throws {
+        @MainActor func snap<V:View>(_ name:String,_ content:V, dark:Bool=false, scroll:Bool=false,wide:Bool=false) async throws {
             let host = UIHostingController(rootView:content.environment(\.scenePhase,.active))
-            let window = UIWindow(frame:CGRect(x:0,y:0,width:393,height:852))
+            let window = UIWindow(frame:CGRect(x:0,y:0,width:wide ? 852:393,height:wide ? 393:852))
             window.overrideUserInterfaceStyle = dark ? .dark : .light
             window.rootViewController = host
             windows.append(window)
             window.makeKeyAndVisible()
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
-            try await Task.sleep(for:.milliseconds(550))
+            try await Task.sleep(for:.milliseconds(950))
             @MainActor func take(_ file:String) throws {
                 window.layoutIfNeeded()
                 let f = UIGraphicsImageRendererFormat()
@@ -58,8 +58,8 @@ final class InterfaceChecks: XCTestCase {
                 f.opaque=true
                 let renderer=UIGraphicsImageRenderer(bounds:window.bounds,format:f)
                 let image = renderer.image { context in
-                    if !host.view.drawHierarchy(in:host.view.bounds,afterScreenUpdates:true) {
-                        host.view.layer.render(in:context.cgContext)
+                    if !window.drawHierarchy(in:window.bounds,afterScreenUpdates:true) {
+                        window.layer.render(in:context.cgContext)
                     }
                 }
                 let png = try XCTUnwrap(image.pngData())
@@ -95,10 +95,22 @@ final class InterfaceChecks: XCTestCase {
         try await snap("ios-rules",PreviewRoot(parent:parent,tab:2),scroll:true)
         try await snap("ios-health",PreviewRoot(parent:parent,tab:3))
         try await snap("ios-schedule",ScheduleEditor(parent:parent,school:mia.school,weekend:mia.weekend))
-        try await snap("ios-live",LiveDisplay(parent:parent,child:mia),dark:true)
         try await snap("ios-dark",PreviewRoot(parent:parent,tab:0),dark:true)
         parent.selected=noah.id
         try await snap("ios-requests",PreviewRoot(parent:parent,tab:0))
+        parent.home=Home(name:"Family PC",enforce:false,fresh:false,applied:false,revision:2,
+                         children:[mia,noah],health:[:])
+        parent.selected=mia.id
+        try await snap("ios-stale",PreviewRoot(parent:parent,tab:0))
+        let activeNoah=profile(false,sharing:true)
+        parent.home=Home(name:"Family PC",enforce:true,fresh:true,applied:true,revision:3,
+                         children:[activeNoah],health:[:])
+        parent.selected=activeNoah.id
+        try await snap("ios-live",LiveDisplay(parent:parent,child:activeNoah),dark:true)
+        try await snap("ios-landscape",LiveDisplay(parent:parent,child:activeNoah),dark:true,wide:true)
+        for view in ["waiting","rules","pause"] {
+            try await snap("ios-live-"+view,LiveDisplay(fixture:parent,profile:activeNoah,state:view),dark:true)
+        }
         parent.home=nil
         parent.error="Pair this device with a fresh code from Family PC."
         try await snap("ios-reconnect",PreviewRoot(parent:parent,tab:0))
