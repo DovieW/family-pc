@@ -32,6 +32,8 @@ Use a 64-bit Windows 11 PC with a reserved private IPv4 address, a local recover
       "weekend": {"minutes":120,"start":"08:00","end":"20:00"},
       "sites": ["typing.com"],
       "webMode": "approved",
+      "shareMode": "signin",
+      "blockStorage": true,
       "blockedSites": [],
       "apps": {}
     }
@@ -52,7 +54,15 @@ $config = 'C:\Private\FamilyConfig'
 .\Install.ps1 -Computer $computer -Config $config -CreateLocalCertificate
 ```
 
-Omit the last switch when supplying server.pfx. The installer creates versioned program directories, two services and a companion launch entry for sign-in. The worker runs as LocalSystem for Windows session control. The parent dashboard runs as a virtual service account and listens on the specified home address on port 8443. Its firewall rule is restricted to the private interface and local subnet. Do not enable public network access.
+Omit the last switch when supplying server.pfx. The installer creates versioned program directories, three services and a companion launch entry for child sign-in. None of the services needs an interactive administrator session.
+
+| Windows service | What it does |
+| --- | --- |
+| FamilyPCWorker | Starts automatically as LocalSystem, meters the physical console, applies rules and writes SQLite. |
+| FamilyPC | Starts automatically after a short delay as a virtual service account. Hosts the HTTPS dashboard on the home address at port 8443. Its firewall rule is restricted to the private interface and local subnet. |
+| FamilyPCMaintenance | Starts automatically after a short delay as LocalSystem. Supervises signed updates and interrupted upgrade recovery. Without updates.json it waits for configuration. |
+
+Windows recovery actions request restarts after 10, 30 and then 60 seconds on failures. Intentional service stops are respected. See [Microsoft’s Windows service guidance](https://learn.microsoft.com/en-us/dotnet/core/extensions/windows-service) for failure handling. Keep the dashboard on the private network.
 
 **Preview collects real activity.** Explain this to the family first. The companion shows a notification and a tray icon. Only enrolled accounts contribute usage. Preview leaves browser and time controls inactive. An already running user should sign out and sign in again to start the companion.
 
@@ -70,12 +80,29 @@ $release = (Get-Content "$root\current.txt" -Raw).Trim()
 
 Each code works once for ten minutes. A new code replaces a previous unused code. Pairing grants full parent control of all enrolled children for 90 days. Under Devices, select a phone to revoke it. Up to eight phones are remembered. If a phone is lost, stop the dashboard and move the protected control/phones.json out of its folder to revoke all devices, then restart the dashboard and pair again.
 
+The Home Screen app caches only a versioned set of icons, scripts, styles and interface assets. Pairing, reports, controls and Live View require the PC to be reachable. A replacement interface downloads in the background. The app waits for a quiet moment with no open dialog, Live View, active form or pairing code before reloading. The offline screen offers a retry when home Wi-Fi returns.
+
+## Live View
+
+Under **Rules → Live View** choose a separate mode for each child. The same setting is available in Family PC Admin.
+
+| Mode | On the PC |
+| --- | --- |
+| Once per sign-in (`signin`, default) | In **My time**, choose a display and select **Share for this sign-in**. No new invitation appears for each visit. The visible sharing bar shows when a parent is watching and includes **Stop sharing**. |
+| Ask every time (`ask`) | The child can choose a display or decline each invitation. Unanswered invitations expire after 45 seconds. |
+| Off (`off`) | The dashboard cannot open a view. |
+
+Use **Today → Live View** from one paired phone at a time. Rotate the phone or zoom to read. Detail favors legibility, Auto adapts to the connection and Data saver reduces traffic. Each visit is limited to ten minutes. The viewer closes when the app goes into the background. A lost connection times out after seven seconds without a request. Locking, switching users, changing the display or using the Stop control ends permission.
+
+The Windows companion shares one selected monitor on an enrolled standard account. It excludes administrator sessions and secure desktops. A visible monitor can include notifications and private material, so close anything sensitive before sharing. Frames pass in memory over the paired HTTPS connection. Family PC has no microphone, camera, remote input, recording or frame archive. The usage database keeps time and app names separately.
+
 ## Verify coverage before retiring another filter
 
 | Check | What to verify |
 |---|---|
 | Recovery | An unmonitored administrator can sign in locally. Independent remote administration works after reboot. |
-| Privacy | Children see the notice and tray icon. The phone shows only enrolled children, foreground app names and durations. No titles or URL history appear. |
+| Privacy | Children see the notice and tray icon. Confirm only enrolled accounts contribute usage, with app names and durations. Verify the lock screen, another user and the administrator cannot be viewed. |
+| Live View | Try decline, an approved display, Stop, lock, switch users and disconnecting the phone. Verify a visible status during viewing and that permission ends when expected. |
 | Time | Switch accounts, lock the screen and leave it idle. Confirm the right child's timer advances only on the active physical console. |
 | Controls | After enabling enforcement, test a short schedule, a pause, resume and bonus. Disconnect returns to sign-in with work preserved. Repeated sign-in while blocked may briefly show the desktop before the next five-second check. |
 | Apps | Set a foreground limit for a test program. Confirm it minimizes, then remove the limit. If the companion stops, the phone should flag the missing connection. |
@@ -99,7 +126,26 @@ For an immediate return to preview, run the following as the recovery administra
 .\Restore-Browsers.ps1 -Computer $computer
 ```
 
-To upgrade, verify the archive at its destination, then run `.\Update.ps1 -Computer $computer` in the new extracted release. It stages a separate release, validates existing policy and checks dashboard and database health after switching. On failure it restores the previous service paths. Run `.\Update.ps1 -Computer $computer -Rollback` to revert a successful upgrade. The companion refreshes at next sign-in. This switch changes executables only. Future database migrations must preserve rollback compatibility or supply their own restore plan.
+To upgrade manually, verify the archive at its destination, then run `.\Update.ps1 -Computer $computer` in the new extracted release. It stages a separate release, validates existing policy and checks dashboard and database health after switching. On failure it attempts to restore the previous service paths. Run `.\Update.ps1 -Computer $computer -Rollback` to revert a successful upgrade. The companion reloads at a safe opportunity when it has no focus, draft or sharing session, or at the next sign-in. Reopen an existing admin window to use its replacement. This switch changes executables only. Future database migrations must preserve rollback compatibility or supply their own restore plan.
+
+### Signed automatic updates
+
+The publishing computer holds the signing key. Use a new protected directory outside the source tree for the first key only. Replace `owner/repository` with the public GitHub repository. The release executable can generate the key or sign a locally built archive.
+
+```sh
+dotnet src/FamilyPC/bin/Release/net10.0/FamilyPC.dll release-key "$publisher" owner/repository
+dotnet src/FamilyPC/bin/Release/net10.0/FamilyPC.dll sign "$publisher" "$archive"
+```
+
+Transfer only `updates.json` into the private enrollment folder before installation. Verify the public key independently. Keep `signing.pem` offline when unused and maintain a secure backup. For an existing installation an administrator can put the verified settings under the protected ProgramData store. Removing that settings file suspends new feed checks. Recovery of a previously interrupted switch is independent.
+
+For each new release, increment the three-part version, rebuild the archive and sign it using the matching build. The signing command verifies the metadata and inspects the extracted package. A published stable release tagged `vX.Y.Z` must contain `FamilyPC-win-x64.zip`, `family-pc-release.json` and `family-pc-release.sig`. Keep the SHA-256 file alongside the archive for manual transfer. A commit to the main branch alone does not distribute an update. The release signature covers the package metadata and digest. It is separate from Windows Authenticode and iPhone code signing.
+
+The supervisor checks the latest stable metadata every four hours with no GitHub account on the PC. The default window is **2–5 am in the configured PC time zone** after **ten uninterrupted quiet minutes**. Set `startHour`, `endHour` and `quietMinutes` in the trusted settings to change it. The hour range includes its start and excludes its end. An overnight range may cross midnight. Equal hours are invalid.
+
+An unlocked session, an unverified session state, active SSH sessions detected by the local process checks, recent phone activity or a stale worker report defer activation. A long observation gap resets the quiet timer. Before switching, the supervisor verifies the signed offer again, checks the archive and repeats activity checks. It restarts Family PC services without rebooting Windows. An exclusive lock serializes activation, rollback and enforcement changes. A protected journal allows the recovery supervisor to restore the previous version after interruption. The new worker refreshes that supervisor after startup.
+
+Inspect **Devices → PC health** or the native **PC health** tab after an update. A failed or rolled-back version is held to avoid retry loops. Publish a newer signed version to resume automatic upgrades. If recovery continues to fail, preserve the journal and database, check available disk space, Windows Event Viewer and the service paths before intervening.
 
 Back up ProgramData\\FamilyPC locally with the services stopped, using an administrator-only encrypted backup location. It contains private key material, phone records and activity. Keep it out of Git. To rotate a local certificate, stop FamilyPC, move both certificate files into that backup, run the installed executable with `certificate` and the absolute store directory, restart the dashboard and verify the replacement fingerprint before changing phone trust. Restore the previous files if validation fails.
 
@@ -138,3 +184,23 @@ Enforcement applies the Windows per-user **All Removable Storage classes** polic
 The separate Set-DesktopPower.ps1 tool takes a Computer parameter. Its WhatIf switch previews disabling automatic sleep and hibernation on AC for the active power plan. It saves the original timeouts for its Restore switch. It leaves the screen, lock timer and battery settings alone. A manual shutdown or power loss can still interrupt administration.
 
 The health panel reads local SSH service and listener status, Tailscale service status, AC timeouts, AppLocker collection flags, disk space and worker reports. These signals do not establish remote connectivity or verify a specific user's effective policy. Independently verify key-based login and the tailnet rules from the designated admin workstation after a cold boot. Never expose the dashboard or port 22 through an internet-facing router.
+
+For optional ownership and startup checks, place `checks.json` alongside `device.json` in the private configuration. Use the actual SID of an enabled local administrator outside the child roster. Both local scheduled-task paths are optional. The example names are placeholders.
+
+```json
+{
+  "adminSid": "S-1-5-21-1-2-3-1000",
+  "codexTask": "\\Family\\Codex",
+  "adminTask": "\\Family\\Administrator"
+}
+```
+
+The worker checks the owner of running Codex processes, configured task identity, boot triggers and last task results. It reports automatic desktop logon separately. The PC health command prints a local JSON snapshot.
+
+```powershell
+$root = "$env:ProgramData\FamilyPC"
+$release = (Get-Content "$root\current.txt" -Raw).Trim()
+& "$release\FamilyPC.exe" health $root
+```
+
+These checks never launch Codex, sign in an administrator, change sleep settings, enroll Tailscale, start SSH or modify the external tasks. Set up any of those independently. A matching process owner alone cannot confirm that remote administration works.

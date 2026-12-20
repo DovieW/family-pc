@@ -1,30 +1,29 @@
 # Family PC
 
-A Windows family computer with controls on a parent's iPhone. The PC hosts its own HTTPS dashboard, stores activity locally in SQLite and continues applying rules without a phone connected.
+Manage a shared Windows PC from a parent's iPhone on home Wi-Fi or from the native Windows administrator dashboard. The PC hosts the HTTPS app, keeps activity history in SQLite and applies rules even when the phone is offline.
 
 <p>
-  <img src="docs/preview/today.png" width="30%" alt="Active time and controls for a fictional profile">
+  <img src="docs/preview/today.png" width="30%" alt="Active time and controls for a fictional child">
   <img src="docs/preview/request.png" width="30%" alt="A child asks for a website and a parent decides">
-  <img src="docs/preview/history.png" width="30%" alt="Activity by hour and application">
+  <img src="docs/preview/live.png" width="30%" alt="A fictional shared desktop in Live View">
 </p>
 
-Preview the native Windows [administrator dashboard](docs/preview/parent.png) and [child dashboard](docs/preview/child.png). Each screenshot shows a separate fictional test session.
+See the [administrator dashboard](docs/preview/parent.png), [child dashboard](docs/preview/child.png) and [permanent activity history](docs/preview/history.png). These previews use separate fictional sessions.
 
-**Early preview.** Start with fictional profiles, then verify the Windows installation in preview mode. Keep existing safeguards in place until you have checked effective policies in each child's account.
+**Preview build.** Start with separate standard accounts and keep an unrestricted recovery administrator. Check actual Windows enforcement on the target PC before retiring another filter.
 
-- See who is using the physical console, their active app and time remaining.
-- Explore seven-day totals and permanent hourly app history. Locked time and periods after three idle minutes are excluded.
-- Set weekday and weekend windows, daily budgets and same-day bonus time. Pause and resume without closing work.
-- Choose approved-only browsing or a block list for managed Edge and Chrome. Add daily limits for foreground apps.
-- Use native Windows parent and child dashboards to ask, remind, approve and decline.
-- Stage AppLocker installer restrictions, manage removable drives and check Windows service health.
-- Pair and revoke phones on the home LAN. Administrative SSH access is separate from the parent dashboard.
+## What the family can do
 
-The visible Windows companion reports executable names. App restrictions minimize windows and depend on the companion running. Browser rules do not cover every internet client. This project does not capture screenshots, window titles, typed input or browsing history.
+- **Parents** can see who's active, time remaining, the foreground app and a family request inbox. Review any day by hour and app. Activity history stays on the PC indefinitely.
+- **Time and access** include weekday and weekend hours, daily budgets, same-day bonuses, pause and resume, and per-app limits. Use an approved list or a block list for managed Edge and Chrome.
+- **Children** can see their own allowance, rules and requests. They can ask for time, sites, apps, temporary storage access or help installing a program. A reminder moves a pending request back up the list.
+- **Windows administrators** can review installed programs, stage installer and launch restrictions, manage removable storage and check Windows services, update status, power, SSH, Tailscale and Codex startup.
+- **Live View** shows an enrolled child's selected display with a visible status and Stop control. By default, the child chooses **Share for this sign-in** on the PC. Parents can reconnect without another prompt until the child stops, locks or switches accounts. Each profile can instead require a [prompt on every visit](docs/preview/prompt.png) or disable sharing.
+- **Updates** can use a signed release feed, a quiet overnight window and automatic restart and recovery. The Windows services start before desktop sign-in. External administration tools are configured separately.
 
-The Home Screen web app works without Apple signing. An [optional native SwiftUI project](ios/) is available for a signed iPhone build.
+The visible companion reports foreground executable names. App limits minimize windows and require the companion. Windows application control is a separate, reviewed step for restricting launches and installers. Browser policies apply only to supported profiles and clients. Family PC does not record Live View, audio, typed input, window titles or URLs.
 
-## Try a local demo
+## Try it on the development computer
 
 Use .NET 10 and run the following from the checkout.
 
@@ -32,7 +31,13 @@ Use .NET 10 and run the following from the checkout.
 dotnet run --project src/FamilyPC -- demo
 ```
 
-Open [the demo](http://127.0.0.1:5077). It binds to loopback, has fictional profiles and discards changes on clean exit. Production uses HTTPS and one-time pairing.
+Open [the local demo](http://127.0.0.1:5077). It binds to loopback, draws a fictional desktop and discards demo changes on clean exit. Production uses HTTPS and one-time pairing on the home LAN.
+
+## Set up Windows and the iPhone
+
+Follow the [installation and recovery guide](docs/windows.md) for preview mode, certificate trust, phone pairing, enforcement checks, safe updates and rollback. On an iPhone, use [Add to Home Screen](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) and enable **Open as Web App**. The web app needs no developer membership. An [optional native SwiftUI client](ios/) is available for a signed build.
+
+The installed web app can open an offline connection screen. Controls and activity need a connection to the PC. Its offline cache contains only public interface assets.
 
 ## Verification
 
@@ -40,18 +45,20 @@ Open [the demo](http://127.0.0.1:5077). It binds to loopback, has fictional prof
 dotnet restore --locked-mode
 dotnet build -c Release --no-restore
 dotnet run --project tests/Checks -c Release --no-build
+dotnet run --project tests/Mutations -c Release --no-build
 ```
 
-With the demo running, the optional interaction test uses an isolated Playwright CLI session.
+Read the [mutation test record](docs/mutation-testing.md) for reproducible bugs, the counting rule and coverage limits. The [Windows preview check](https://github.com/DovieW/family-pc/actions/runs/50677647388) builds the software and runs the rule tests, synthetic UI and frame rendering, policy generation and simulated recovery. The [iPhone check](https://github.com/DovieW/family-pc/actions/runs/50675247554) compiles the unsigned SwiftUI client. These manual checks leave service installation, real display sharing, physical storage devices and enforcement on target hardware for separate verification.
+
+With the loopback demo running, use an isolated Playwright CLI session.
 
 ```sh
 playwright-cli -s=family-pc open http://127.0.0.1:5077 --browser=chromium
-playwright-cli -s=family-pc run-code --filename=tests/browser.js
+for suite in browser pwa viewer health
+do
+    playwright-cli -s=family-pc run-code --filename="tests/$suite.js"
+done
 playwright-cli -s=family-pc close
 ```
 
-Keep household names, Windows identities, deployment settings, pairing data and live history outside this checkout.
-
-## Windows deployment
-
-Follow [the installation and recovery guide](docs/windows.md) to create the local configuration, verify home-network TLS, pair the iPhone, test enforcement and update or roll back. Windows verification is a manually dispatched check using synthetic accounts. Household installations never require GitHub login on the PC.
+Keep household names, Windows identities, deployment settings, release signing keys, pairing data and live history outside this checkout.

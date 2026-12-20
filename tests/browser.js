@@ -39,6 +39,28 @@ async page => {
   await click('Allow without a limit');
   await text('22m');
   await click('Rules');
+  await click(/^Removable storage/);
+  await click('Allow for 15 minutes');
+  await button(/^Removable storage Allowed until/).waitFor({timeout:4000});
+  await click('Noah');
+  await button(/^Removable storage Blocked in rules/).waitFor({timeout:4000});
+  await click('Mia');
+  await click(/^Removable storage/);
+  await click('Block storage');
+  await button(/^Removable storage Blocked in rules/).waitFor({timeout:4000});
+  await click(/^Live View/);
+  await click('Off');
+  await button(/^Live View Off/).waitFor({timeout:4000});
+  await click('Today');
+  await text('Disabled in Rules');
+  if (await button(/^Live View/).count()) throw Error('Sharing disabled but a viewer was offered');
+  await click('Rules');
+  await click(/^Live View/);
+  await click('Ask every time');
+  await button(/^Live View Ask every time/).waitFor({timeout:4000});
+  await click(/^Live View/);
+  await click('Once per sign-in');
+  await button(/^Live View Once per sign-in/).waitFor({timeout:4000});
   await click(/^Weekdays/);
   await page.locator('[name=schoolMinutes]').fill('75');
   await click('Save schedule');
@@ -71,5 +93,5 @@ async page => {
   await text('Paired devices');
   await layout(390);
   await click('Today');
-  return 'Passed phone layouts, profiles, pause, bonus, date navigation, app controls, hours, sites, web modes and devices';
+  return 'Passed phone layouts, profiles, pause, bonus, date navigation, app controls, storage, sharing modes, hours, sites, web modes and devices';
 }
