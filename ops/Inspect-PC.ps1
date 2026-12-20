@@ -13,12 +13,24 @@ $private = @(Get-NetConnectionProfile | Where-Object NetworkCategory -eq Private
     Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 | Select-Object InterfaceAlias,IPAddress,PrefixLength
 })
 $task = Get-ScheduledTask -TaskPath '\custom\' -TaskName 'Auto Restart NextDNS' -ErrorAction SilentlyContinue
+# Enumerate present device descriptions only. Never open a camera or assume
+# that an image device (which might be a scanner) supports Windows Hello.
+$hardware = [ordered]@{ inventory='unavailable'; cameras=@(); sensors=@(); windowsHello='unverified' }
+try {
+    $present = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
+    $hardware.cameras = @($present | Where-Object { $_.Class -in 'Camera','Image' } |
+        Select-Object Class,FriendlyName,Status)
+    $hardware.sensors = @($present | Where-Object { $_.Class -in 'Sensor','Sensors' } |
+        Select-Object Class,FriendlyName,Status)
+    $hardware.inventory = 'read'
+} catch { Write-Warning 'Camera and sensor inventory unavailable.' }
 [ordered]@{
     computer=$env:COMPUTERNAME
     os=(Get-CimInstance Win32_OperatingSystem).Caption
     timeZone=(Get-TimeZone).Id
     privateInterfaces=$private
     accounts=$accounts
+    signInHardware=$hardware
     services=@(Get-Service -Name Tailscale,sshd,NextDNSService,AppIDSvc,FamilyPC,FamilyPCWorker -ErrorAction SilentlyContinue |
         Select-Object Name,@{n='state';e={$_.Status.ToString()}},@{n='startup';e={$_.StartType.ToString()}})
     tailnet=[ordered]@{ state=$ts.BackendState; dns=$ts.Self.DNSName; tags=$ts.Self.Tags }

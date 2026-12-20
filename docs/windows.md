@@ -118,6 +118,14 @@ Enforcement is enabled only from an elevated PC session. Use the scripts in the 
 .\Set-Mode.ps1 -Computer $computer -Mode Enforce
 ```
 
+## Identify the signed-in child
+
+Activity is attributed to the enrolled Windows account. A person taking over an unlocked session inherits that account's budget. Encourage each child to lock the PC with Win+L before switching users.
+
+The optional inspection report lists present cameras, imaging devices and sensors under `signInHardware` using [Get-PnpDevice](https://learn.microsoft.com/en-us/powershell/module/pnpdevice/get-pnpdevice). It never opens a camera. A scanner can also appear under imaging devices. A device name alone cannot confirm facial sign-in support.
+
+On the PC, check **Settings → Accounts → Sign-in options → Facial recognition** for each account. [Windows Hello face sign-in](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/windows-hello-face-authentication) requires a compatible infrared camera. On supported hardware, review [Windows presence sensing](https://support.microsoft.com/en-gb/windows/privacy/managing-presence-sensing-settings-in-windows-11) and verify whether leaving the desk actually locks the session. Display power and computer sleep are separate settings. Family PC does not capture faces or infer who is in the room.
+
 ## Recovery and updates
 
 Chrome Incognito is disabled for enrolled children during enforcement. Family PC preserves pre-existing settings and reports a conflict for incompatible values or URL exceptions. Check the effective machine and user policies, including IncognitoModeUrlAllowlist. Switching to preview stops new writes. The restore script clears only a Family PC-owned Incognito restriction that still has the disabled value.
