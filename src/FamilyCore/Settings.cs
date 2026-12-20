@@ -122,7 +122,7 @@ public static class OptionsCatalog
         new("Requests", [
             new("requests","Allow requests","Children can ask for help. Existing replies stay available."),
             new("reminders","Remind a parent","Allow a reminder every 15 minutes.","requests"),
-            new("chromeRequests","Chrome popup","Respond to the registered browser helper.","requests")
+            new("chromeRequests","Chrome popup","Let this child ask for a site or time from Chrome.","requests")
         ]),
         new("What this child can ask for", [
             new("askTime","Extra time","15 more minutes when the daily allowance is on.","requests","dailyLimit"),

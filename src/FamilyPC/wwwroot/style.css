@@ -160,6 +160,14 @@ nav { padding-left:max(.5rem,env(safe-area-inset-left)); padding-right:max(.5rem
 }
 
 .settingsForm {gap:.8rem}
+#sheet:has(.settingsForm) {scroll-padding-block:5rem 6rem}
+@media (min-height:34rem) {
+  #sheet:has(.settingsForm) > .spread {
+    position:sticky;top:-1.31rem;z-index:1;background:var(--paper);
+    margin-top:-1.1rem;margin-bottom:.25rem;padding:1.1rem 0 .6rem;
+    box-shadow:0 .3rem .32rem -.35rem var(--line)
+  }
+}
 .settingsForm > p {margin:.3rem 0 .2rem}
 .prefGroup {border:1px solid var(--line);border-radius:1.15rem;padding:0 .95rem}
 .prefGroup h3 {font-size:.95rem;margin:.85rem 0 .18rem;color:var(--muted)}
@@ -174,6 +182,6 @@ nav { padding-left:max(.5rem,env(safe-area-inset-left)); padding-right:max(.5rem
 .prefRow input:checked:before {margin-left:auto}
 .prefRow input:disabled {background:#83928b}
 .idleMinutes input {width:6rem;text-align:center}
-.prefSave {position:sticky;bottom:-1.35rem;padding:.7rem 0 1.1rem;background:var(--paper)}
+.prefSave {position:sticky;bottom:-1.31rem;padding:.7rem 0 1.1rem;background:var(--paper);box-shadow:0 -.35rem .35rem -.35rem var(--line)}
 .prefSave button {width:100%}
 @media (forced-colors:active) {.prefRow input {appearance:auto;border:1px solid ButtonText}.prefRow input:before {display:none}}

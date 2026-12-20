@@ -6,7 +6,7 @@ internal sealed class PolicyReview : Form
 {
     internal PolicyReview(Device device,Policy current,Policy proposed)
     {
-        Ui.Window(this,"Review settings",new Size(926,532));
+        Ui.Window(this,"Review settings",new Size(926,607));
         MinimumSize=new Size(710,410);
         var names=device.Children.ToDictionary(c=>c.Id,c=>c.Name);
         var changes=SettingsDiff.Between(current,proposed);

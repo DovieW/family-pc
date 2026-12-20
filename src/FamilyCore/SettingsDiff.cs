@@ -20,7 +20,10 @@ public static class SettingsDiff
             var old=JsonSerializer.SerializeToElement(before,Files.Json);
             var next=JsonSerializer.SerializeToElement(after,Files.Json);
             foreach (var item in groups.SelectMany(g=>g.Items))
-                Compare(id,item.Title,Toggle(old.GetProperty(item.Key).GetBoolean()),Toggle(next.GetProperty(item.Key).GetBoolean()));
+            {
+                string title=item.Key.StartsWith("ask",StringComparison.Ordinal) ? "Request · "+item.Title : item.Title;
+                Compare(id,title,Toggle(old.GetProperty(item.Key).GetBoolean()),Toggle(next.GetProperty(item.Key).GetBoolean()));
+            }
         }
         static string Hours(Plan plan)=>$"{plan.Minutes} min · {plan.Start} – {plan.End}";
         static string Idle(int value)=>value==0 ? "Off" : value+" min";

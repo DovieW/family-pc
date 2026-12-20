@@ -78,6 +78,17 @@ internal static class SettingsChecks
         check(Restricted(defaults) && !Restricted(off) && !Restricted(new(AppLimits:false)),"disabled limits leave foreground apps alone");
         admin.Apply("mia",new(1,"options",Options:off));
         var allOff=new ComputerOptions(false,false,false,false,false,false,false,false);
+        if (OperatingSystem.IsWindows())
+        {
+            var health=Health.Inspect(files,allOff);
+            check(new[]{"OpenSSH","SSH listener","Tailscale service","AC power","Codex CLI","Codex startup",
+                "Windows sign-in","Administrator startup","Application Identity","AppLocker","Sign-in hardware"}.All(k=>!health.ContainsKey(k))
+                && health["Automatic updates"].StartsWith("Off") && health.ContainsKey("Family PC worker"),
+                "disabled Windows diagnostics and updates leave core service health");
+            var hardware=Health.Inspect(files,allOff with {HardwareStatus=true});
+            check(hardware["Sign-in hardware"].Contains("camera(s)") && hardware.Count==health.Count+1,
+                "opt-in Windows hardware counts use SetupAPI without opening the camera");
+        }
         Reject<StalePolicyException>(()=>admin.Apply("noah",new(1,"computer",Computer:allOff)),"PC changes respect child revision");
         admin.Apply("noah",new(2,"computer",Computer:allOff));
         var current=files.LoadPolicy(device);
