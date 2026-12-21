@@ -61,7 +61,7 @@ internal static class AlertChecks
         using var same=WebPush.Open(files,vault);
         check(WebPush.Point(same.ExportParameters(false)).SequenceEqual(WebPush.Point(signing.ExportParameters(false))),
             "Web Push public identity survives a worker restart");
-        var phones=new Pairings(files,TimeProvider.System);
+        var phones=new Pairings(files,new TestTime(start));
         var phone=phones.Find(phones.Redeem(phones.Issue()))!;
         var broker=new Alerts(files,device,phones);
         using var recipient=ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
@@ -93,6 +93,10 @@ internal static class AlertChecks
         bool Programs()=>JsonSerializer.SerializeToElement(broker.Status(phone.Id),Files.Json)
             .GetProperty("options").Deserialize<AlertOptions>(Files.Json)!.Programs;
         check(Programs(),"program alerts survive a restart without changing the older registration format");
+        broker.Save(phone.Id,new(address,opts),start.AddSeconds(12));
+        check(!Programs() && !File.Exists(files.PathOf("control/program-notices-"+phone.Id+".json")),
+            "turning off program alerts on the same phone clears its opt-in while a different notice is retrying");
+        broker.Save(phone.Id,new(address,opts with{Programs=true}),start.AddSeconds(12));
         await Tick(13);
         check(receiver.Received.Count==1,"editing alerts on the same phone preserves its retry deadline");
         await Tick(16);
@@ -201,6 +205,8 @@ internal static class AlertChecks
         check(!File.Exists(files.PathOf("reports/notice-attempt-"+phone.Id+".json")),
             "successful delivery clears the separate retry identity");
         broker.Save(phone.Id,new(address,opts with{Programs=true}),start.AddSeconds(late+481));
+        // The cleanup delay uses a real file timestamp. Pin it to the simulation.
+        File.SetLastWriteTimeUtc(files.PathOf("control/alerts-"+phone.Id+".json"),start.AddSeconds(late).UtcDateTime);
         phones.Revoke(phone.Id);
         files.History.Event("mia","requested","time","",start.AddSeconds(late+482));
         await Tick(late+483);
