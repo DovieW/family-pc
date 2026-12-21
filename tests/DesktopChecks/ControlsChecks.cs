@@ -55,8 +55,8 @@ internal static class ControlsChecks
             editor.Show();
             Application.DoEvents();
             var boxes=Find<CheckBox>(editor).ToDictionary(b=>b.Text);
-            Check(boxes.Count==16,"all child controls are available");
-            var minutes=Find<NumericUpDown>(editor).Single();
+            Check(boxes.Keys.ToHashSet().SetEquals(OptionsCatalog.Child.SelectMany(g=>g.Items).Select(i=>i.Title).Append("Idle lock")),"all child controls are available");
+            var minutes=Find<NumericUpDown>(editor).Single(n=>n.AccessibleName=="Minutes away");
             Check(minutes.Value==12 && minutes.Enabled,"loaded idle minutes");
             boxes["Record activity"].Checked=false;
             boxes["Filter websites"].Checked=false;
@@ -67,7 +67,7 @@ internal static class ControlsChecks
             Check(!boxes["Chrome popup"].Enabled && !boxes["Use a USB drive"].Enabled,"request dependencies");
             boxes["Idle lock"].Checked=false;
             Check(!minutes.Enabled && editor.Read(7)==new Change(7,"options",Options:new ChildOptions(
-                Activity:false,Websites:false,Requests:false)),"disable without erasing other settings");
+                Activity:false,Websites:false,Requests:false,SavedIdleMinutes:12)),"disable without erasing other settings");
             editor.Size=editor.MinimumSize;
             Application.DoEvents();
             var save=Find<Button>(editor).Single(b=>b.Text=="Save controls");
@@ -77,7 +77,13 @@ internal static class ControlsChecks
                 "small windows can scroll to the last switch");
             foreach(string key in new[]{"Allow requests","Filter websites","Record activity","Idle lock"}) boxes[key].Checked=true;
             minutes.Value=240;
-            Check(boxes.Values.All(b=>b.Enabled) && editor.Read(8).Options==new ChildOptions(IdleLockMinutes:240),
+            boxes["Approved internet apps"].Checked=true;
+            boxes["Website history"].Checked=true;
+            Find<ComboBox>(editor).Single().SelectedIndex=1;
+            Find<NumericUpDown>(editor).Single(n=>n.AccessibleName=="Warning minutes").Value=8;
+            Find<NumericUpDown>(editor).Single(n=>n.AccessibleName=="Inactivity minutes").Value=6;
+            Check(boxes.Values.All(b=>b.Enabled) && editor.Read(8).Options==new ChildOptions(IdleLockMinutes:240,
+                SavedIdleMinutes:240,Accounting:"input",WarningMinutes:8,InactiveMinutes:6,InternetControl:true,WebHistory:true),
                 "re-enable and keep saved choices");
             editor.Close();
         }
@@ -86,7 +92,7 @@ internal static class ControlsChecks
             editor.Show();
             Application.DoEvents();
             var boxes=Find<OptionSwitch>(editor).ToDictionary(b=>b.Text);
-            Check(boxes.Count==8 && !boxes["Camera and sensor status"].Checked,"hardware status opt-in");
+            Check(boxes.Keys.ToHashSet().SetEquals(OptionsCatalog.Computer.SelectMany(g=>g.Items).Select(i=>i.Title)) && !boxes["Camera and sensor status"].Checked,"hardware status opt-in");
             boxes["Camera and sensor status"].Checked=true;
             boxes["SSH"].Checked=false;
             boxes["Automatic updates"].Checked=false;

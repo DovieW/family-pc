@@ -34,6 +34,17 @@ internal static class Screens
                 form.DrawToBitmap(bitmap,new Rectangle(Point.Empty,form.Size));
                 bitmap.Save("screens/"+label+".png",System.Drawing.Imaging.ImageFormat.Png);
             }
+            foreach(bool computer in new[]{false,true})
+            {
+                using var options=new OptionsEditor("Noah",new(IdleLockMinutes:12,WebHistory:true,FullHistory:true,
+                    ProgramControl:true,InternetControl:true,BlockGuest:true),new(),computer);
+                options.Show();
+                Application.DoEvents();
+                Render(options,computer?"pc-options":"child-options");
+                options.Size=options.MinimumSize;
+                Application.DoEvents();
+                Render(options,computer?"pc-options-small":"child-options-small");
+            }
             ControlsChecks.Run(view,files);
             Render(parent,"parent");
             Render(kids,"child");

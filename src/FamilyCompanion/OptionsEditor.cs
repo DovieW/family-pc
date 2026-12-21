@@ -51,6 +51,10 @@ internal sealed class OptionsEditor : Form
     private readonly Dictionary<string,OptionSwitch> inputs = [];
     private readonly List<SwitchInfo> dependencies = [];
     private readonly NumericUpDown idle = new() { Minimum=1,Maximum=240,Width=75,AccessibleName="Minutes away" };
+    private readonly NumericUpDown inactive=new(){ Minimum=1,Maximum=60,Width=68,AccessibleName="Inactivity minutes" };
+    private readonly NumericUpDown warning=new(){ Minimum=1,Maximum=60,Width=68,AccessibleName="Warning minutes" };
+    private readonly ComboBox mode=new(){ DropDownStyle=ComboBoxStyle.DropDownList,Width=218,AccessibleName="Count time" };
+    private static readonly string[] Accounting=["playback","input","unlocked"];
     private readonly CheckBox automatic = new() { Text="Idle lock", AutoSize=true, Font=Ui.Face(10,true),Margin=new Padding(5,6,8,4) };
     private readonly JsonObject saved;
     private readonly bool pc;
@@ -61,12 +65,12 @@ internal sealed class OptionsEditor : Form
         saved=(pc?JsonSerializer.SerializeToNode(computer,Files.Json):JsonSerializer.SerializeToNode(child,Files.Json))!.AsObject();
         var groups=pc?OptionsCatalog.Computer:OptionsCatalog.Child;
         string title=pc ? "PC options" : name+"’s controls";
-        Ui.Window(this,title,new Size(1020,pc ? 486 : 724));
+        Ui.Window(this,title,new Size(1020,pc ? 616 : 734));
         MinimumSize=new Size(720,450);
         var body=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=2, RowCount=1, AutoScroll=true, Margin=Padding.Empty };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute,pc?320:552));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute,pc?456:1040));
         for(int side=0;side<2;side++)
         {
             var paper=new Paper { Margin=new Padding(side==0?0:6,0,side==0?6:0,0),Padding=new Padding(13,5,13,7) };
@@ -79,7 +83,18 @@ internal sealed class OptionsEditor : Form
                 list.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
                 list.Controls.Add(item,0,index);
             }
-            foreach(var group in groups.Skip(side*2).Take(2))
+            if(!pc && side==1)
+            {
+                mode.Items.AddRange(["Activity and playback","Keyboard and mouse","All unlocked time"]);
+                mode.SelectedIndex=Array.IndexOf(Accounting,child.Accounting);
+                inactive.Value=child.InactiveMinutes;
+                warning.Value=child.WarningMinutes;
+                Place(Ui.Text("How time counts",11,true),32);
+                Place(Ui.Row(mode),40);
+                Place(Ui.Row(inactive,Ui.Text("minutes before idle",9)),39);
+                Place(Ui.Row(warning,Ui.Text("minutes of warning",9)),39);
+            }
+            foreach(var group in new[]{groups[side],groups[pc?side+2:3-side]})
             {
                 var label=Ui.Text(group.Title,11,true);
                 label.Margin=new Padding(4,0,4,0);
@@ -96,7 +111,7 @@ internal sealed class OptionsEditor : Form
             if(!pc && side==0)
             {
                 automatic.Checked=child.IdleLockMinutes>0;
-                idle.Value=automatic.Checked?child.IdleLockMinutes:10;
+                idle.Value=automatic.Checked?child.IdleLockMinutes:child.SavedIdleMinutes;
                 idle.Enabled=automatic.Checked;
                 automatic.CheckedChanged+=(_,_)=>idle.Enabled=automatic.Checked;
                 Place(Ui.Row(automatic,idle,Ui.Text("minutes without input",9)),43);
@@ -104,6 +119,7 @@ internal sealed class OptionsEditor : Form
             paper.Controls.Add(list);
             body.Controls.Add(paper,side,0);
         }
+        if(!pc)mode.SelectedIndexChanged+=(_,_)=>Dependencies();
         Dependencies();
         var cancel=Ui.Button("Cancel",()=>DialogResult=DialogResult.Cancel);
         var save=Ui.Button(pc?"Save PC options":"Save controls",()=>DialogResult=DialogResult.OK,true);
@@ -119,13 +135,26 @@ internal sealed class OptionsEditor : Form
     }
     private void Dependencies()
     {
-        bool On(string? key)=>key==null || inputs[key].Enabled && inputs[key].Checked;
+        bool On(string? key)
+        {
+            if(key==null)return true;
+            var spec=dependencies.FirstOrDefault(s=>s.Key==key);
+            return inputs[key].Checked && (spec==null || On(spec.Requires) && On(spec.AlsoRequires));
+        }
         foreach(var spec in dependencies) inputs[spec.Key].Enabled=On(spec.Requires) && On(spec.AlsoRequires);
+        if(pc)return;
+        mode.Enabled=On("activity");
+        inactive.Enabled=mode.Enabled && mode.SelectedIndex!=2;
+        warning.Enabled=On("fiveMinuteWarning");
     }
     internal Change Read(int revision)
     {
         foreach(var (name,box) in inputs) saved[name]=box.Checked;
         if (pc) return new Change(revision,"computer",Computer:saved.Deserialize<ComputerOptions>(Files.Json)!);
+        saved["savedIdleMinutes"]=(int)idle.Value;
+        saved["inactiveMinutes"]=(int)inactive.Value;
+        saved["warningMinutes"]=(int)warning.Value;
+        saved["accounting"]=Accounting[mode.SelectedIndex];
         saved["idleLockMinutes"]=automatic.Checked?(int)idle.Value:0;
         return new Change(revision,"options",Options:saved.Deserialize<ChildOptions>(Files.Json)!);
     }

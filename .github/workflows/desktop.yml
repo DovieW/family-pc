@@ -21,6 +21,7 @@ jobs:
           path: screens/*.png
           retention-days: 1
       - shell: powershell
+        if: ${{ !cancelled() }}
         run: |
           .\tests\Policy.Tests.ps1
           .\tests\Update.Tests.ps1
