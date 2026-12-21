@@ -67,12 +67,13 @@ public sealed record ConsoleSession(int Id, string Sid, string State, long IdleT
         }
     }
 
-    public void Pause(ChildOptions? idleOnly = null)
+    public bool Pause(ChildOptions? idleOnly = null)
     {
         var current = Read();
-        if (current?.Id != Id || current.Sid != Sid || current.State == "locked") return;
-        if (idleOnly != null && !idleOnly.LocksAfter(current.IdleTicks)) return;
+        if (current?.Id != Id || current.Sid != Sid || current.State == "locked") return false;
+        if (idleOnly != null && !idleOnly.LocksAfter(current.IdleTicks)) return false;
         if (!WTSDisconnectSession(IntPtr.Zero, Id, false)) throw new Win32Exception();
+        return true;
     }
 
     public void Notify(string text)

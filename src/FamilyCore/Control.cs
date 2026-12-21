@@ -236,7 +236,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                     };
                     return new
                     {
-                        issues=reading?.Coverage?.Issues(),
+                        issues=reading?.Issues(), session=reading?.SessionStatus(),
                         c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
                         schedule=rule.Calendar, nextHours=rule.NextHours(local.DateTime,decision.Remaining), grants=rule.Active(now),
                         internetApps=rule.Network, siteLimits=rule.DomainLimits, rule.ShareMode, options = rule.Controls,

@@ -272,7 +272,7 @@ internal sealed partial class AdminPanel : Form
             var problems=new List<(string Child,string Control,string Detail)>();
             if(fresh && usage.Revision==revision)
                 foreach(var child in device.Children)
-                    foreach(var item in usage.Now.GetValueOrDefault(child.Id)?.Coverage?.Issues()??[])
+                    foreach(var item in usage.Now.GetValueOrDefault(child.Id)?.Issues()??[])
                         problems.Add((child.Name,item.Key,item.Value));
             warnings+=problems.Count;
             tabs.Pages[6].Text = warnings>0 ? $"PC health ({warnings})" : "PC health";

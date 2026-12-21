@@ -63,27 +63,50 @@ function Invoke-FamilyNative {
     & $Command @Arguments | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "$Command failed ($LASTEXITCODE)" }
 }
-function Test-FamilyPCServices {
+function Test-FamilyPCProtectionReport($Report,[string]$ReleaseId,[int]$WorkerId,[int]$Revision,[long]$StartedMs,[long]$NowMs) {
+    if ($WorkerId -le 0 -or $Revision -lt 1 -or $null -eq $Report) { return $false }
+    return ($Report.releaseId -ceq $ReleaseId -and $Report.processId -eq $WorkerId -and
+        $Report.revision -eq $Revision -and $Report.sampleMs -ge $StartedMs -and
+        $Report.sampleMs -ge ($NowMs-35000) -and $Report.sampleMs -le ($NowMs+5000) -and
+        $Report.ready -is [bool] -and $Report.ready -and $Report.pending -is [array] -and $Report.pending.Count -eq 0)
+}
+function Test-FamilyPCServices([switch]$VerifyProtection) {
     foreach ($name in @($worker,$api)) {
         (Get-Service $name).WaitForStatus('Running',[timespan]::FromSeconds(35))
     }
     $config = Get-Content (Join-Path $root 'device.json') -Encoding UTF8 -Raw | ConvertFrom-Json
-    $stopAt = (Get-Date).AddSeconds(45)
+    $seconds = if ($VerifyProtection) { 105 } else { 45 }
+    $stopAt = (Get-Date).AddSeconds($seconds)
+    $waiting='No matching report'
     do {
         Start-Sleep -Milliseconds 1000
         $listener = Get-NetTCPConnection -LocalAddress $config.address -LocalPort 8443 -State Listen -ErrorAction SilentlyContinue
         $pidApi = (Get-CimInstance Win32_Service -Filter "Name='FamilyPC'").ProcessId
         $db = Get-Item "$root\reports\family.db" -ErrorAction SilentlyContinue
         if ($listener -and $listener.OwningProcess -eq $pidApi -and $db -and
-            $db.LastWriteTime -ge $script:startedAt.AddSeconds(-1) -and (Get-Service $worker).Status -eq 'Running') { return }
+            $db.LastWriteTime -ge $script:startedAt.AddSeconds(-1) -and (Get-Service $worker).Status -eq 'Running') {
+            if (-not $VerifyProtection) { return }
+            $status = Join-Path $root 'reports\candidate-health.json'
+            if (Test-Path -LiteralPath $status) {
+                $report = Get-Content -LiteralPath $status -Encoding UTF8 -Raw | ConvertFrom-Json
+                $releaseId = Split-Path -Leaf ([IO.File]::ReadAllText("$root\current.txt").Trim())
+                $workerId = (Get-CimInstance Win32_Service -Filter "Name='FamilyPCWorker'").ProcessId
+                $revision = (Get-Content "$root\control\policy.json" -Encoding UTF8 -Raw | ConvertFrom-Json).revision
+                $started = ([DateTimeOffset]$script:startedAt).ToUnixTimeMilliseconds()
+                $time = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+                if (Test-FamilyPCProtectionReport $report $releaseId $workerId $revision $started $time) { return }
+                if ($report.pending.Count) { $waiting = $report.pending -join ', ' }
+            }
+        }
     } until ((Get-Date) -gt $stopAt)
+    if ($VerifyProtection) { throw "Candidate protection checks did not pass. $waiting" }
     throw 'Family PC failed the listener and database health check.'
 }
-function Start-FamilyPCServices {
+function Start-FamilyPCServices([switch]$VerifyProtection) {
     $script:startedAt = Get-Date
     Start-Service $worker
     Start-Service $api
-    Test-FamilyPCServices
+    Test-FamilyPCServices -VerifyProtection:$VerifyProtection
 }
 function Stop-FamilyPCServices {
     foreach ($name in @($api,$worker)) {

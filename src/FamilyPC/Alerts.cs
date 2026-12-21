@@ -37,7 +37,7 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
         {
             "time"=>"Extra time","hours"=>"Scheduled hours","usb"=>"USB drive","site"=>"Website",
             "app"=>"Program","internet"=>"Internet access","install"=>"Install a program","chrome"=>"Chrome reporting",
-            "companion"=>"Child dashboard","programs"=>"Program controls","storage"=>"USB storage",
+            "session"=>"Session control","companion"=>"Child dashboard","programs"=>"Program controls","storage"=>"USB storage",
             "browser"=>"Browser policy","chromeRecovery"=>"Chrome exception",
             "companionRecovery"=>"Recovery exception","computer"=>"PC health",_=>"Family PC"
         };

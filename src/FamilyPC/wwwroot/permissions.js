@@ -258,9 +258,9 @@ export function permissions(ui) {
         button('secondary',()=>siteLimit(),ui.icon('plus'),'Set limit')),domains];
   }
   function coverage(person=ui.child()) {
-    const report=person.reading?.coverage;
+    const report={...person.reading?.coverage,session:person.session};
     const body=stack(info('Applied means Windows accepted the setting. Verified means the PC also observed a working signal.'));
-    for(const [kind,name] of Object.entries({companion:'Child dashboard',chrome:'Chrome reporting',launch:'Windows launch rules',
+    for(const [kind,name] of Object.entries({session:'Session control',companion:'Child dashboard',chrome:'Chrome reporting',launch:'Windows launch rules',
       internet:'Approved internet apps',websites:'Website filtering',storage:'Removable storage'})) {
       const item=report?.[kind];
       const label=el('span','stateTag',item?.state||'waiting');

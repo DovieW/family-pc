@@ -1,6 +1,6 @@
 import {appName,shiftDay,systemApps} from './activity.js';
 
-const labels={time:'Extra time',usb:'USB drive',site:'Website',app:'Program',hours:'Outside hours',internet:'Internet',
+const labels={session:'Session control',time:'Extra time',usb:'USB drive',site:'Website',app:'Program',hours:'Outside hours',internet:'Internet',
   chromeRecovery:'Chrome recovery',companionRecovery:'Dashboard recovery',install:'Installation',computer:'PC health'};
 const eventName=value=>value==='cutoff'?'Requested at cutoff':value[0].toUpperCase()+value.slice(1);
 

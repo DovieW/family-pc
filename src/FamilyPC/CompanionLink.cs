@@ -134,7 +134,10 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
                 {
                     // A popup must never refresh the PC companion heartbeat or
                     // replace its foreground app or screen-sharing permission.
-                    if (files.Activating || !rules.TryGetValue(child.Id, out var status)) continue;
+                    if (!rules.TryGetValue(child.Id, out var status)) continue;
+                    // Reporting must reconnect before a candidate can pass its
+                    // health gate. Keep popup decisions blocked during activation.
+                    if (files.Activating && ChromeRequests.Parse(buffer.AsSpan(1,count-2)).Signal==null) continue;
                     var now=DateTimeOffset.UtcNow;
                     bool foreground=console.GetValueOrDefault(child.Id) && Recent(child.Id,now).App=="chrome";
                     var answer = ChromeRequests.Handle(buffer.AsSpan(1,count-2), files.History, child,

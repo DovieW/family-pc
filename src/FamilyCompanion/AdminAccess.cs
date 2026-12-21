@@ -64,11 +64,12 @@ internal sealed partial class AdminPanel
             Ui.Window(form,"Family PC · Protection status",new(880,498));
             var usage=files.LoadUsage();
             var current=(DateTimeOffset.UtcNow-usage.Updated).TotalSeconds is >=-5 and <=35;
-            var state=current && usage.Revision==revision?usage.Now.GetValueOrDefault(Id)?.Coverage:null;
+            var reading=current && usage.Revision==revision?usage.Now.GetValueOrDefault(Id):null;
+            var state=reading?.Coverage;
             var list=Ui.List(("Control",180),("State",124),("Detail",488));
             var items=new (string Name,Protection? Part)[]
             {
-                ("Child dashboard",state?.Companion),("Chrome reporting",state?.Chrome),("Windows launch",state?.Launch),
+                ("Session control",reading?.SessionStatus()),("Child dashboard",state?.Companion),("Chrome reporting",state?.Chrome),("Windows launch",state?.Launch),
                 ("App internet",state?.Internet),("Managed browsers",state?.Websites),("Removable storage",state?.Storage)
             };
             Ui.Rows(list,items.Select(i=>(i.Name,new[]{i.Name,i.Part?.State??"waiting",i.Part?.Detail??"No current report"})));

@@ -21,6 +21,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
         var lastDenied=new Dictionary<string,string?>();
         var fiveMinuteWarning = new HashSet<string>();
         var recoveries=device.Children.ToDictionary(c=>c.Id,_=>new Recovery());
+        var locks=device.Children.ToDictionary(c=>c.Id,_=>new SessionWatch());
         var cutoffs=device.Children.ToDictionary(c=>c.Id,_=>new DayCutoff());
         DateTimeOffset? nextExpiration=null;
         var lastDay=DateOnly.MinValue;
@@ -131,14 +132,13 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                     catch(Exception e) when(!cancellationToken.IsCancellationRequested)
                     { warning="Check the child dashboard startup task.";log.LogWarning("Companion startup request failed ({Type})",e.GetType().Name); }
                 }
-                if(recovery.Lock)warning="App limits need the child dashboard. Returning to sign-in.";
-                if(recovery.PauseChrome)warning="Chrome reporting unavailable. Check internet protection.";
+                bool requested=false;
                 if (unlocked)
                 {
                     try
                     {
-                        if (device.Enforce && (decision.Reason != "available" || recovery.Lock)) session!.Pause();
-                        else if (device.Enforce && options.LocksAfter(session!.IdleTicks)) session.Pause(options);
+                        if (device.Enforce && (decision.Reason != "available" || recovery.Lock)) requested=session!.Pause();
+                        else if (device.Enforce && options.LocksAfter(session!.IdleTicks)) requested=session.Pause(options);
                         else if (options.Activity && notified.GetValueOrDefault(child.Id)!=(session!.Id,options.WebHistory,options.FullHistory))
                         {
                             session!.Notify((options.WebHistory ? options.FullHistory?
@@ -162,18 +162,17 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                     catch (Exception e) { warning = "Windows could not apply a session action."; log.LogError(e, "Session action failed"); }
                 }
                 else notified.Remove(child.Id);
+                var unconfirmed=locks[child.Id].Observe(requested?session!.Id:null,now);
+                warning=unconfirmed??warning;
                 readings[child.Id] = new(state, web, warning, app, connected, storage,
                     shareReady && unlocked,new Coverage(recovery.ChildApp,recovery.Extension,
                     applied.Launch,applied.Internet,
                     Recovery.BrowserStatus(web,options,device.Enforce),Recovery.Status(storage,rule.StorageBlocked(now)),page?.Page.Host,playing));
-                var previous=prior.GetValueOrDefault(child.Id)?.Coverage;
-                void Problem(string kind,Protection? priorState,Protection current)
-                {
-                    if(current.State=="unavailable" && current!=priorState)
-                        files.History.Event(child.Id,"alert",kind,current.Detail,now);
-                    if(priorState?.State=="unavailable" && current.State is "verified" or "applied")
-                        files.History.Event(child.Id,"recovered",kind,current.Detail,now);
-                }
+                var old=prior.GetValueOrDefault(child.Id)??usage.Now.GetValueOrDefault(child.Id);
+                var previous=old?.Coverage;
+                void Problem(string kind,Protection? priorState,Protection current) =>
+                    files.History.ProtectionChange(child.Id,kind,priorState,current,now);
+                Problem("session",old?.SessionStatus(),readings[child.Id].SessionStatus());
                 Problem("companion",previous?.Companion,recovery.ChildApp);
                 Problem("chrome",previous?.Chrome,recovery.Extension);
                 Problem("programs",previous?.Launch,applied.Launch);
@@ -190,6 +189,9 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 pending.Clear();
                 prior = readings;
             }
+            if(files.Activating)
+                Files.Write(files.PathOf("reports/candidate-health.json"),
+                    ActivationHealth.Check(device,policy,usage,DateTimeOffset.UtcNow,link.ChromeOpen));
         } while (await WaitForSample(timer,cancellationToken));
         // Commit the last measured slices on an orderly service stop or upgrade.
         if (pending.Count>0)

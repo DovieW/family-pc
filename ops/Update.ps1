@@ -65,7 +65,7 @@ try {
     Save-FamilyPCText "$root\update-floor.json" (@{version=$floor.ToString(3)} | ConvertTo-Json -Compress)
     Save-FamilyPCText $journal (@{previous=$previous; next=$next} | ConvertTo-Json -Compress)
     try {
-        Switch-FamilyPCRelease -Next $next -Previous $previous
+        Switch-FamilyPCRelease -Next $next -Previous $previous -Rollback:$Rollback
     } catch {
         if ($_.Exception.Message -like 'Restored prior release*') {
             Publish-FamilyPCActive $previous
