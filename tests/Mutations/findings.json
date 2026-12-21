@@ -25,5 +25,14 @@
     "resolution": "Record the approval without replacing a permanent grant with a timer.",
     "red": "3b293bfc3b4a333700154a1f1df9e854a7a5c21f",
     "green": "77aa28cec020c15cb71f9bc1190e44923fbc6e6e"
+  },
+  {
+    "id": "MT-004",
+    "found": "2026-12-21",
+    "survivor": "Permissions.cs and Timeline.cs — reverse prior.Until > until and vary the expiration boundary",
+    "failure": "Extending an active 15-minute site allowance to 30 minutes queued a false revoked event followed by a new grant. Parents who enabled expiration alerts could be told the permission had ended.",
+    "resolution": "Record one extension while access remains continuous and update the watched deadline atomically.",
+    "red": "660a57b65184329874bb004528a19b78b0c5d579",
+    "green": "682db738b9016e924f9106e8a85a20da4e0cc688"
   }
 ]
