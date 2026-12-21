@@ -169,19 +169,23 @@ public sealed partial class History
     }
 
     public EventPage Timeline(string child,TimeZoneInfo zone,DateOnly? from=null,DateOnly? to=null,long? before=null,
-        string? search=null,bool requestsOnly=false,int size=50)
+        string? search=null,bool requestsOnly=false,int size=50,bool programsOnly=false)
     {
-        Guard.That(size is >0 and <=100 && (search?.Length ?? 0)<=128 && (before==null || before>0) &&
+        Guard.That(!(programsOnly && requestsOnly) && size is >0 and <=100 && (search?.Length ?? 0)<=128 && (before==null || before>0) &&
             (!from.HasValue || !to.HasValue || from<=to) && to!=DateOnly.MaxValue,"Invalid event filter.");
         if (!File.Exists(path)) return new([],null);
         using var db=Open(false);
         using var cmd=db.CreateCommand();
         cmd.CommandText="PRAGMA user_version";
         if (Convert.ToInt64(cmd.ExecuteScalar())<2) return new([],null);
-        cmd.CommandText="""
-            SELECT seq,child,event,kind,target,at,note,request_id FROM timeline WHERE child=$child AND seq<$before AND at>=$from AND at<$to
-            """ + (requestsOnly ? " AND request_id IS NOT NULL" : "")+
-            (string.IsNullOrWhiteSpace(search)?"":" AND (instr(lower(target),lower($q))>0 OR instr(lower(kind),lower($q))>0 OR instr(lower(event),lower($q))>0)")+
+        // Machine installations have no child attribution. Combine them
+        // with only this profile's changes for the program history report.
+        var scope=programsOnly?"kind='product' AND (child=$child OR child='')":
+            child==""?"child=$child AND kind!='product'":"child=$child";
+        cmd.CommandText="SELECT seq,child,event,kind,target,at,note,request_id FROM timeline WHERE "+scope+
+            " AND seq<$before AND at>=$from AND at<$to"+(requestsOnly ? " AND request_id IS NOT NULL" : "")+
+            (string.IsNullOrWhiteSpace(search)?"":" AND (instr(lower(target),lower($q))>0 OR instr(lower(kind),lower($q))>0 OR instr(lower(event),lower($q))>0"+
+                (programsOnly?" OR instr(lower(note),lower($q))>0":"")+")")+
             " ORDER BY seq DESC LIMIT $size";
         cmd.Parameters.AddWithValue("$child",child);
         cmd.Parameters.AddWithValue("$before",before ?? long.MaxValue);

@@ -231,6 +231,7 @@ try
     BrowserBudgetChecks.Run(dir.FullName,Check);
     RecoveryChecks.Run(Check);
     AccessChecks.Run(Check);
+    InventoryChecks.Run(dir.FullName,Check);
     ActivationChecks.Run(dir.FullName,Check);
     MidnightChecks.Run(dir.FullName,Check);
     ConversionChecks.Run(dir.FullName,Check);

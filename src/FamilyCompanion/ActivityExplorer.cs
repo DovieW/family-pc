@@ -30,7 +30,7 @@ internal sealed class ActivityExplorer:Form
         this.child=child.Id;
         Ui.Window(this,"Family PC · History",new(982,644));
         MinimumSize=new(840,555);
-        type.Items.AddRange(["Time comparison","Visited pages","Requests & replies","All events","PC health"]);
+        type.Items.AddRange(["Time comparison","Visited pages","Requests & replies","All events","PC health","Program changes"]);
         type.SelectedIndex=report;
         start.Value=selected.AddDays(-6).ToDateTime(TimeOnly.MinValue);
         end.Value=selected.ToDateTime(TimeOnly.MinValue);
@@ -72,15 +72,17 @@ internal sealed class ActivityExplorer:Form
         List<Row> rows=[];
         if(kind>=2)
         {
-            var result=history.Timeline(kind==4?"":child,device.Zone(),first,last,before,term,kind==2);
+            var result=history.Timeline(kind==4?"":child,device.Zone(),first,last,before,term,kind==2,programsOnly:kind==5);
             foreach(var item in result.Items)
             {
-                string name=item.Kind=="computer"?"PC health":PermissionEditor.Caption(item.Kind);
+                string name=item.Kind switch {
+                    "computer"=>"PC health","product"=>item.Child==""?"Shared computer":"Child profile",
+                    _=>PermissionEditor.Caption(item.Kind)};
                 string time=item.At.LocalDateTime.ToString("g");
                 rows.Add(new(name,item.Event+(item.Target==""?"":" · "+item.Target),time,"",
                     $"{time}    {name}    {item.Event}\r\n{item.Target}\r\n{item.Note}".TrimEnd()));
             }
-            return new(rows.Count+" events · Select a row to see the full reply",rows,result.Before);
+            return new(rows.Count+" events · Select a row to see details",rows,result.Before);
         }
         var report=history.Report(child,first!.Value,last!.Value,before,kind==1?term:null);
         if(kind==1)

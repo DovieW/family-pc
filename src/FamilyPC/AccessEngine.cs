@@ -50,6 +50,7 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
     private readonly DateTimeOffset started=DateTimeOffset.UtcNow;
     private DateTimeOffset nextInventory,nextValidation,nextPolicyCheck,nextNetworkCheck;
     private string? lastCatalog;
+    private bool inventoryPaused;
 
     public void Submit(AccessIntent[] intents,bool inventory)=>latest.Writer.TryWrite(new(intents,inventory));
     public AccessReceipt Read(AccessIntent intent) =>
@@ -66,16 +67,30 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
                 var catalog=ProgramCatalog.Read(files);
                 var verified=catalog with {Executables=[..catalog.Executables.Where(ProgramCatalog.Present)]};
                 await Apply(batch,verified,stopping);
-                var key=JsonSerializer.Serialize(catalog);
-                if(!batch.Inventory){lastCatalog=null;continue;}
-                if(DateTimeOffset.UtcNow<nextInventory && key==lastCatalog)continue;
-                lastCatalog=key;
-                nextInventory=DateTimeOffset.UtcNow.AddMinutes(15);
-                foreach(var child in device.Children)
+                // A failed inventory read must never invalidate a successful
+                // AppLocker or network receipt. Keep the last snapshot, dated.
+                try
                 {
-                    try {Files.Write(files.PathOf($"reports/inventory-{child.Id}.json"),Inventory.Scan(child,catalog));}
-                    catch(Exception e){log.LogWarning("Inventory unavailable ({Kind})",e.GetType().Name);}
+                    if(!batch.Inventory)
+                    {
+                        if(!inventoryPaused)files.History.PauseInventory();
+                        inventoryPaused=true;
+                        lastCatalog=null;
+                        continue;
+                    }
+                    inventoryPaused=false;
+                    var key=JsonSerializer.Serialize(catalog);
+                    if(DateTimeOffset.UtcNow<nextInventory && key==lastCatalog)continue;
+                    lastCatalog=key;
+                    nextInventory=DateTimeOffset.UtcNow.AddMinutes(5);
+                    var shared=Inventory.Machine(verified);
+                    foreach(var child in device.Children)
+                    {
+                        try {files.History.SaveInventory(child.Id,Inventory.Scan(child,catalog,verified,shared));}
+                        catch(Exception e){log.LogWarning("Profile inventory unavailable ({Kind})",e.GetType().Name);}
+                    }
                 }
+                catch(Exception e){log.LogWarning("Inventory unavailable ({Kind})",e.GetType().Name);}
             }
             catch(Exception e) when(!stopping.IsCancellationRequested)
             {

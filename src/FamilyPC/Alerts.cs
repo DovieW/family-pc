@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 namespace FamilyPC;
 
 public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Reminders=true,bool Decisions=false,
-    bool Expirations=true,bool Health=true,bool Blocked=false,string? QuietStart=null,string? QuietEnd=null)
+    bool Expirations=true,bool Health=true,bool Blocked=false,string? QuietStart=null,string? QuietEnd=null,bool Programs=false)
 {
     private static TimeOnly Parse(string? value)=>TimeOnly.ParseExact(value??"","HH:mm",CultureInfo.InvariantCulture);
     public void Validate()
@@ -30,6 +30,7 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
             "alert" when Health=>"Check protection",
             "recovered" when Health=>"Protection restored",
             "blocked" when Blocked=>"Access blocked",
+            "installed" or "updated" or "removed" when Programs && item.Kind=="product"=>"Program "+item.Event,
             _=>null
         };
         if(title==null)return null;
@@ -39,7 +40,7 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
             "app"=>"Program","internet"=>"Internet access","install"=>"Install a program","chrome"=>"Chrome reporting",
             "session"=>"Session control","companion"=>"Child dashboard","programs"=>"Program controls","storage"=>"USB storage",
             "browser"=>"Browser policy","chromeRecovery"=>"Chrome exception",
-            "companionRecovery"=>"Recovery exception","computer"=>"PC health",_=>"Family PC"
+            "companionRecovery"=>"Recovery exception","computer"=>"PC health","product"=>item.Child.Length==0?"Computer":"Profile",_=>"Family PC"
         };
         // Never include URLs, titles, notes, device addresses or raw diagnostic messages.
         string target="";
@@ -51,13 +52,14 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
                 {
                     "site"=>Guard.Domain(item.Target),
                     "app" or "internet"=>Guard.App(item.Target),
+                    "product" when item.Target.Length<=80 && item.Target.All(c=>char.IsLetterOrDigit(c) || " ._+()-".Contains(c))=>item.Target,
                     "install" when item.Target.Length<=60 && item.Target.All(c=>char.IsLetterOrDigit(c) || " ._+-".Contains(c))=>item.Target,
                     _=>""
                 };
             }
             catch(InvalidDataException){}
         }
-        var text=Detailed?(item.Kind=="computer"?"Shared PC":child)+" · "+kind+(target==""?"":" · "+target):"Open Family PC on your home network.";
+        var text=Detailed?(item.Child.Length==0?"Shared PC":child)+" · "+kind+(target==""?"":" · "+target):"Open Family PC on your home network.";
         return new(title,text,request?"inbox":health?"devices":"history",
             "family-"+item.Id.ToString(CultureInfo.InvariantCulture),count);
     }
@@ -145,7 +147,8 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
     {
         var paired=phones.Active();
         var local=TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,device.Zone()).DateTime);
-        bool enabled=files.LoadPolicy(device).Checks.Notifications;
+        var controls=files.LoadPolicy(device).Checks;
+        bool enabled=controls.Notifications;
         foreach(string file in Directory.EnumerateFiles(files.PathOf("control"),"alerts-*.json"))
         {
             var stale=Path.GetFileNameWithoutExtension(file)["alerts-".Length..];
@@ -203,10 +206,10 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
                 long skipped=cursor;
                 foreach(var item in files.History.After(cursor))
                 {
-                    var name=item.Kind=="computer" && item.Child.Length==0?device.Name:device.Children.FirstOrDefault(c=>c.Id==item.Child)?.Name;
+                    var name=item.Kind is ("computer" or "product") && item.Child.Length==0?device.Name:device.Children.FirstOrDefault(c=>c.Id==item.Child)?.Name;
                     bool staleTime=item.Kind=="time" && item.Event is ("requested" or "cutoff" or "reminded") &&
                         TimeZoneInfo.ConvertTime(item.At,device.Zone()).Date<TimeZoneInfo.ConvertTime(now,device.Zone()).Date;
-                    if(!staleTime && item.At>=registration.Since.AddSeconds(-1) && name!=null)
+                    if(!staleTime && (item.Kind!="product" || controls.Inventory) && item.At>=registration.Since.AddSeconds(-1) && name!=null)
                         notice=opts.Notice(item,name,count,now);
                     if(notice!=null){cursor=item.Id;break;}
                     skipped=item.Id;

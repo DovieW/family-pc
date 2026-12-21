@@ -74,6 +74,18 @@ async page => {
     await hit('Outside hours');await shot('grant');await commit('Save access');
     await hit(/^Outside hours/);await shot('revoke');await commit('End now');
     await hit(/^Programs on this PC/);await wait('Installed products · 4');await shot('programs');
+    await hit('Program changes');
+    await wait('Installed software · Reading practice');
+    await shot('program-changes');
+    await page.getByLabel('Search history').fill('Sample publisher');
+    await hit('Show report');await wait('Installed software · Learn Studio');
+    ensure(!(await snap()).includes('Reading practice'),'program change filter ignored');
+    await close();
+    await hit(/^Programs on this PC/);await wait('Installed products · 4');
+    await hit(/^Learn Studio/);
+    ensure((await snap()).includes('App limit or block'),'reviewed installed product cannot be controlled');
+    await close();
+    await hit(/^Programs on this PC/);await wait('Installed products · 4');
     await page.getByLabel('Search programs').fill('blocks');
     await page.locator('#sheet button.row').filter({hasText:'blocks'}).first().click();await snap();
     await shot('program-detail');await close();

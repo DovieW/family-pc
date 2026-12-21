@@ -42,7 +42,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
             catch (Exception e) { log.LogError(e, "Invalid policy. Keeping last known rules."); }
             if (now >= nextHealth || lastChecks != policy.Checks)
             {
-                var health=Health.Inspect(files,policy.Checks);
+                var health=Health.Inspect(files,policy.Checks,lastChecks?.Inventory!=true);
                 foreach(var (key,status) in health)
                 {
                     bool issue=status.StartsWith("Check ·",StringComparison.Ordinal);

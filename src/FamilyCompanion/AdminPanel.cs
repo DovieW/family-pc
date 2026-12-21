@@ -90,7 +90,7 @@ internal sealed partial class AdminPanel : Form
                 var choice=Ui.Selected(programs);
                 if(choice?.StartsWith("app:",StringComparison.Ordinal)!=true){feedback.Text="Select an executable name first.";return;}
                 tabs.SelectedIndex=3;app.Text=choice[4..];
-            })),programs, Ui.Row(Ui.Button("Local Windows setup",()=>Dialog(()=>new ProgramReview(files)),true),
+            }),Ui.Button("Program changes",()=>Explore(5))),programs, Ui.Row(Ui.Button("Local Windows setup",()=>Dialog(()=>new ProgramReview(files)),true),
                 Ui.Button("Windows installed apps",()=>Start("ms-settings:appsfeatures")),
                 Ui.Button("Application control",()=>Start("secpol.msc"))),inventoryStatus);
         programSearch.TextChanged+=(_,_)=>Inventory();

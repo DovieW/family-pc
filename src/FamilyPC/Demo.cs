@@ -35,10 +35,14 @@ public static class Demo
         foreach(var child in device.Children)
         {
             Files.Write(files.PathOf($"reports/inventory-{child.Id}.json"),new ProgramSnapshot(now.AddMinutes(-5),
-                [new("Google Chrome","Google LLC","Sample","Computer"),new("Learn Studio","Sample publisher","3.2","Computer"),
+                [new("Google Chrome","Google LLC","Sample","Computer","64-bit list","chrome"),new("Learn Studio","Sample publisher","3.2","Computer","64-bit list","learn"),
                  new("Blocks","Sample games","1.4","Profile"),new("Paint","Microsoft","Example","Package")],
                 ["chrome","learn","blocks"],["reader"],false));
         }
+        history.Event("","installed","product","Learn Studio",now.AddDays(-3),"Computer · 64-bit list · Sample publisher · 3.1 · learn.exe");
+        history.Event("mia","installed","product","Blocks",now.AddDays(-2),"Profile · Sample games · 1.4");
+        history.Event("","updated","product","Learn Studio",now.AddHours(-3),"Computer · 64-bit list · Sample publisher · 3.1 → 3.2 · learn.exe");
+        history.Event("mia","removed","product","Reading practice",now.AddHours(-1),"Profile · Sample lessons · 2.0");
         history.Event("","alert","computer","Codex CLI",now.AddHours(-2));
         history.Event("mia","granted","site","library.example",now.AddMinutes(-8));
         history.Submit("mia","internet","blocks",now.AddMinutes(-27));

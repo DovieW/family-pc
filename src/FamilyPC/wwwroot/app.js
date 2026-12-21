@@ -611,6 +611,7 @@ $('#pairForm').onsubmit = async e => {
 };
 const dashboardUi={el,button,icon,row,info,sub,field,modal,confirm,dateTime,usedTime,duration,error,toast,appLimit,
   close:()=>dialog.close(),request,update,child:()=>child,data:()=>data,choose:p=>{child=p;render();},
+  programHistory:p=>activityLog.explore(p,'programs'),
   history:p=>{child=p;historyDate=undefined;navigate('history');},archive:p=>{child=p;activityLog.explore(p,'requests');},
   site:domain=>modal(domain,el('div','stack',
     button('secondary',()=>access.siteLimit(domain),'Set daily website limit'),

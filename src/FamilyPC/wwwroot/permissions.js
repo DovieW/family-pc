@@ -168,16 +168,23 @@ export function permissions(ui) {
             seen?usedTime(seen.seconds)+' · last '+dayLabel(seen.lastDay):null].filter(Boolean);
           return row('apps',appName(name),metadata.join(' · '),()=>program(name,reviewed.has(name)));
         });
-        const products=(snapshot?.products||[]).filter(p=>(p.name+' '+(p.publisher||'')).toLowerCase().includes(q));
+        const products=(snapshot?.products||[]).filter(p=>[p.name,p.publisher,p.version,p.reviewedApp,p.architecture,p.source]
+          .filter(Boolean).join(' ').toLowerCase().includes(q));
         const children=[el('h3','','Executable names · '+rows.length),...rows];
         if(products.length)children.push(el('h3','','Installed products · '+products.length),
-          info('Windows display names can differ from executable names. Review files in the PC admin app.'),
-          ...products.map(p=>row('apps',p.name,[p.publisher,p.version,p.source].filter(Boolean).join(' · '))));
+          info('Linked programs match an executable reviewed in the Windows admin app.'),
+          ...products.slice(0,100).map(p=>{
+            const linked=reviewed.has(p.reviewedApp);
+            return row('apps',p.name,[linked?p.reviewedApp+'.exe':null,p.publisher,p.version,p.source,p.architecture].filter(Boolean).join(' · '),
+              linked?()=>program(p.reviewedApp,true):null);
+          }));
+        if(products.length>100)children.push(info('Showing 100 results. Search to narrow the list.'));
         if(!rows.length && !products.length)children.push(info('No matching programs.'));
         apps.replaceChildren(...children);
       }
       search.oninput=show;
-      body.replaceChildren(info(snapshot?'Updated '+dateTime(snapshot.updated)+(snapshot.partial?' · Some profile entries unavailable.':''):'Waiting for the PC inventory. Recently used apps are still listed.'),search,apps);
+      body.replaceChildren(info(snapshot?'Updated '+dateTime(snapshot.updated)+(snapshot.partial?' · Some Windows lists were unavailable.':''):'Waiting for the PC inventory. Recently used apps are still listed.'),
+        button('secondary',()=>ui.programHistory(c),'Program changes'),search,apps);
       show();
     }catch(e){error(e);}
   }

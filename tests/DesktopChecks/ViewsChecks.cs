@@ -115,7 +115,7 @@ internal static class ViewsChecks
         using(var report=new ActivityExplorer(files,device,child,today))
         {
             Show(report);
-            string[] names=["compare","visits","replies","events","pc-events"];
+            string[] names=["compare","visits","replies","events","pc-events","program-changes"];
             for(int i=0;i<names.Length;i++)
             {
                 Find<ComboBox>(report).Single().SelectedIndex=i;
@@ -159,6 +159,6 @@ internal static class ViewsChecks
         Hit(kids,"Newer");Expect(kids.Before==long.MaxValue,"newer history cursor");
         Hit(kids,"My access");
         Expect(kids.Before==null,"close archive without losing the live dashboard");
-        Console.WriteLine("PASS calendar, parent replies, timed recovery, inventory, five reports and child history");
+        Console.WriteLine("PASS calendar, parent replies, timed recovery, inventory, six reports and child history");
     }
 }

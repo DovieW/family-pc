@@ -116,10 +116,10 @@ public static class Dashboard
             return files.History.Report(id,query.From,query.To,query.Before,query.Search);
         });
         app.MapGet("/api/health-events",(long? before)=>files.History.Timeline("",device.Zone(),before:before));
-        app.MapGet("/api/events/{id}", (string id, DateOnly? from,DateOnly? to,long? before,string? search,bool? requests) =>
+        app.MapGet("/api/events/{id}", (string id, DateOnly? from,DateOnly? to,long? before,string? search,bool? requests,bool? programs) =>
         {
             Guard.That(device.Children.Any(c=>c.Id==id),"Unknown child.");
-            return files.History.Timeline(id,device.Zone(),from,to,before,search,requests??false);
+            return files.History.Timeline(id,device.Zone(),from,to,before,search,requests??false,programsOnly:programs??false);
         });
         app.MapGet("/api/programs/{id}", (string id) => ProgramReport.For(files,device,id));
         app.MapGet("/api/home", () => control.Dashboard());

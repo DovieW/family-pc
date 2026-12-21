@@ -96,7 +96,7 @@ The top-level `computer` object has twelve switches. Health checks read status. 
 | `backups` | `true` | Create verified encrypted backups on this PC on a daily schedule and before updates. Existing snapshots and manual recovery remain available when off. |
 | `renewCertificate` | `true` | Renew a locally issued HTTPS server certificate when its protected issuing key is available. |
 | `notifications` | `true` | Allow individually paired phones to subscribe to alerts. Subscriptions and quiet hours stay local to this PC. |
-| `inventory` | `true` | Collect installed products and report recent app names. Disabling inventory hides this report. Activity recording is separate. |
+| `inventory` | `true` | Collect installed products, record changes after the first complete scan and show recent executable names. Disabling inventory pauses collection and hides the current list. Program events stay in history. Activity recording is separate. |
 
 The services still report their own health, worker freshness, storage and browser results, and free disk space. The active recovery administrator is outside the child roster. Keep service credentials, administrator identities, task paths, release verification settings and network configuration local.
 

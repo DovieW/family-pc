@@ -42,6 +42,19 @@ public sealed record ProgramCatalog(bool Network, string[] Executables)
         catch(Exception error) when(error is UnauthorizedAccessException or IOException){return false;}
     }
 
+    // Only compare strings against the independently reviewed catalog. Never
+    // open or expand registry values, load icons or run uninstall commands.
+    public string? MatchProduct(string? icon,string? directory)
+    {
+        var reference=Regex.Replace(icon?.Trim()??"",@",\s*-?[0-9]+\s*$","").Trim().Trim('"');
+        var exact=Executables.FirstOrDefault(p=>p.Equals(reference,StringComparison.OrdinalIgnoreCase));
+        if(exact!=null)return Name(exact);
+        string folder=(directory?.Trim().Trim('"').TrimEnd('\\')??"");
+        if(folder.Length==0)return null;
+        var matches=Executables.Where(p=>p[..p.LastIndexOf('\\')].Equals(folder,StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        return matches.Length==1?Name(matches[0]):null;
+    }
+
     public void Save(Files files)
     {
         Guard.That(Executables.Length<=256 && Executables.Distinct(StringComparer.OrdinalIgnoreCase).Count()==Executables.Length,"Duplicate or excessive paths.");
@@ -50,9 +63,22 @@ public sealed record ProgramCatalog(bool Network, string[] Executables)
     }
 }
 
-public sealed record InstalledProduct(string Name,string? Publisher,string? Version,string Source);
+public sealed record InstalledProduct(string Name,string? Publisher,string? Version,string Source,
+    string? Architecture=null,string? ReviewedApp=null);
 public sealed record SeenApp(string App,DateOnly LastDay,long Seconds);
-public sealed record ProgramSnapshot(DateTimeOffset Updated, InstalledProduct[] Products,string[] Reviewed,string[] Missing, bool Partial);
+public sealed record ProgramSnapshot(DateTimeOffset Updated, InstalledProduct[] Products,string[] Reviewed,string[] Missing, bool Partial,
+    string[]? Unavailable=null)
+{
+    public static string Health(ProgramSnapshot? snapshot,DateTimeOffset now,bool starting)
+    {
+        if(snapshot==null)return starting?"Waiting for first inventory":"Check · Inventory missing";
+        if((now-snapshot.Updated).TotalMinutes is < -1 or > 12)return "Check · Program inventory is out of date";
+        if(snapshot.Unavailable?.Any(s=>s.StartsWith("computer",StringComparison.Ordinal))==true)
+            return "Check · Windows program lists were incomplete";
+        if(snapshot.Missing.Length>0)return "Check · Reviewed program files are missing";
+        return snapshot.Partial?"Computer inventory current · Profile list incomplete":"Computer and profile inventory current";
+    }
+}
 public sealed record ProgramReport(ProgramSnapshot? Inventory, SeenApp[] Observed, bool Enabled)
 {
     public static ProgramReport For(Files files,Device device,string child)
@@ -61,7 +87,8 @@ public sealed record ProgramReport(ProgramSnapshot? Inventory, SeenApp[] Observe
         var policy=files.LoadPolicy(device);
         if(!policy.Checks.Inventory)return new(null,[],false);
         string path=files.PathOf($"reports/inventory-{child}.json");
-        return new(File.Exists(path)?Files.Read<ProgramSnapshot>(path):null,files.History.Observed(child),true);
+        var snapshot=files.History.Inventory(child) ?? (File.Exists(path)?Files.Read<ProgramSnapshot>(path):null);
+        return new(snapshot,files.History.Observed(child),true);
     }
 }
 

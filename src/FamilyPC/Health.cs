@@ -57,7 +57,7 @@ internal static class Health
             (value.Offered==null ? "" : " · v"+value.Offered) + " · " + value.At.LocalDateTime.ToString("g");
     }
 
-    public static Dictionary<string,string> Inspect(Files files, ComputerOptions? options = null)
+    public static Dictionary<string,string> Inspect(Files files, ComputerOptions? options = null,bool starting=false)
     {
         options ??= files.LoadPolicy(files.LoadDevice()).Checks;
         var report = new Dictionary<string,string>();
@@ -81,8 +81,12 @@ internal static class Health
         Read("Family PC worker",()=>Service("FamilyPCWorker"));
         Read("Child dashboard",ReadOnlyChecks.CompanionStartup);
         foreach (var child in files.LoadDevice().Children)
+        {
+            if(options.Inventory)Read("Program inventory · "+child.Name,()=>
+                ProgramSnapshot.Health(files.History.Inventory(child.Id),DateTimeOffset.UtcNow,starting));
             if (File.Exists(ChromeHost.ManifestPath(child.Sid)))
                 Read("Chrome requests · " + child.Name, () => ReadOnlyChecks.ChromeRequests(child.Sid));
+        }
         Read("Update service",()=>Service("FamilyPCMaintenance"));
         Read("Update version",()=>RefreshSupervisor.Current(files) ? "Matches the running release" : "Check · Waiting for updater refresh");
         Read("Automatic updates",()=>options.AutomaticUpdates ? UpdateSummary(files) : "Off · Recovery remains available");

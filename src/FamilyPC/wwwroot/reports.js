@@ -1,7 +1,7 @@
 import {appName,shiftDay,systemApps} from './activity.js';
 
 const labels={session:'Session control',time:'Extra time',usb:'USB drive',site:'Website',app:'Program',hours:'Outside hours',internet:'Internet',
-  chromeRecovery:'Chrome recovery',companionRecovery:'Dashboard recovery',install:'Installation',computer:'PC health'};
+  chromeRecovery:'Chrome recovery',companionRecovery:'Dashboard recovery',install:'Installation',computer:'PC health',product:'Installed software'};
 const eventName=value=>value==='cutoff'?'Requested at cutoff':value[0].toUpperCase()+value.slice(1);
 
 export function reports(ui) {
@@ -62,10 +62,10 @@ export function reports(ui) {
     const end=field('Through','to','date',date||today,{max:today,required:false});
     const type=el('select');
     type.setAttribute('aria-label','Report');
-    for(const [key,name] of [['summary','Time comparison'],['sites','Visited pages'],['requests','Requests & replies'],['events','All events']])
+    for(const [key,name] of [['summary','Time comparison'],['sites','Visited pages'],['requests','Requests & replies'],['events','All events'],['programs','Program changes']])
       type.append(new Option(name,key));
     type.value=initial;
-    if(initial==='requests' && date==null)start.querySelector('input').value='';
+    if((initial==='requests'||initial==='programs') && date==null)start.querySelector('input').value='';
     const search=Object.assign(el('input'),{type:'search',maxLength:128,placeholder:'Search titles, URLs or domains',autocomplete:'off'});
     search.setAttribute('aria-label','Search history');
     const results=el('section','reportResults');
@@ -82,10 +82,10 @@ export function reports(ui) {
     async function load(before=null) {
       const id=++sequence;
       const kind=type.value;
-      const events=kind==='requests'||kind==='events';
+      const events=['requests','events','programs'].includes(kind);
       const from=form.elements.from.value,to=form.elements.to.value;
       search.hidden=kind==='summary';
-      search.placeholder=events?'Find a program, site or decision':'Search titles, URLs or domains';
+      search.placeholder=kind==='programs'?'Find a program, publisher or version':events?'Find a program, site or decision':'Search titles, URLs or domains';
       all.hidden=!events;
       if(!events && (!from||!to)) {
         form.elements.from.value=shiftDay(today,-6);
@@ -103,6 +103,7 @@ export function reports(ui) {
         if(before)query.set('before',before);
         if(term)query.set('search',term);
         if(kind==='requests')query.set('requests','true');
+        if(kind==='programs')query.set('programs','true');
         const res=events?await request('events/'+person.id+'?'+query):
           await request('report/'+person.id,{from,to,before,search:kind==='sites'?term:null});
         if(!res || id!==sequence || !results.isConnected)return;

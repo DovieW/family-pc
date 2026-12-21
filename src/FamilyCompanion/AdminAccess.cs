@@ -103,11 +103,17 @@ internal sealed partial class AdminPanel
             foreach(string name in snapshot?.Missing??[])items.Add(("app:"+name,[Ui.AppName(name),name+".exe","Missing","Windows"]));
             foreach(var item in result.Observed.Where(i=>i.App!=""))
                 items.Add(("app:"+item.App,[Ui.AppName(item.App),item.App+".exe",Ui.Minutes((int)Math.Min(item.Seconds,int.MaxValue)),item.LastDay.ToString("d")]));
-            foreach(var product in snapshot?.Products??[])items.Add(("product:"+product.Name,[product.Name,product.Publisher??"",product.Version??"",product.Source]));
+            foreach(var product in snapshot?.Products??[])
+            {
+                string? link=product.ReviewedApp!=null && snapshot!.Reviewed.Contains(product.ReviewedApp)?product.ReviewedApp:null;
+                var source=string.Join(" · ",new[]{product.Source,product.Architecture}.Where(p=>p!=null));
+                var label=link==null?product.Publisher??"":link+".exe · "+product.Publisher;
+                items.Add((link==null?"product:"+product.Name:"app:"+link,[product.Name,label,product.Version??"",source]));
+            }
             string filter=programSearch.Text.Trim();
             Ui.Rows(programs,items.Where(p=>p.Item2.Any(s=>s.Contains(filter,StringComparison.OrdinalIgnoreCase))));
             inventoryStatus.Text=!result.Enabled?"Program inventory is disabled in PC options.":snapshot==null?"Waiting for a Windows inventory report.":
-                $"Updated {snapshot.Updated.LocalDateTime:g}   ·   Select a reviewed or recently used executable to edit limits."+
+                $"Updated {snapshot.Updated.LocalDateTime:g}   ·   Select a linked program or executable to edit limits."+
                 (snapshot.Partial?"   Some entries are unavailable.":"");
         }
         catch(Exception){inventoryStatus.Text="Inventory unavailable. Check the worker report.";}

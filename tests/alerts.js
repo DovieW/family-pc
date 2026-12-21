@@ -64,8 +64,9 @@ async original => {
       throw Error('MT-005  app reused the provider-expired subscription');
     await open();
     await page.getByRole('switch',{name:'Show details'}).click();
+    await page.getByRole('switch',{name:'Program changes'}).click();
     await save('Save alerts');
-    if(saves[1].address.endpoint!==renewed || saves[1].options.detailed || await calls()!=='unsubscribe,subscribe')
+    if(saves[1].address.endpoint!==renewed || !saves[1].options.programs || saves[1].options.detailed || await calls()!=='unsubscribe,subscribe')
       throw Error('Preference change should keep a healthy subscription');
     await open();
     await save('Turn off on this phone');
