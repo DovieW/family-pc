@@ -69,7 +69,7 @@ public sealed record AlertChoice(PushAddress? Address,AlertOptions Options);
 internal sealed record Registration(string Id,PushAddress Address,AlertOptions Options,long From,DateTimeOffset Since,
     string? Test=null);
 internal sealed record Delivery(string Id,long Through,string State="Ready",DateTimeOffset? At=null,
-    DateTimeOffset? Retry=null,int Attempts=0,string? Tested=null,bool Expired=false,bool ExpirySent=false);
+    DateTimeOffset? Retry=null,int Attempts=0,string? Tested=null,bool Expired=false,bool ExpirySent=false,string? RetryTag=null);
 internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo=false)
 {
     private readonly object gate=new();
@@ -183,13 +183,13 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
             long latest=newest??=files.History.NewestEvent();
             if(!enabled)
             {
-                Save(state with{Through=latest,Tested=registration.Test,State="Paused",Retry=null,Attempts=0});
+                Save(state with{Through=latest,Tested=registration.Test,State="Paused",Retry=null,Attempts=0,RetryTag=null});
                 continue;
             }
             if(state.State=="Paused" || state.Through<floor || state.Through>latest)
             {
                 long resume=state.Through>latest ? (floor>0 ? floor : latest) : Math.Max(floor,state.Through);
-                Save(state with{Through=Math.Min(resume,latest),State="Ready",Retry=null,Attempts=0});
+                Save(state with{Through=Math.Min(resume,latest),State="Ready",Retry=null,Attempts=0,RetryTag=null});
             }
             if(signing==null || state.Retry>now)continue;
             bool test=registration.Test!=state.Tested;
@@ -214,7 +214,9 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
                     if(notice!=null){cursor=item.Id;break;}
                     skipped=item.Id;
                 }
-                if(skipped>state.Through)Save(state with {Through=skipped});
+                if(skipped>state.Through)Save(notice==null && state.Attempts>0?
+                    state with {Through=skipped,Retry=null,Attempts=0,RetryTag=null,State="Ready"}:
+                    state with {Through=skipped});
             }
             if(notice==null)continue;
             if(!files.LoadPolicy(device).Checks.Notifications || files.NotificationFloor()!=floor)return;
@@ -228,16 +230,19 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
             }
             catch(Exception e) when(!token.IsCancellationRequested && e is HttpRequestException or OperationCanceledException){}
             if((int)code is >=200 and <300)
-                Save(state with{Through=cursor,At=now,Retry=null,Attempts=0,State="Accepted by push service",
+                Save(state with{Through=cursor,At=now,Retry=null,Attempts=0,RetryTag=null,State="Accepted by push service",
                     Tested=registration.Test,ExpirySent=state.ExpirySent||expiring});
             else if(code is HttpStatusCode.NotFound or HttpStatusCode.Gone)
                 Save(state with{Expired=true,At=now,State="Subscription expired. Subscribe again."});
             else
             {
-                int retry=state.Attempts+1;
-                Save(retry>=6 ? state with {Through=cursor,Retry=now.AddMinutes(30),Attempts=0,Tested=registration.Test,
+                // The previous event may since have expired or become muted.
+                // Keep attempts with one event (or one explicit phone test).
+                string key=test?"test-"+registration.Test:notice.Tag;
+                int retry=state.RetryTag==key?state.Attempts+1:1;
+                Save(retry>=6 ? state with {Through=cursor,Retry=now.AddMinutes(30),Attempts=0,RetryTag=null,Tested=registration.Test,
                     State="Check push delivery",At=now} :
-                    state with {Attempts=retry,Retry=now.AddSeconds(15*Math.Pow(2,retry-1)),State="Retrying delivery",At=now});
+                    state with {Attempts=retry,RetryTag=key,Retry=now.AddSeconds(15*Math.Pow(2,retry-1)),State="Retrying delivery",At=now});
             }
         }
     }
