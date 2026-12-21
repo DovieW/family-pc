@@ -92,11 +92,33 @@ public sealed partial class History
             if (rule.BlockStorage && rule.AllowStorageUntil is {} at && at>now)
                 changes[(id,"usb","")]=at.ToUnixTimeSeconds();
         }
-        cmd.CommandText="SELECT child,kind,target,until_s FROM permission_watch";
-        var prior=new Dictionary<(string,string,string),long>();
-        using (var reader=cmd.ExecuteReader())
-            while(reader.Read())prior[(reader.GetString(0),reader.GetString(1),reader.GetString(2))]=reader.GetInt64(3);
-        foreach(var (key,until) in prior)
+        // A daily site budget can be temporarily lifted for an already
+        // approved domain. Remember the underlying rule separately so an
+        // older worker can still use its original four-column watch table.
+        cmd.CommandText="""
+            CREATE TABLE IF NOT EXISTS permission_overlay (
+                child TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, until_s INTEGER NOT NULL,
+                PRIMARY KEY(child,kind,target));
+            SELECT w.child,w.kind,w.target,w.until_s,o.child IS NOT NULL FROM permission_watch w
+            LEFT JOIN permission_overlay o USING(child,kind,target,until_s)
+            """;
+        var prior=new Dictionary<(string Child,string Kind,string Target),(long Until,bool Overlay)>();
+        using(var reader=cmd.ExecuteReader())
+            while(reader.Read())prior[(reader.GetString(0),reader.GetString(1),reader.GetString(2))]=(reader.GetInt64(3),reader.GetBoolean(4));
+        cmd.CommandText="DELETE FROM permission_overlay";
+        cmd.ExecuteNonQuery();
+        foreach(var (key,until) in changes)
+        {
+            if(!policy.Rules[key.Child].StandingAccess(key.Kind,key.Target))continue;
+            cmd.Parameters.Clear();
+            cmd.CommandText="INSERT INTO permission_overlay VALUES ($c,$k,$t,$u)";
+            cmd.Parameters.AddWithValue("$c",key.Child);
+            cmd.Parameters.AddWithValue("$k",key.Kind);
+            cmd.Parameters.AddWithValue("$t",key.Target);
+            cmd.Parameters.AddWithValue("$u",until);
+            cmd.ExecuteNonQuery();
+        }
+        foreach(var (key,(until,overlay)) in prior)
         {
             if(changes.GetValueOrDefault(key)==until){changes.Remove(key);continue;}
             bool expired=until<=now.ToUnixTimeSeconds();
@@ -104,22 +126,24 @@ public sealed partial class History
             {
                 // A longer deadline is continuous access. No revocation or
                 // expiration should reach the notification queue in this case.
-                Append(cmd,key.Item1,replacement>until?"extended":"shortened",key.Item2,key.Item3,now);
+                Append(cmd,key.Child,replacement>until?"extended":"shortened",key.Kind,key.Target,now);
                 cmd.Parameters.Clear();
                 cmd.CommandText="UPDATE permission_watch SET until_s=$u WHERE child=$c AND kind=$k AND target=$t";
                 cmd.Parameters.AddWithValue("$u",replacement);
-                cmd.Parameters.AddWithValue("$c",key.Item1);
-                cmd.Parameters.AddWithValue("$k",key.Item2);
-                cmd.Parameters.AddWithValue("$t",key.Item3);
+                cmd.Parameters.AddWithValue("$c",key.Child);
+                cmd.Parameters.AddWithValue("$k",key.Kind);
+                cmd.Parameters.AddWithValue("$t",key.Target);
                 cmd.ExecuteNonQuery();
                 continue;
             }
-            Append(cmd,key.Item1,expired?"expired":"revoked",key.Item2,key.Item3,expired?DateTimeOffset.FromUnixTimeSeconds(until):now);
+            bool permanent=!overlay && policy.Rules.TryGetValue(key.Child,out var rule) && rule.StandingAccess(key.Kind,key.Target);
+            Append(cmd,key.Child,expired?"expired":permanent?"made permanent":"revoked",key.Kind,key.Target,
+                expired?DateTimeOffset.FromUnixTimeSeconds(until):now);
             cmd.Parameters.Clear();
             cmd.CommandText="DELETE FROM permission_watch WHERE child=$c AND kind=$k AND target=$t";
-            cmd.Parameters.AddWithValue("$c",key.Item1);
-            cmd.Parameters.AddWithValue("$k",key.Item2);
-            cmd.Parameters.AddWithValue("$t",key.Item3);
+            cmd.Parameters.AddWithValue("$c",key.Child);
+            cmd.Parameters.AddWithValue("$k",key.Kind);
+            cmd.Parameters.AddWithValue("$t",key.Target);
             cmd.ExecuteNonQuery();
         }
         foreach(var (key,until) in changes)

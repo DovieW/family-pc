@@ -67,10 +67,10 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             {
                 if(files.Activating) feedback="Updating Family PC. Please try again in a moment.";
                 else if (!rule.Controls.CanAsk(message.Kind)) feedback = "Your family turned off this kind of request.";
-                else if (message.Kind == "remind" && !files.History.Requests(child.Id,rule.Answers)
+                else if (message.Kind == "remind" && !files.History.Requests(child.Id,rule.Answers,now,zone)
                     .Any(w => w.Id == message.Value && w.Status == "pending" && rule.Controls.CanAsk(w.Kind)))
                     feedback = "Select a pending request you can remind a parent about.";
-                else feedback = files.History.Submit(child.Id, message.Kind, message.Value, now);
+                else feedback = files.History.Submit(child.Id, message.Kind, message.Value, now,zone:zone,latest:()=>files.LoadPolicy(device));
             }
             catch (InvalidDataException e) { feedback = e.Message; }
         }
@@ -78,7 +78,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         var day=DateOnly.FromDateTime(local);
         var panel = message.Panel ? new ChildView(child.Name, device.Enforce, decision.Reason, limits.Remaining,
             decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
-            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget,rule.Controls,
+            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers,now,zone),decision.Budget,rule.Controls,
             rule.NextHours(local,decision.Remaining),rule.Active(now),rule.Network,rule.DomainLimits,
             message.Before!=null?files.History.Timeline(child.Id,zone,before:message.Before,requestsOnly:true,size:25):null,
             rule.Day(day).Describe(),rule.AllowStorageUntil>now?rule.AllowStorageUntil:null,
@@ -141,7 +141,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
                     var now=DateTimeOffset.UtcNow;
                     bool foreground=console.GetValueOrDefault(child.Id) && Recent(child.Id,now).App=="chrome";
                     var answer = ChromeRequests.Handle(buffer.AsSpan(1,count-2), files.History, child,
-                        device.Enforce, status.Rule, status.Decision,now,Browser,foreground,zone);
+                        device.Enforce, status.Rule, status.Decision,now,Browser,foreground,zone,latest:()=>files.LoadPolicy(device));
                     output = JsonSerializer.Serialize(answer, ChromeRequests.Json);
                 }
                 else if (buffer[0] == (byte)'{')

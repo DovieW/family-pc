@@ -32,7 +32,8 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
             var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;
             var readings = new Dictionary<string, Reading>();
             var date = DateOnly.FromDateTime(local);
-            if(lastDay!=date){fiveMinuteWarning.Clear();lastDay=date;}
+            bool newDay=lastDay!=date;
+            if(newDay){fiveMinuteWarning.Clear();lastDay=date;}
             try
             {
                 // Retain the last valid policy if the controller is temporarily unavailable.
@@ -64,6 +65,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 files.History.RecordAnswers(policy);
                 answeredRevision = policy.Revision;
             }
+            if(newDay)files.History.ExpireTimeRequests(now,zone);
             ConsoleSession? session = null;
             bool failed = false;
             try { session = ConsoleSession.Read(); }
@@ -89,7 +91,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 int used = meter.Sample(child.Id, now, measuring ? session!.Id : null, app, pending,page);
                 var decision = rule.At(local, used,now);
                 if(cutoffs[child.Id].Reached(device.Enforce,unlocked,rule,decision,date))
-                    files.History.Submit(child.Id,"time",null,now,date);
+                    files.History.Submit(child.Id,"time",null,now,date,zone);
                 var recovery=recoveries[child.Id].Check(rule,now,device.Enforce,unlocked,connected,chromeOpen,
                     reporting,report?.Version,report?.At);
                 var totals=new Dictionary<string,int>();

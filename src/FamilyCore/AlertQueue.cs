@@ -26,11 +26,14 @@ public sealed partial class History
         while(reader.Read())result.Add(ReadEvent(reader));
         return [..result];
     }
-    public int Pending()
+    public int Pending(DateTimeOffset? now=null,TimeZoneInfo? zone=null)
     {
         using var db=Open(false);
         using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT COUNT(*) FROM requests WHERE status='pending'";
+        cmd.CommandText="SELECT COUNT(*) FROM requests WHERE status='pending' AND (kind!='time' OR created>=$day)";
+        zone??=TimeZoneInfo.Utc;
+        cmd.Parameters.AddWithValue("$day",now.HasValue?
+            StartOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now.Value,zone).Date),zone):long.MinValue);
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
 }

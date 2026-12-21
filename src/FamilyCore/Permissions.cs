@@ -31,6 +31,16 @@ public sealed partial record Rule
     [JsonIgnore] public string[] Network => InternetApps ?? [];
     [JsonIgnore] public Dictionary<string,int> DomainLimits => SiteLimits ?? [];
     public Grant[] Active(DateTimeOffset now) => (Grants ?? []).Where(p=>p.Until>now).ToArray();
+    // Evaluate the saved rule, without applying any temporary grants.
+    internal bool StandingAccess(string kind,string target)=>kind switch
+    {
+        "site"=>Sites.Contains(target),
+        "app"=>Apps?.ContainsKey(target)!=true,
+        "internet"=>Network.Contains(target),
+        "usb"=>!BlockStorage,
+        _=>false
+    };
+
     public bool Has(string kind,string target,DateTimeOffset now) =>
         Grants?.Any(g=>g.Kind==kind && g.Target==target && g.Until>now)==true;
     public Rule Without(string kind,string target) => this with

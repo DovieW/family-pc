@@ -411,7 +411,7 @@ internal sealed partial class ChildPanel : Form
 
         var requests=view.Requests.Select(w=>new ChildRow(w.Id,w.Kind,w.Description(),
             !string.IsNullOrEmpty(w.Note)?"Reply · "+w.Note:w.Updated.LocalDateTime.ToString("g")+(w.Reminders>0 ? "  ·  "+w.Reminders+(w.Reminders==1 ? " reminder" : " reminders") : ""),
-            w.Status switch {"approved"=>"Approved","pending"=>"Pending","declined"=>"Declined",_=>"Adult needed"},
+            w.Status switch {"approved"=>"Approved","pending"=>"Pending","declined"=>"Declined","expired"=>"Expired",_=>"Adult needed"},
             w.Status!="approved",w.Updated.AddMinutes(15))).ToList();
         if (requests.Count==0) requests.Add(new("empty","message","No requests yet","Your replies will appear here.",""));
         wishes.ShowRows(requests);

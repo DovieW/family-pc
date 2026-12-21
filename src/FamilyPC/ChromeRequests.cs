@@ -41,7 +41,7 @@ public static class ChromeRequests
 
     public static ChromeStatus Handle(ReadOnlySpan<byte> data, History history, Child child, bool enforce,
         Rule rule, Decision decision, DateTimeOffset now,
-        BrowserActivity? activity=null,bool foreground=false,TimeZoneInfo? zone=null)
+        BrowserActivity? activity=null,bool foreground=false,TimeZoneInfo? zone=null,Func<Policy>? latest=null)
     {
         var request = Parse(data);
         rule=rule.Effective(now);
@@ -57,7 +57,7 @@ public static class ChromeRequests
         }
         if (!options.Enabled || request.Signal!=null)
             return new("", false, "off", 0, "off", [], [], [], "Chrome requests are off.", new(false,false,false,false,false),mode);
-        Wish[] Inbox() => history.Requests(child.Id, rule.Answers)
+        Wish[] Inbox() => history.Requests(child.Id, rule.Answers,now,zone)
             .Where(w => w.Kind is "site" or "time").ToArray();
 
         if (request.Action == "remind" && !Inbox().Any(w => w.Id == request.Value && w.Status == "pending" && controls.CanAsk(w.Kind)))
@@ -65,7 +65,7 @@ public static class ChromeRequests
 
         string? feedback = request.Action == "status" ? null :
             !controls.CanAsk(request.Action) ? "Your family turned off this kind of request." :
-            history.Submit(child.Id, request.Action, request.Value, now);
+            history.Submit(child.Id, request.Action, request.Value, now,zone:zone,latest:latest);
         var wishes = Inbox().Select(w => new ChromeWish(w.Id, w.Kind, w.Target, w.Status, w.Reminders,
             Math.Clamp((int)Math.Ceiling((w.Updated.AddMinutes(15) - now).TotalSeconds), 0, 900),w.Note)).ToArray();
         return new(child.Name, enforce, decision.Reason, options.HasLimit ? decision.Remaining : 0,

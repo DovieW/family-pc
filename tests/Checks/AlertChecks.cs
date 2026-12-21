@@ -77,11 +77,14 @@ internal static class AlertChecks
         receiver.Status=HttpStatusCode.Created;
         await Tick(10);
         check(receiver.Received.Count==1,"retry held until backoff expires");
+        broker.Save(phone.Id,new(address,opts with{Blocked=true}),start.AddSeconds(11));
         broker=new Alerts(files,device,phones);
+        await Tick(13);
+        check(receiver.Received.Count==1,"editing alerts on the same phone preserves its retry deadline");
         await Tick(16);
         await Tick(17);
         check(receiver.Received.Count==2 && receiver.Received.Last().Body=="Mia · Website · lesson.example",
-            "simulated push recipient confirms delivery after restart and no duplicate once acknowledged");
+            "editing phone options and restarting preserves a queued notification without duplicate delivery");
         broker.Test(phone.Id);
         receiver.Status=HttpStatusCode.Gone;
         await Tick(19);
@@ -132,6 +135,20 @@ internal static class AlertChecks
         await Tick(32);
         check(receiver.Received.Count==5 && receiver.Received.Last().Body.EndsWith("after-import.example"),
             "a new request after the settings import is delivered");
+        files.History.Event("mia","requested","site","later.example",start.AddSeconds(32));
+        broker.Save(phone.Id,new(address,opts with{QuietStart="11:00",QuietEnd="13:00",Detailed=false}),start.AddSeconds(32));
+        await Tick(33);
+        check(receiver.Received.Count==5,"an existing queued event respects newly enabled quiet hours");
+        broker.Save(phone.Id,new(address,opts with{Requests=false}),start.AddSeconds(34));
+        await Tick(35);
+        broker.Save(phone.Id,new(address,opts),start.AddSeconds(36));
+        await Tick(37);
+        check(receiver.Received.Count==5,"disabling a category suppresses queued alerts even after re-enabling");
+        files.History.Event("mia","requested","time","",start.AddHours(11).AddMinutes(59));
+        files.History.Event("mia","reminded","time","",start.AddHours(11).AddMinutes(59));
+        files.History.Event("mia","cutoff","time","",start.AddHours(11).AddMinutes(59));
+        await Tick(43200);
+        check(receiver.Received.Count==5,"yesterday's time requests, reminders and cutoff do not resurface after quiet hours");
         phones.Revoke(phone.Id);
         files.History.Event("mia","requested","time","",start.AddSeconds(33));
         await Tick(34);

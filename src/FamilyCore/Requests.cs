@@ -7,7 +7,7 @@ public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset 
 {
     public string Description() => Kind switch
     {
-        "time" => "15 more minutes today",
+        "time" => Status=="pending"?"15 more minutes today":"15 more minutes",
         "site" => "Open " + Target,
         "app" => "Use " + Target,
         "internet" => "Connect " + Target + " to the internet",
@@ -15,6 +15,9 @@ public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset 
         "usb" => "Use removable storage for 15 minutes",
         _ => throw new InvalidDataException("Unsupported request.")
     };
+
+    public bool IsPastDay(DateTimeOffset now,TimeZoneInfo zone)=>Kind=="time" &&
+        TimeZoneInfo.ConvertTime(Created,zone).Date<TimeZoneInfo.ConvertTime(now,zone).Date;
 
     public Change Approval(int revision, string? duration=null, int? minutes=null) => Kind switch
     {
@@ -53,10 +56,12 @@ public sealed partial class History
         CREATE INDEX IF NOT EXISTS requests_child ON requests(child,updated DESC);
         CREATE INDEX IF NOT EXISTS requests_inbox ON requests(child,(status='pending') DESC,updated DESC);
         CREATE INDEX IF NOT EXISTS requests_creation ON requests(child,created DESC);
+        CREATE INDEX IF NOT EXISTS pending_time ON requests(created) WHERE status='pending' AND kind='time';
         CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON requests(child,kind,target) WHERE status='pending';
         """;
 
-    public Wish[] Requests(string child, Dictionary<string,Outcome>? answers = null)
+    public Wish[] Requests(string child, Dictionary<string,Outcome>? answers = null,
+        DateTimeOffset? now=null,TimeZoneInfo? zone=null)
     {
         if (!File.Exists(path)) return [];
         using var db = Open(false);
@@ -75,15 +80,60 @@ public sealed partial class History
         {
             string id = reader.GetString(0);
             var answer = answers?.GetValueOrDefault(id);
-            list.Add(new(id,reader.GetString(1),reader.GetString(2),DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(3)),
+            var wish=new Wish(id,reader.GetString(1),reader.GetString(2),DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(3)),
                 answer?.At ?? DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(4)),reader.GetInt32(5),
-                answer?.Status ?? reader.GetString(6), answer?.Note ?? (reader.IsDBNull(7)?null:reader.GetString(7))));
+                answer?.Status ?? reader.GetString(6), answer?.Note ?? (reader.IsDBNull(7)?null:reader.GetString(7)));
+            // The read-only dashboards must also handle the interval before
+            // the first worker poll after midnight.
+            if(wish.Status=="pending" && now.HasValue && wish.IsPastDay(now.Value,zone??TimeZoneInfo.Utc))
+                wish=wish with {Status="expired",Updated=EndOfRequestDay(wish.Created,zone??TimeZoneInfo.Utc)};
+            list.Add(wish);
         }
         return list.ToArray();
     }
 
+    private static DateTimeOffset EndOfRequestDay(DateTimeOffset created,TimeZoneInfo zone)
+    {
+        var tomorrow=DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(created,zone).Date).AddDays(1);
+        return DateTimeOffset.FromUnixTimeSeconds(StartOf(tomorrow,zone));
+    }
+
+    private static void ExpireTimeRequests(SqliteCommand cmd,DateTimeOffset now,TimeZoneInfo zone,Func<Policy>? latest=null)
+    {
+        cmd.Parameters.Clear();
+        cmd.CommandText="SELECT id,child,created FROM requests WHERE status='pending' AND kind='time' AND created<$day";
+        cmd.Parameters.AddWithValue("$day",StartOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,zone).Date),zone));
+        List<(string Id,string Child,DateTimeOffset Created)> rows=[];
+        using(var reader=cmd.ExecuteReader())
+            while(reader.Read())rows.Add((reader.GetString(0),reader.GetString(1),DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(2))));
+        // A child can ask at 00:00 before the next worker tick. Settle
+        // replies saved just before midnight before freeing the pending slot.
+        if(rows.Count!=0 && latest!=null)RecordAnswers(cmd,latest());
+        foreach(var item in rows)
+        {
+            var end=EndOfRequestDay(item.Created,zone);
+            cmd.Parameters.Clear();
+            cmd.CommandText="UPDATE requests SET status='expired',updated=$at WHERE id=$id AND status='pending'";
+            cmd.Parameters.AddWithValue("$at",end.ToUnixTimeSeconds());
+            cmd.Parameters.AddWithValue("$id",item.Id);
+            if(cmd.ExecuteNonQuery()==1)RequestEvent(cmd,item.Child,item.Id,"expired",end);
+        }
+        cmd.Parameters.Clear();
+    }
+
+    public void ExpireTimeRequests(DateTimeOffset now,TimeZoneInfo zone)
+    {
+        using var db=Open(true);
+        using var tx=db.BeginTransaction();
+        using var cmd=db.CreateCommand();
+        cmd.Transaction=tx;
+        ExpireTimeRequests(cmd,now,zone);
+        tx.Commit();
+    }
+
     // Called only by the PC worker. The account comes from its dedicated local pipe.
-    public string Submit(string child, string kind, string? input, DateTimeOffset now, DateOnly? cutoff=null)
+    public string Submit(string child, string kind, string? input, DateTimeOffset now, DateOnly? cutoff=null,TimeZoneInfo? zone=null,
+        Func<Policy>? latest=null)
     {
         string target = kind switch
         {
@@ -99,13 +149,16 @@ public sealed partial class History
         using var cmd = db.CreateCommand();
         using var tx=db.BeginTransaction();
         cmd.Transaction=tx;
+        // Clear yesterday's uniqueness slot and pending cap in the same
+        // transaction as any new request or reminder.
+        ExpireTimeRequests(cmd,now,zone??TimeZoneInfo.Utc,latest);
         if(cutoff.HasValue)
         {
             Guard.That(kind=="time","Only time can be requested at cutoff.");
             cmd.CommandText="INSERT OR IGNORE INTO cutoff(child,day) VALUES($c,$d)";
             cmd.Parameters.AddWithValue("$c",child);
             cmd.Parameters.AddWithValue("$d",DayKey(cutoff.Value));
-            if(cmd.ExecuteNonQuery()!=1)return "Already checked today.";
+            if(cmd.ExecuteNonQuery()!=1){tx.Commit();return "Already checked today.";}
             // The PC has one automatic event per local day. It must work at
             // cutoff even when the child has reached either submission cap.
             // Reuse their existing time request without resetting reminder timing.
@@ -158,6 +211,12 @@ public sealed partial class History
         using var transaction = db.BeginTransaction();
         using var cmd = db.CreateCommand();
         cmd.Transaction = transaction;
+        RecordAnswers(cmd,policy);
+        transaction.Commit();
+    }
+
+    private static void RecordAnswers(SqliteCommand cmd,Policy policy)
+    {
         foreach (var (child,rule) in policy.Rules)
         {
             foreach (var (id,answer) in rule.Answers ?? [])
@@ -171,6 +230,5 @@ public sealed partial class History
                 if(cmd.ExecuteNonQuery()==1)RequestEvent(cmd,child,id,answer.Status,answer.At,answer.Note);
             }
         }
-        transaction.Commit();
     }
 }

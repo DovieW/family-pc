@@ -210,7 +210,7 @@ internal sealed partial class AdminPanel : Form
         var who = Array.FindIndex(device.Children,c=>c.Id==pieces[0]);
         if (who < 0 || pieces.Length!=2) return;
         people.SelectedIndex=who;
-        var wish = files.History.Requests(Id,selected?.Answers).FirstOrDefault(w=>w.Id==pieces[1] && w.Status=="pending");
+        var wish = files.History.Requests(Id,selected?.Answers,DateTimeOffset.UtcNow,device.Zone()).FirstOrDefault(w=>w.Id==pieces[1] && w.Status=="pending");
         if (wish == null) { feedback.Text="Already answered."; return; }
         Dialog(()=>new PermissionEditor(people.Text,revision,wish,allow),f=>((PermissionEditor)f).Result);
     }
@@ -281,7 +281,7 @@ internal sealed partial class AdminPanel : Form
             usb.Text = selected.StorageBlocked(now) ? "Allow removable storage":"Block removable storage";
             web.Text = selected.WebMode=="approved" ? "Approved sites only · change":"Allow except blocked · change";
             sharing.Text = "Live View · " + (selected.ShareMode switch { "ask"=>"Ask each time", "off"=>"Off", _=>"Per sign-in" });
-            var inbox = device.Children.SelectMany(c => files.History.Requests(c.Id,policy.Rules[c.Id].Answers)
+            var inbox = device.Children.SelectMany(c => files.History.Requests(c.Id,policy.Rules[c.Id].Answers,now,device.Zone())
                 .Select(w => (Child:c,Wish:w))).OrderByDescending(x=>x.Wish.Status=="pending").ThenByDescending(x=>x.Wish.Updated).ToList();
             int total = inbox.Count(x=>x.Wish.Status=="pending");
             tabs.Pages[1].Text=$"Requests ({total})";

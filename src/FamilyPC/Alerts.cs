@@ -26,7 +26,7 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
             "requested" when Requests=>"New request",
             "reminded" when Reminders=>"Request reminder",
             "approved" or "declined" or "adult needed" when Decisions=>"Request "+item.Event,
-            "expired" or "revoked" when Expirations=>"Permission "+item.Event,
+            "expired" or "revoked" when Expirations && item.Kind!="time"=>"Permission "+item.Event,
             "alert" when Health=>"Check protection",
             "recovered" when Health=>"Protection restored",
             "blocked" when Blocked=>"Access blocked",
@@ -114,6 +114,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
         {
             var active=phones.Active();
             Guard.That(active.Any(p=>p.Id==phone),"The pairing has expired.");
+            Registration? existing=null;
             foreach(var paired in active)
             {
                 var prior=Read(paired.Id);
@@ -121,9 +122,12 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
                 Guard.That(!State(paired.Id,prior).Expired,
                     "This notification address expired. Reopen Phone alerts and enable a new subscription.");
                 if(paired.Id!=phone)Remove(paired.Id);
+                else if(prior.Address==choice.Address)existing=prior;
             }
-            Files.Write(AddressFile(phone),new Registration(Guid.NewGuid().ToString("N"),choice.Address,
-                choice.Options,files.History.NewestEvent(),now));
+            // Options belong to the same subscription. Preserve the queue cursor,
+            // backoff and pending test when the phone hasn't rotated its keys.
+            Files.Write(AddressFile(phone),existing!=null?existing with {Options=choice.Options}:
+                new Registration(Guid.NewGuid().ToString("N"),choice.Address,choice.Options,files.History.NewestEvent(),now));
         }
     }
     public void Test(string phone)
@@ -190,7 +194,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
             PushNotice? notice=null;
             long cursor=state.Through;
             if(!test && !expiring && latest<=cursor)continue;
-            int count=pending??=files.History.Pending();
+            int count=pending??=files.History.Pending(now,device.Zone());
             if(test)notice=new("Family PC","Alerts are working on this phone.","devices","family-test",count);
             else if(opts.Quiet(local))continue;
             else if(expiring)notice=new("Renew this pairing","Pair again on the home network within seven days.","devices","family-pair",count);
@@ -200,7 +204,9 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
                 foreach(var item in files.History.After(cursor))
                 {
                     var name=item.Kind=="computer" && item.Child.Length==0?device.Name:device.Children.FirstOrDefault(c=>c.Id==item.Child)?.Name;
-                    if(item.At>=registration.Since.AddSeconds(-1) && name!=null)
+                    bool staleTime=item.Kind=="time" && item.Event is ("requested" or "cutoff" or "reminded") &&
+                        TimeZoneInfo.ConvertTime(item.At,device.Zone()).Date<TimeZoneInfo.ConvertTime(now,device.Zone()).Date;
+                    if(!staleTime && item.At>=registration.Since.AddSeconds(-1) && name!=null)
                         notice=opts.Notice(item,name,count,now);
                     if(notice!=null){cursor=item.Id;break;}
                     skipped=item.Id;
@@ -209,7 +215,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
             }
             if(notice==null)continue;
             if(!files.LoadPolicy(device).Checks.Notifications || files.NotificationFloor()!=floor)return;
-            if(Read(phone.Id)?.Id!=registration.Id || !phones.Active().Any(p=>p.Id==phone.Id))continue;
+            if(Read(phone.Id)!=registration || !phones.Active().Any(p=>p.Id==phone.Id))continue;
             HttpStatusCode code=HttpStatusCode.ServiceUnavailable;
             try
             {

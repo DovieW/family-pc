@@ -85,6 +85,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             {
                 var request = files.History.Requests(id, rule.Answers)
                     .FirstOrDefault(r => r.Id == change.RequestId && r.Status == "pending") ?? throw invalid;
+                Guard.That(!request.IsPastDay(now,zone),"That time request expired at midnight. Check the latest requests.");
                 var accept = change.Action == "approve";
                 var note=change.Note?.Trim();
                 Guard.That(note==null || note.Length<=200 && !note.Any(char.IsControl),"Use a short reply up to 200 characters.");
@@ -240,7 +241,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                         c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
                         schedule=rule.Calendar, nextHours=rule.NextHours(local.DateTime,decision.Remaining), grants=rule.Active(now),
                         internetApps=rule.Network, siteLimits=rule.DomainLimits, rule.ShareMode, options = rule.Controls,
-                        requests = files.History.Requests(c.Id, rule.Answers),
+                        requests = files.History.Requests(c.Id, rule.Answers,now,zone),
                         storageBlocked = rule.StorageBlocked(now), rule.AllowStorageUntil,
                         used, decision, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],
                         firstDay = files.History.FirstDay(c.Id, today), apps = rule.Apps ?? [], activity = files.History.Day(c.Id, today).Apps,
