@@ -33,6 +33,30 @@ internal static class InboxChecks
         check(db.Submit("b","time",null,start.AddMinutes(59))!=sent &&
             db.Submit("b","time",null,start.AddHours(1))==sent,"16 submissions per rolling hour with exact expiry");
 
+        var day=DateOnly.FromDateTime(start.Date);
+        for(int i=0;i<8;i++)db.Submit("c","site",$"pending{i}.example",start);
+        check(db.Submit("c","time",null,start.AddMinutes(1),day)==sent &&
+            db.Requests("c").Count(w=>w.Kind=="time")==1 && db.Requests("c").Length==9 &&
+            db.Submit("c","site","another.example",start.AddMinutes(2))!=sent &&
+            db.Submit("c","time",null,start.AddMinutes(3),day)!=sent,
+            "the worker's daily cutoff has space even when the child inbox is full");
+        string repeated=db.Requests("b").Single(w=>w.Status=="pending").Id;
+        check(db.Submit("b","time",null,start.AddMinutes(61),day)==sent &&
+            db.Submit("b","time",null,start.AddMinutes(62),day)!=sent &&
+            db.Requests("b").Single(w=>w.Status=="pending").Id==repeated &&
+            db.Timeline("b",device.Zone(),requestsOnly:true).Items.Count(e=>e.Event=="cutoff" && e.RequestId==repeated)==1,
+            "the cutoff reuses a pending time request and alerts the parent just once");
+        for(int batch=0;batch<2;batch++)
+        {
+            for(int i=0;i<8;i++)db.Submit("d","site",$"school{i}.test",start);
+            var answers=db.Requests("d").Where(w=>w.Status=="pending").ToDictionary(w=>w.Id,_=>new Outcome("declined",start));
+            db.RecordAnswers(new(1,new(){["d"]=files.LoadPolicy(device).Rules["mia"] with {Answers=answers}}));
+        }
+        check(db.Submit("d","time",null,start.AddMinutes(1))!=sent &&
+            db.Submit("d","time",null,start.AddMinutes(1),day)==sent &&
+            db.Requests("d").Single(w=>w.Status=="pending").Kind=="time",
+            "the worker can request time after the child reaches the hourly submission limit");
+
         db.Submit("mia","site","keep.test",start);
         var pending=db.Requests("mia").Single();
         for(int i=1;i<=33;i++)

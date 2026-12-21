@@ -96,6 +96,8 @@ static class Mutations
         ("History.cs","OrderByDescending(kv => kv.Value)","OrderBy(kv => kv.Value)"),
         ("History.cs","transaction.Commit();",";"),
         ("Requests.cs","updated <= $now-900","updated < $now-900"),
+        ("Requests.cs","kind='time' AND status='pending'","kind='app' AND status='pending'"),
+        ("Requests.cs","timeId,\"cutoff\",now","timeId,\"requested\",now"),
         ("Requests.cs","reminders=reminders+1","reminders=reminders"),
         ("Requests.cs","updated=$now","updated=updated"),
         ("Requests.cs","created > $now-3600","created >= $now-3600"),

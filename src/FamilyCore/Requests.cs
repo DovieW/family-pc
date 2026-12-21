@@ -106,7 +106,27 @@ public sealed partial class History
             cmd.Parameters.AddWithValue("$c",child);
             cmd.Parameters.AddWithValue("$d",DayKey(cutoff.Value));
             if(cmd.ExecuteNonQuery()!=1)return "Already checked today.";
+            // The PC has one automatic event per local day. It must work at
+            // cutoff even when the child has reached either submission cap.
+            // Reuse their existing time request without resetting reminder timing.
             cmd.Parameters.Clear();
+            cmd.CommandText="SELECT id FROM requests WHERE child=$c AND kind='time' AND status='pending'";
+            cmd.Parameters.AddWithValue("$c",child);
+            string? existing=cmd.ExecuteScalar() as string;
+            string timeId=existing??Guid.NewGuid().ToString("N");
+            if(existing==null)
+            {
+                cmd.CommandText="""
+                    INSERT INTO requests(id,child,kind,target,created,updated)
+                    VALUES($id,$c,'time','',$now,$now)
+                    """;
+                cmd.Parameters.AddWithValue("$id",timeId);
+                cmd.Parameters.AddWithValue("$now",now.ToUnixTimeSeconds());
+                cmd.ExecuteNonQuery();
+            }
+            RequestEvent(cmd,child,timeId,"cutoff",now);
+            tx.Commit();
+            return RequestSent;
         }
         var id=Guid.NewGuid().ToString("N");
         cmd.CommandText = kind == "remind" ? """
@@ -125,7 +145,7 @@ public sealed partial class History
         cmd.Parameters.AddWithValue("$now", now.ToUnixTimeSeconds());
         int changed = cmd.ExecuteNonQuery();
         if(changed==1)RequestEvent(cmd,child,kind=="remind"?target:id,
-            kind=="remind"?"reminded":cutoff.HasValue?"cutoff":"requested",now);
+            kind=="remind"?"reminded":"requested",now);
         tx.Commit();
         if (kind == "remind") return changed == 1 ? "Reminder sent." : "Wait 15 minutes between reminders or check the reply.";
         return changed == 1 ? RequestSent : "Check pending requests before asking again.";
