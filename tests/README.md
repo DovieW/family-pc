@@ -53,10 +53,15 @@ playwright-cli -s=family-phone run-code --filename=tests/dashboard.js
 # Start a separate fictional showcase on 5093 before the next test.
 playwright-cli -s=family-phone goto http://127.0.0.1:5093
 playwright-cli -s=family-phone run-code --filename=tests/family.js
+# Use a separate fresh showcase for independent switch checks.
+playwright-cli -s=family-phone goto http://127.0.0.1:5095
+playwright-cli -s=family-phone run-code --filename=tests/family-switches.js
 playwright-cli -s=family-phone close
 python3 -B tests/gallery/build.py screens
 ```
 
 3. The builder accepts only the 145 named PNGs. It also creates per-interface Markdown pages for browsing the pictures in GitHub. It writes a searchable gallery and a self-contained ZIP under `artifacts/screenshots/gallery`. To exercise search, rendering, navigation and responsive layouts, serve that folder alone with `python3 -m http.server 5096 --bind 127.0.0.1 --directory artifacts/screenshots/gallery`. In another terminal, open that URL in the isolated browser and run `playwright-cli -s=family-gallery run-code --filename=tests/gallery/check.js` with the same session name. Verify the returned count and close the browser. Stop the temporary servers with Ctrl+C.
 
-For Chromium, repeat both dashboard exercises with a fresh showcase per suite. The family workflow records 21 screens in `artifacts/screenshots/family` and tests profiles, schedules, budgets, both Together charging choices, messages, notifications and selective restore. Use `?skipShots=1` to rerun the family interaction checks without screenshot styling. WebKit writes to `artifacts/screenshots/v2-wk` and Chromium writes to `artifacts/screenshots/v2`. The extra views use `artifacts/screenshots/extras`. Use a physical phone for certificate trust, actual installation, notifications and LAN behavior. Keep genuine household screenshots and deployment data outside this gallery.
+The [family switch test](family-switches.js) and Windows desktop checks save 21 combinations. They start with everything off, turn off each of the 18 child features and household restore independently, then turn everything back on. Both compare the whole plan after each save, including the other child's definitions.
+
+For Chromium, repeat the dashboard exercises with a fresh showcase per suite. The family workflow records 21 screens in `artifacts/screenshots/family` and tests profiles, schedules, budgets, both Together charging choices, messages, notifications and selective restore. Use `?skipShots=1` to rerun the family interaction checks without screenshot styling. WebKit writes to `artifacts/screenshots/v2-wk` and Chromium writes to `artifacts/screenshots/v2`. The extra views use `artifacts/screenshots/extras`. Use a physical phone for certificate trust, actual installation, notifications and LAN behavior. Keep genuine household screenshots and deployment data outside this gallery.

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using FamilyCompanion;
 using FamilyPC;
 using WindowControl=System.Windows.Forms.Control;
@@ -21,6 +23,46 @@ internal static class ViewsChecks
         Expect(button.Enabled,starts+" disabled");
         button.PerformClick();
         Application.DoEvents();
+    }
+
+    private static void CheckFamilySwitches(Files parent)
+    {
+        var files=new Files(Directory.CreateDirectory(parent.PathOf("family-switches")).FullName);
+        Demo.Create(files,true);
+        var device=files.LoadDevice();
+        JsonNode Read()=>JsonSerializer.SerializeToNode(files.LoadPolicy(device).Plan,Files.Json)!;
+        static JsonNode Flags(JsonNode plan)=>plan["children"]!["mia"]!["features"]!;
+        var labels=new Dictionary<string,string>
+        {
+            ["profiles"]="Named profiles",["schedule"]="Weekly schedule",["vacation"]="Vacation dates",
+            ["budgets"]="Category budgets",["exemptions"]="Exemptions",["shared"]="Shared cap or extra time",
+            ["together"]="Together sessions",["messages"]="Parent messages",["wishlist"]="Wish list",
+            ["switchUser"]="Switch user",["timeline"]="Detailed timeline",["digest"]="Weekly digest",
+            ["askProfile"]="Request profiles",["askCategory"]="Request activity time",
+            ["askTogether"]="Request together sessions",["explanations"]="Request explanations",
+            ["simulator"]="Rule simulator",["reasons"]="Explain restrictions",["undo"]="Save settings for undo · All children"
+        };
+        var start=Read();
+        var expected=start.DeepClone();
+        using var desk=new FamilyDesk(files,"mia");
+        Show(desk);
+        desk.ShowPage(10);
+        foreach(var disabled in labels.Keys.Prepend("all").Append("none"))
+        {
+            var boxes=Find<CheckBox>(desk).ToDictionary(box=>box.Text);
+            Expect(boxes.Count==labels.Count,"all family settings in the Windows editor");
+            foreach(var (key,text) in labels)
+            {
+                var section=key=="undo"?expected:Flags(expected);
+                Expect(boxes[text].Checked==section[key]!.GetValue<bool>(),"reload feature "+key);
+                boxes[text].Checked=disabled!="all" && disabled!=key;
+                section[key]=boxes[text].Checked;
+            }
+            Hit(desk,"Save features");
+            Expect(JsonNode.DeepEquals(Read(),expected),"only selected switches changed with "+disabled+" disabled");
+        }
+        Expect(JsonNode.DeepEquals(start,Read()),"disabling and re-enabling preserves definitions and siblings");
+        Console.WriteLine("PASS 19 native family switches, including all off, independent changes and re-enabling");
     }
 
     private static void FamilyViews(Files parent,Device device,Policy policy,Action<Form,string> capture)
@@ -173,6 +215,7 @@ internal static class ViewsChecks
             capture(parent,"admin-compact");
         }
         FamilyViews(files,device,policy,capture);
+        CheckFamilySwitches(files);
         using(var calendar=new CalendarEditor(child.Name,rule,1,today))
         {
             Show(calendar);
