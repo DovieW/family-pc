@@ -69,6 +69,7 @@ The runner checks the original build and a clean recompilation of each target. I
 | [Hosting, joining and weekly totals](https://github.com/DovieW/family-pc/commit/5e646f8831c783c2652b16d3fcb53f9f1e0a2258) | 726 | 2 | 0 | 0 |
 | [Timers for profile-specific USB blocks](https://github.com/DovieW/family-pc/commit/67d45d4db5e231141bf96a20ee09b7f56d66f337) | 737 | 3 | 0 | 0 |
 | [Timers spanning profile changes in PC local time](https://github.com/DovieW/family-pc/commit/a3fd7d2a9894aad4c60d72cd12e5f3546c91f619) | 739 | 2 | 0 | 0 |
+| [Next profile, long vacations and skipped clock hours](https://github.com/DovieW/family-pc/commit/bbe34f1559b7ba2e1cf563a74956e33903c6007d) | 744 | 2 | 0 | 0 |
 
 In MT-005 the simulated provider kept returning HTTP 410 after the expiry case. That fixture problem prompted a check of what happens if the actual app posts the same address again. Both the original server and the browser reproduced the incorrect result. The test provider now accepts a new address and verifies delivery of the first event after unmuting. Only the product failure counts.
 
@@ -76,7 +77,9 @@ In the first family rules run, changing the participant eligibility check still 
 
 Review also found that a timed USB approval could leave storage blocked during Homework when Everyday allowed it. The [regression](../tests/Checks/ProfileAccessChecks.cs) reproduced it before the fix. A later surviving mutation showed a gap in that test. The added case grants USB at 13:50, starts Homework at 14:00 and checks the 14:05 expiration with the PC five hours behind UTC. This detects both a missing timer and a profile chosen in the wrong time zone. The unmodified code passed the new case, so it adds no finding.
 
-The runner now makes focused changes to the choice of participant, the funding source, calendar and permission boundaries, and weekly totals. All 741 changes in the latest run compiled. The two survivors have equivalent outcomes.
+A separate check found that the next change could disappear after a long vacation when the weekly schedule continued the same profile. The rule still applied at the right time. We corrected the preview and advance warning, then added [calendar cases](../tests/Checks/FamilyTimingChecks.cs) and five mutations. The tests caught all five. This finding also came from ordinary review.
+
+The runner now makes focused changes to the choice of participant, the funding source, calendar and permission boundaries, and weekly totals. All 746 changes in the latest run compiled. The two survivors have equivalent outcomes.
 
 - In `Control.TemporaryStorage`, a grant with exactly the same deadline either returns immediately or sets the deadline to its existing value. The regression tests also exercise shorter, longer and permanent approvals.
 - In `UpdateSettings.InWindow`, the explicit equality case returns false before the comparison of start and end hours. The validator also rejects an equal start and end.
