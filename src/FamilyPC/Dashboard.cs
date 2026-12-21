@@ -102,6 +102,11 @@ public static class Dashboard
         app.UseRateLimiter();
         live.Map(app,device);
         app.MapGet("/api/history/{id}", (string id, DateOnly date) => control.HistoryFor(id, date));
+        app.MapGet("/api/events/{id}", (string id, DateOnly? from,DateOnly? to,long? before,string? search,bool? requests) =>
+        {
+            Guard.That(device.Children.Any(c=>c.Id==id),"Unknown child.");
+            return files.History.Timeline(id,device.Zone(),from,to,before,search,requests??false);
+        });
         app.MapGet("/api/home", () => control.Dashboard());
         app.MapGet("/api/options", () => new { child = OptionsCatalog.Child, computer = OptionsCatalog.Computer });
         app.MapPost("/api/children/{id}", (string id, Change input) =>

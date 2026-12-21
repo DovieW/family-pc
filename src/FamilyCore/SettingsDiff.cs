@@ -41,6 +41,21 @@ public static class SettingsDiff
             var after=ProfileSettings.From(proposed.Rules[id]);
             Switches(id,before.Options,after.Options,OptionsCatalog.Child);
             Compare(id,"Idle lock",Idle(before.Options.IdleLockMinutes),Idle(after.Options.IdleLockMinutes));
+            Compare(id,"Last idle lock duration",Idle(before.Options.SavedIdleMinutes),Idle(after.Options.SavedIdleMinutes));
+            Compare(id,"Count time",before.Options.Accounting,after.Options.Accounting);
+            Compare(id,"Inactivity",Idle(before.Options.InactiveMinutes),Idle(after.Options.InactiveMinutes));
+            Compare(id,"Warning lead time",Idle(before.Options.WarningMinutes),Idle(after.Options.WarningMinutes));
+            static string HoursFor(CalendarRules? schedule,string day) =>
+                schedule!=null && (schedule.Week.TryGetValue(day,out var p) || schedule.Dates.TryGetValue(day,out p))
+                    ? p.Minutes+" min · "+p.Describe() : "Use defaults";
+            static IEnumerable<string> Keys(CalendarRules? s) => s==null ? [] : s.Week.Keys.Concat(s.Dates.Keys);
+            foreach (var day in Keys(before.Schedule).Union(Keys(after.Schedule)).Order())
+                Compare(id,day,HoursFor(before.Schedule,day),HoursFor(after.Schedule,day));
+            foreach (var name in before.InternetApps!.Union(after.InternetApps!).Order())
+                Compare(id,"Internet · "+name,Toggle(before.InternetApps!.Contains(name)),Toggle(after.InternetApps!.Contains(name)));
+            static string Cap(ProfileSettings s,string name)=>s.SiteLimits!.TryGetValue(name,out int n) ? n+" min" : "No limit";
+            foreach (var name in before.SiteLimits!.Keys.Union(after.SiteLimits!.Keys).Order())
+                Compare(id,"Site limit · "+name,Cap(before,name),Cap(after,name));
             Compare(id,"Weekdays",Hours(before.School),Hours(after.School));
             Compare(id,"Weekends",Hours(before.Weekend),Hours(after.Weekend));
             Compare(id,"Block USB storage",Toggle(before.BlockStorage),Toggle(after.BlockStorage));

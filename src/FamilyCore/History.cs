@@ -47,6 +47,8 @@ public sealed partial class History(string path)
             """;
         cmd.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(current, Files.Json));
         cmd.ExecuteNonQuery();
+        cmd.Parameters.Clear();
+        MigrateHistory(cmd);
         cmd.CommandText = """
             INSERT INTO activity (child,day,hour,app,seconds) VALUES($child,$day,$hour,$app,$seconds)
             ON CONFLICT(child,day,hour,app) DO UPDATE SET seconds=seconds+excluded.seconds

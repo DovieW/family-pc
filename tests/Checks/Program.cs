@@ -189,6 +189,7 @@ try
     MutationRegressions.Run(dir.FullName,Check);
     Boundaries.Run(dir.FullName,Check);
     InboxChecks.Run(dir.FullName,Check);
+    CalendarChecks.Run(dir.FullName,Check);
     await ChromeChecks.Run(dir.FullName,Check);
     ReadOnlyHistory.Run(dir.FullName,Check);
     if (!mutant) await Network.Test(files,device,Check);

@@ -3,30 +3,35 @@ using Microsoft.Data.Sqlite;
 namespace FamilyPC;
 
 public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset Created,
-    DateTimeOffset Updated, int Reminders, string Status)
+    DateTimeOffset Updated, int Reminders, string Status, string? Note = null)
 {
     public string Description() => Kind switch
     {
         "time" => "15 more minutes today",
         "site" => "Open " + Target,
-        "app" => "Remove the app limit for " + Target,
+        "app" => "Use " + Target,
+        "internet" => "Connect " + Target + " to the internet",
         "install" => "Ask an adult to install " + Target,
         "usb" => "Use removable storage for 15 minutes",
         _ => throw new InvalidDataException("Unsupported request.")
     };
 
-    public Change Approval(int revision) => Kind switch
+    public Change Approval(int revision, string? duration=null, int? minutes=null) => Kind switch
     {
-        "time" => new(revision, "bonus", Minutes:15),
+        "time" => new(revision, "bonus", Minutes:minutes ?? 15),
+        "site" or "app" or "internet" when duration!="permanent" =>
+            new(revision,"grant",Mode:Kind,Key:Target,Duration:duration,Minutes:minutes),
+        "internet" => new(revision,"internet",App:Target,Paused:false),
         "site" => new(revision, "addSite", Site:Target),
         "app" => new(revision, "app", App:Target),
-        "usb" => new(revision, "usb", Minutes:15),
+        "usb" when duration=="permanent" => new(revision,"usb",Paused:false),
+        "usb" => new(revision, "usb", Minutes:minutes ?? 15,Duration:duration),
         "install" => new(revision, "manual"),
         _ => throw new InvalidDataException("Unsupported request.")
     };
 }
 
-public record Outcome(string Status, DateTimeOffset At);
+public record Outcome(string Status, DateTimeOffset At, string? Note = null);
 public record ChildMessage(string? Program, string? Kind = null, string? Value = null, bool Panel = false, bool ShareReady = false);
 public record ChildView(string Name, bool Enforce, string Reason, int Remaining, string Start, string End,
     string WebMode, string[] Approved, string[] Blocked, Dictionary<string,int> Apps,
@@ -53,8 +58,11 @@ public sealed partial class History
         if (!File.Exists(path)) return [];
         using var db = Open(false);
         using var cmd = db.CreateCommand();
-        cmd.CommandText = """
-            SELECT id,kind,target,created,updated,reminders,status FROM requests WHERE child=$child
+        cmd.CommandText="PRAGMA user_version";
+        bool archive=Convert.ToInt64(cmd.ExecuteScalar())>=2;
+        var reply=archive?"(SELECT note FROM timeline WHERE request_id=requests.id ORDER BY seq DESC LIMIT 1)":"NULL";
+        cmd.CommandText = $"""
+            SELECT id,kind,target,created,updated,reminders,status,{reply} FROM requests WHERE child=$child
             ORDER BY (status='pending') DESC, updated DESC LIMIT 25
             """;
         cmd.Parameters.AddWithValue("$child", child);
@@ -66,18 +74,18 @@ public sealed partial class History
             var answer = answers?.GetValueOrDefault(id);
             list.Add(new(id,reader.GetString(1),reader.GetString(2),DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(3)),
                 answer?.At ?? DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(4)),reader.GetInt32(5),
-                answer?.Status ?? reader.GetString(6)));
+                answer?.Status ?? reader.GetString(6), answer?.Note ?? (reader.IsDBNull(7)?null:reader.GetString(7))));
         }
         return list.ToArray();
     }
 
     // Called only by the PC worker. The account comes from its dedicated local pipe.
-    public string Submit(string child, string kind, string? input, DateTimeOffset now)
+    public string Submit(string child, string kind, string? input, DateTimeOffset now, DateOnly? cutoff=null)
     {
         string target = kind switch
         {
             "time" or "usb" => "",
-            "app" => Guard.App(input ?? ""),
+            "app" or "internet" => Guard.App(input ?? ""),
             "site" => Guard.Domain(input ?? ""),
             "install" when !string.IsNullOrWhiteSpace(input) && input.Length <= 60 &&
                 input.All(c => char.IsLetterOrDigit(c) || " ._+-".Contains(c)) => input.Trim(),
@@ -86,6 +94,18 @@ public sealed partial class History
         };
         using var db = Open(true);
         using var cmd = db.CreateCommand();
+        using var tx=db.BeginTransaction();
+        cmd.Transaction=tx;
+        if(cutoff.HasValue)
+        {
+            Guard.That(kind=="time","Only time can be requested at cutoff.");
+            cmd.CommandText="INSERT OR IGNORE INTO cutoff(child,day) VALUES($c,$d)";
+            cmd.Parameters.AddWithValue("$c",child);
+            cmd.Parameters.AddWithValue("$d",DayKey(cutoff.Value));
+            if(cmd.ExecuteNonQuery()!=1)return "Already checked today.";
+            cmd.Parameters.Clear();
+        }
+        var id=Guid.NewGuid().ToString("N");
         cmd.CommandText = kind == "remind" ? """
             UPDATE requests SET reminders=reminders+1, updated=$now
             WHERE id=$target AND child=$child AND status='pending' AND updated <= $now-900
@@ -95,12 +115,15 @@ public sealed partial class History
             WHERE (SELECT count(*) FROM requests WHERE child=$child AND status='pending') < 8
               AND (SELECT count(*) FROM requests WHERE child=$child AND created > $now-3600) < 16
             """;
-        cmd.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("N"));
+        cmd.Parameters.AddWithValue("$id", id);
         cmd.Parameters.AddWithValue("$child", child);
         cmd.Parameters.AddWithValue("$kind", kind);
         cmd.Parameters.AddWithValue("$target", target);
         cmd.Parameters.AddWithValue("$now", now.ToUnixTimeSeconds());
         int changed = cmd.ExecuteNonQuery();
+        if(changed==1)RequestEvent(cmd,child,kind=="remind"?target:id,
+            kind=="remind"?"reminded":cutoff.HasValue?"cutoff":"requested",now);
+        tx.Commit();
         if (kind == "remind") return changed == 1 ? "Reminder sent." : "Wait 15 minutes between reminders or check the reply.";
         return changed == 1 ? RequestSent : "Check pending requests before asking again.";
     }
@@ -112,17 +135,17 @@ public sealed partial class History
         using var transaction = db.BeginTransaction();
         using var cmd = db.CreateCommand();
         cmd.Transaction = transaction;
-        cmd.CommandText = "UPDATE requests SET status=$status,updated=$at WHERE child=$child AND id=$id AND status='pending'";
         foreach (var (child,rule) in policy.Rules)
         {
             foreach (var (id,answer) in rule.Answers ?? [])
             {
+                cmd.CommandText="UPDATE requests SET status=$status,updated=$at WHERE child=$child AND id=$id AND status='pending'";
                 cmd.Parameters.Clear();
                 cmd.Parameters.AddWithValue("$child",child);
                 cmd.Parameters.AddWithValue("$id",id);
                 cmd.Parameters.AddWithValue("$status",answer.Status);
                 cmd.Parameters.AddWithValue("$at",answer.At.ToUnixTimeSeconds());
-                cmd.ExecuteNonQuery();
+                if(cmd.ExecuteNonQuery()==1)RequestEvent(cmd,child,id,answer.Status,answer.At,answer.Note);
             }
         }
         transaction.Commit();

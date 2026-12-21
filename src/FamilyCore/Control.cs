@@ -8,7 +8,8 @@ public record Phone(string Id, string Hash, DateTimeOffset Paired, DateTimeOffse
 public record PairRequest(string Code);
 public record Change(int Revision, string Action, bool? Paused = null, int? Minutes = null,
     Plan? School = null, Plan? Weekend = null, string? Site = null, string? App = null, string? Mode = null, string? RequestId = null,
-    ChildOptions? Options = null, ComputerOptions? Computer = null);
+    ChildOptions? Options = null, ComputerOptions? Computer = null,
+    string? Key = null, DayPlan? Day = null, string? Duration = null, string? Note = null);
 public sealed class StalePolicyException : Exception;
 
 public sealed class Pairings(Files files, TimeProvider clock)
@@ -73,7 +74,9 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             var policy = files.LoadPolicy(device);
             if (policy.Revision != change.Revision) throw new StalePolicyException();
             if (!policy.Rules.TryGetValue(id, out var rule)) throw new InvalidDataException("Unknown profile.");
-            var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+            var now=clock.GetUtcNow();
+            var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+            if (rule.Grants!=null) rule=rule with { Grants=rule.Active(now) };
             var invalid = new InvalidDataException("Check this change and try again.");
             bool answering = change.Action is "approve" or "decline";
             if (answering)
@@ -81,25 +84,64 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 var request = files.History.Requests(id, rule.Answers)
                     .FirstOrDefault(r => r.Id == change.RequestId && r.Status == "pending") ?? throw invalid;
                 var accept = change.Action == "approve";
+                var note=change.Note?.Trim();
+                Guard.That(note==null || note.Length<=200 && !note.Any(char.IsControl),"Use a short reply up to 200 characters.");
                 var answers = (rule.Answers ?? []).OrderByDescending(kv => kv.Value.At).Take(31).ToDictionary();
-                answers[request.Id] = new(accept ? request.Kind == "install" ? "adult needed" : "approved" : "declined", clock.GetUtcNow());
+                answers[request.Id] = new(accept ? request.Kind == "install" ? "adult needed" : "approved" : "declined", now, note);
                 rule = rule with { Answers = answers };
                 // A pending 15-minute request may predate a permanent grant.
                 // Record the answer without shortening access an adult already allowed.
                 bool alreadyAllowed = request.Kind == "usb" && !rule.BlockStorage;
-                change = accept && !alreadyAllowed ? request.Approval(change.Revision) : new(change.Revision,"manual");
+                change = accept && !alreadyAllowed ? request.Approval(change.Revision,change.Duration,change.Minutes) : new(change.Revision,"manual");
             }
             var blocked = rule.BlockedSites ?? [];
             var apps = new Dictionary<string,int>(rule.Apps ?? []);
             if (change.Action == "app")
             {
                 string key = Guard.App(change.App ?? "");
+                rule=rule.Without("app",key);
                 if (change.Minutes is int minutes) apps[key] = minutes;
                 else apps.Remove(key);
             }
+            if(change.Action is "addSite" or "blockSite" or "removeSite" or "unblockSite" or "siteLimit")
+                rule=rule.Without("site",Guard.Domain(change.Site ?? ""));
+            Rule Permission()
+            {
+                string kind=change.Mode ?? "";
+                string target=Grant.Normalize(kind,change.Key ?? "");
+                if(change.Action=="revoke")return rule.Without(kind,target);
+                if (kind is "chromeRecovery" or "companionRecovery")
+                    Guard.That(change.Duration is null or "minutes" && (change.Minutes??30)<=60,"Use a recovery override of up to one hour.");
+                return rule.Permit(kind,target,Grant.Expiration(now,zone,change.Duration,change.Minutes),now);
+            }
+            Rule Internet()
+            {
+                string name=Guard.App(change.App??"");
+                var allowed=rule.Network.ToHashSet();
+                if(change.Paused??throw invalid) allowed.Remove(name);else allowed.Add(name);
+                return rule.Without("internet",name) with {InternetApps=[..allowed.Order(StringComparer.Ordinal)]};
+            }
+            Rule Limit()
+            {
+                var limits=new Dictionary<string,int>(rule.DomainLimits);
+                string domain=Guard.Domain(change.Site??"");
+                if(change.Minutes is int n) limits[domain]=n;else limits.Remove(domain);
+                return rule with {SiteLimits=limits};
+            }
+            Rule Options()
+            {
+                var options=change.Options??throw invalid;
+                if(rule.Controls.IdleLockMinutes>0 && options.IdleLockMinutes==0)
+                    options=options with {SavedIdleMinutes=rule.Controls.IdleLockMinutes};
+                return rule with {Options=options};
+            }
             policy.Rules[id] = change.Action switch
             {
-                "options" => rule with { Options = change.Options ?? throw invalid },
+                "options" => Options(),
+                "calendar" => rule with {Schedule=rule.Calendar.Edit(change.Key??"",change.Day)},
+                "grant" or "revoke" => Permission(),
+                "internet" => Internet(),
+                "siteLimit" => Limit(),
                 "computer" when change.Computer != null => rule,
                 "pause" => rule with { Paused = change.Paused ?? throw invalid },
                 "bonus" when change.Minutes is 15 or 30 or 60 => rule with
@@ -111,7 +153,8 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 "schedule" => rule with { School = change.School ?? throw invalid, Weekend = change.Weekend ?? throw invalid },
                 "app" => rule with { Apps = apps },
                 "manual" when answering => rule,
-                "usb" when change.Minutes is 15 => rule with { BlockStorage=true, AllowStorageUntil=clock.GetUtcNow().AddMinutes(15) },
+                "usb" when change.Minutes is >=1 and <=1440 || change.Duration=="today" =>
+                    !rule.BlockStorage ? rule : rule with { AllowStorageUntil=Grant.Expiration(now,zone,change.Duration,change.Minutes) },
                 "usb" when change.Paused.HasValue => rule with { BlockStorage=change.Paused.Value, AllowStorageUntil=null },
                 "webMode" => rule with { WebMode = change.Mode ?? throw invalid },
                 "shareMode" => rule with { ShareMode = change.Mode ?? throw invalid },
@@ -174,13 +217,15 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 {
                     var rule = policy.Rules[c.Id];
                     var used = usage.Seconds(c.Id, today);
-                    var decision = rule.At(local.DateTime, used);
+                    var decision = rule.At(local.DateTime, used, now);
                     var reading = fresh ? usage.Now.GetValueOrDefault(c.Id) : null;
                     if (demo && decision.Reason != "available") reading = new Reading("locked", "preview");
                     if (!rule.Controls.Activity && reading?.App != null) reading = reading with { App=null };
                     return new
                     {
-                        c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused, rule.ShareMode, options = rule.Controls,
+                        c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
+                        schedule=rule.Calendar, nextHours=rule.NextHours(local.DateTime), grants=rule.Active(now),
+                        internetApps=rule.Network, siteLimits=rule.DomainLimits, rule.ShareMode, options = rule.Controls,
                         requests = files.History.Requests(c.Id, rule.Answers),
                         storageBlocked = rule.StorageBlocked(now), rule.AllowStorageUntil,
                         used, decision, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],

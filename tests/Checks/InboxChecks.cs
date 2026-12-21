@@ -55,7 +55,7 @@ internal static class InboxChecks
             recent.Skip(1).All(w=>w.Status=="declined"),"keep old pending requests ahead of the latest 24 decisions");
         check(files.LoadPolicy(device).Rules["mia"].Answers?.Count==32 && recent[^1].Target=="later10.test",
             "bound the decision cache while retaining request history");
-        control.Apply("mia",new(34,"approve",RequestId:pending.Id));
+        control.Apply("mia",new(34,"approve",RequestId:pending.Id,Duration:"permanent"));
         check(files.LoadPolicy(device).Rules["mia"].Sites.Contains("keep.test"),"an older pending website can still be approved");
         clock.Time=clock.Time.AddHours(2);
         db.Submit("mia","usb",null,clock.Time);

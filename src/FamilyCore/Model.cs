@@ -47,16 +47,19 @@ public sealed record Plan(int Minutes, string Start, string End)
     public bool Includes(TimeOnly time) => time >= ToTime(Start) && time < ToTime(End);
 }
 
-public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused = false,
+public sealed partial record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused = false,
     DateOnly? BonusDate = null, int BonusMinutes = 0, string WebMode = "approved",
     string[]? BlockedSites = null, Dictionary<string,int>? Apps = null,
     bool BlockStorage = true, DateTimeOffset? AllowStorageUntil = null, Dictionary<string,Outcome>? Answers = null,
-    string ShareMode = "signin", ChildOptions? Options = null)
+    string ShareMode = "signin", ChildOptions? Options = null,
+    CalendarRules? Schedule = null, string[]? InternetApps = null, Dictionary<string,int>? SiteLimits = null,
+    Grant[]? Grants = null)
 {
     [JsonIgnore] public ChildOptions Controls => Options ?? ChildOptions.Defaults;
     public void Validate()
     {
         Controls.Validate();
+        ValidateControls();
         Guard.That(Answers == null || Answers.Count <= 32 && Answers.All(kv =>
             Guid.TryParseExact(kv.Key,"N",out _) && kv.Value.Status is "approved" or "declined" or "adult needed"),
             "Invalid request status.");
@@ -76,19 +79,9 @@ public sealed record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused
 
     public bool StorageBlocked(DateTimeOffset now) => BlockStorage && !(AllowStorageUntil > now);
 
-    public Decision At(DateTime local, int used)
-    {
-        var plan = local.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? Weekend : School;
-        int bonus = DateOnly.FromDateTime(local) == BonusDate ? BonusMinutes : 0;
-        int budget = Math.Min(1440, plan.Minutes + bonus);
-        int left = Math.Max(0, budget * 60 - used);
-        string reason = Paused ? "paused" : Controls.Hours && !plan.Includes(TimeOnly.FromDateTime(local)) ? "schedule"
-            : Controls.Activity && Controls.DailyLimit && left == 0 ? "limit" : "available";
-        return new(reason, left, budget, bonus, plan);
-    }
 }
 
-public sealed record Decision(string Reason, int Remaining, int Budget, int Bonus, Plan Plan);
+public sealed record Decision(string Reason, int Remaining, int Budget, int Bonus, Plan Plan, TimeWindow[]? Windows = null);
 public sealed record Policy(int Revision, Dictionary<string, Rule> Rules, ComputerOptions? Computer = null)
 {
     [JsonIgnore] public ComputerOptions Checks => Computer ?? ComputerOptions.Defaults;

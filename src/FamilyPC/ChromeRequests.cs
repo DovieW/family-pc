@@ -36,6 +36,7 @@ public static class ChromeRequests
         Rule rule, Decision decision, DateTimeOffset now)
     {
         var request = Parse(data);
+        rule=rule.Effective(now);
         var controls = rule.Controls;
         var options = new ChromeOptions(controls.ChromeRequests && controls.Requests,
             controls.CanAsk("time"), controls.CanAsk("site"), controls.CanAsk("remind"),
