@@ -24,13 +24,22 @@ public sealed record InternetRule(string Sid,Guid Layer,string? Path)
     }
 }
 
+// Each key is generated at insertion and BFE returns the matching runtime ID.
+// A different filter or a stale registration cannot pass a same-count check.
+internal sealed record FilterReceipt(Guid Key,ulong Id,Guid Layer,uint Action,uint Conditions,bool Enabled)
+{
+    internal static bool Matches(IReadOnlyList<FilterReceipt> expected,IReadOnlyList<FilterReceipt> installed) =>
+        expected.Count==installed.Count && expected.All(e=>e.Enabled && e.Id!=0) &&
+        expected.DistinctBy(e=>e.Key).Count()==expected.Count && expected.ToHashSet().SetEquals(installed);
+}
+
 // Windows x64 SDK types from fwpmtypes.h. A soft permit only exempts an
 // application from our own default block. Windows Firewall keeps its own vote.
 [SupportedOSPlatform("windows")]
 internal static class InternetRules
 {
     private const string Library="fwpuclnt.dll";
-    private const uint Missing=0x80320007, Persistent=1, Permit=0x1002, Block=0x1001;
+    private const uint Missing=0x80320007, Persistent=1, Disabled=0x20, Permit=0x1002, Block=0x1001;
     private const uint ByteRange=1, AppBlob=12, Descriptor=14;
     private static readonly Guid Group=new("815932c9-9a80-48c5-85b5-d4015075b929");
     private static readonly Guid UserId=new("af043a0a-b34d-4f86-979c-c90371af6e66");
@@ -79,9 +88,9 @@ internal static class InternetRules
         if(result!=0)throw new Win32Exception(unchecked((int)result),"Windows internet policy result 0x"+result.ToString("X8"));
     }
 
-    private static List<Guid> Owned(IntPtr engine)
+    private static List<FilterReceipt> Owned(IntPtr engine)
     {
-        var keys=new List<Guid>();
+        var keys=new List<FilterReceipt>();
         Check(FwpmFilterCreateEnumHandle0(engine,IntPtr.Zero,out var cursor));
         try
         {
@@ -93,7 +102,10 @@ internal static class InternetRules
                     for(int i=0;i<count;i++)
                     {
                         var row=Marshal.PtrToStructure<Filter>(Marshal.ReadIntPtr(rows,i*IntPtr.Size));
-                        if(row.Group==Group)keys.Add(row.Key);
+                        if(row.Group!=Group)continue;
+                        Guard.That(Marshal.PtrToStringUni(row.Display.Name)==Name,"Another policy uses the Family PC sublayer.");
+                        keys.Add(new(row.Key,row.Id,row.Layer,row.Action.Type,row.Count,
+                            (row.Flags & (Persistent|Disabled))==Persistent));
                     }
                 }
                 finally {if(rows!=IntPtr.Zero)FwpmFreeMemory0(ref rows);}
@@ -104,7 +116,7 @@ internal static class InternetRules
         return keys;
     }
 
-    private static void Add(IntPtr engine,InternetRule entry,IntPtr name)
+    private static FilterReceipt Add(IntPtr engine,InternetRule entry,IntPtr name)
     {
         var descriptor=new RawSecurityDescriptor("O:SYG:SYD:(A;;0x1;;;"+entry.Sid+")");
         var data=new byte[descriptor.BinaryLength];
@@ -131,7 +143,8 @@ internal static class InternetRules
                 Action=new ActionValue{Type=entry.Allow?Permit:Block},
                 Weight=new Value{Type=ByteRange,Data=entry.Allow?15:0}
             };
-            Check(FwpmFilterAdd0(engine,filter,IntPtr.Zero,out _));
+            Check(FwpmFilterAdd0(engine,filter,IntPtr.Zero,out var id));
+            return new(filter.Key,id,filter.Layer,filter.Action.Type,filter.Count,true);
         }
         finally
         {
@@ -142,17 +155,17 @@ internal static class InternetRules
         }
     }
 
-    internal static bool Matches(ProgramNetwork[] profiles)
+    internal static bool Matches(FilterReceipt[] expected)
     {
         Check(FwpmEngineOpen0(IntPtr.Zero,10,IntPtr.Zero,IntPtr.Zero,out var engine));
-        try{return Owned(engine).Count==InternetRule.Plan(profiles).Count();}
+        try{return FilterReceipt.Matches(expected,Owned(engine));}
         finally{FwpmEngineClose0(engine);}
     }
 
     // The caller supplies validated, enrolled SIDs and locally reviewed paths.
     // Replace in one BFE transaction. Missing executables never result in a
     // broader permit. Remove only our dedicated sublayer on rollback.
-    internal static void Replace(ProgramNetwork[] profiles)
+    internal static FilterReceipt[] Replace(ProgramNetwork[] profiles)
     {
         Guard.That(LayoutMatches(),"Unsupported Windows network policy layout.");
         var entries=InternetRule.Plan(profiles).ToArray();
@@ -174,14 +187,16 @@ internal static class InternetRules
                     Guard.That(Marshal.PtrToStringUni(layer.Display.Name)==Name,"Unrecognized network policy owner.");
                 }
                 finally{FwpmFreeMemory0(ref existing);}
-                foreach(var id in Owned(engine)) Check(FwpmFilterDeleteByKey0(engine,id));
+                foreach(var old in Owned(engine)) Check(FwpmFilterDeleteByKey0(engine,old.Key));
                 if(entries.Length==0)Check(FwpmSubLayerDeleteByKey0(engine,Group));
             }
             else if(entries.Length!=0)
                 Check(FwpmSubLayerAdd0(engine,new Sublayer{Key=Group,Display=new Display{Name=name},Flags=Persistent,Weight=0x3000},IntPtr.Zero));
-            foreach(var entry in entries)Add(engine,entry,name);
+            var expected=entries.Select(entry=>Add(engine,entry,name)).ToArray();
             Check(FwpmTransactionCommit0(engine));
             opened=false;
+            Guard.That(FilterReceipt.Matches(expected,Owned(engine)),"Windows could not confirm the updated filters.");
+            return expected;
         }
         finally
         {

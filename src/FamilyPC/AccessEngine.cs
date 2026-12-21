@@ -24,7 +24,19 @@ public sealed record AccessIntent(Child Child,bool Launch,bool Internet,string[]
 
 internal sealed record LaunchRule(string Sid,string[] Blocked);
 internal sealed record AccessPlan(AccessIntent Intent,ProgramNetwork Internet,LaunchRule Launch,string[] UnknownLaunch,string[] UnknownInternet);
-public sealed record AccessReceipt(string Key,Protection Launch,Protection Internet);
+public sealed record AccessReceipt(string Key,Protection Launch,Protection Internet,DateTimeOffset CheckedAt)
+{
+    internal static AccessReceipt Current(AccessIntent intent,AccessReceipt? last,DateTimeOffset started,DateTimeOffset now)
+    {
+        if((now-(last?.CheckedAt??started)).TotalSeconds is < -5 or > 90)
+        {
+            var stale=Protection.Missing("The Windows policy check is stale. Confirm the running worker.");
+            return new(intent.Key,stale,stale,now);
+        }
+        return last!=null && last.Key==intent.Key?last:
+            new(intent.Key,Protection.Pending("Checking application policy"),Protection.Pending("Checking internet policy"),now);
+    }
+}
 
 [SupportedOSPlatform("windows")]
 public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine> log) : ServiceLoop(log)
@@ -34,16 +46,14 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
         {SingleReader=true,SingleWriter=true,FullMode=BoundedChannelFullMode.DropOldest});
     private volatile Dictionary<string,AccessReceipt> receipts=[];
     private string? lastNetwork,lastLaunch;
+    private FilterReceipt[] filters=[];
+    private readonly DateTimeOffset started=DateTimeOffset.UtcNow;
     private DateTimeOffset nextInventory,nextValidation,nextPolicyCheck,nextNetworkCheck;
     private string? lastCatalog;
 
     public void Submit(AccessIntent[] intents,bool inventory)=>latest.Writer.TryWrite(new(intents,inventory));
-    public AccessReceipt Read(AccessIntent intent)
-    {
-        var result=receipts.GetValueOrDefault(intent.Child.Id);
-        return result!=null && result.Key==intent.Key?result:
-            new(intent.Key,Protection.Pending("Checking application policy"),Protection.Pending("Checking internet policy"));
-    }
+    public AccessReceipt Read(AccessIntent intent) =>
+        AccessReceipt.Current(intent,receipts.GetValueOrDefault(intent.Child.Id),started,DateTimeOffset.UtcNow);
 
     // Keep potentially slow inventory and Windows policy work off the meter.
     // A superseded batch is discarded, never replayed after a newer decision.
@@ -71,7 +81,7 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
             {
                 log.LogWarning("Program configuration needs review ({Kind})",e.GetType().Name);
                 var state=Protection.Missing("Review the local program catalog and child accounts.");
-                receipts=batch.Profiles.ToDictionary(p=>p.Child.Id,p=>new AccessReceipt(p.Key,state,state));
+                receipts=batch.Profiles.ToDictionary(p=>p.Child.Id,p=>new AccessReceipt(p.Key,state,state,DateTimeOffset.UtcNow));
             }
         }
     }
@@ -95,16 +105,16 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
                 await Script("CheckRoster",stopping);
                 nextValidation=now.AddMinutes(5);
             }
-            if(lastNetwork!=key || (network.Length>0 && now>=nextNetworkCheck && !InternetRules.Matches(network)))
+            if(lastNetwork!=key || (network.Length>0 && now>=nextNetworkCheck && !InternetRules.Matches(filters)))
             {
                 if(network.Length>0)
                 {
                     Files.Write(owned,new {planned=now});
-                    InternetRules.Replace(network);
+                    filters=InternetRules.Replace(network);
                 }
                 else if(File.Exists(owned))
                 {
-                    InternetRules.Replace([]);
+                    filters=InternetRules.Replace([]);
                     File.Delete(owned);
                 }
                 lastNetwork=key;
@@ -150,7 +160,7 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
                 !catalog.Network ? Protection.Missing("Authorize per-account network rules on the PC.") :
                 p.UnknownInternet.Length>0 ? Protection.Missing("Blocked until reviewed on the PC · "+string.Join(", ",p.UnknownInternet.Take(5))) :
                 Protection.Applied($"IPv4 and IPv6 · {p.Internet.Allowed.Length} approved paths"+(p.Intent.Suspended?" · Chrome suspended":"")));
-            return new AccessReceipt(p.Intent.Key,launch,internet);
+            return new AccessReceipt(p.Intent.Key,launch,internet,DateTimeOffset.UtcNow);
         });
     }
 

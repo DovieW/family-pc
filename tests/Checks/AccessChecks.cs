@@ -34,6 +34,20 @@ internal static class AccessChecks
         }
         check(!InternetRule.Plan([]).Any() && InternetRule.Plan([new(c.Sid,[])]).All(i=>!i.Allow),
             "no filter for disabled profiles and no implicit internet exception");
+        FilterReceipt filter=new(Guid.NewGuid(),22,InternetRule.V4,0x1001,1,true);
+        FilterReceipt allow=new(Guid.NewGuid(),23,InternetRule.V4,0x1002,2,true);
+        check(FilterReceipt.Matches([filter,allow],[allow,filter]) &&
+            !FilterReceipt.Matches([filter,allow],[filter,filter]),"verify the set of Windows registrations independent of order");
+        foreach(var wrong in new[]{filter with {Key=Guid.NewGuid()},filter with {Id=33},filter with {Layer=InternetRule.V6},
+            filter with {Action=0x1002},filter with {Conditions=2},filter with {Enabled=false}})
+            check(!FilterReceipt.Matches([filter],[wrong]),"same count with different registration must be reconciled");
+        var now=DateTimeOffset.UtcNow;
+        var last=new AccessReceipt(blocked.Intent.Key,Protection.Applied("launch"),Protection.Applied("network"),now);
+        check(AccessReceipt.Current(blocked.Intent,last,now,now.AddSeconds(90))==last &&
+            AccessReceipt.Current(blocked.Intent,last,now,now.AddSeconds(91)).Internet.State=="unavailable" &&
+            AccessReceipt.Current(blocked.Intent,null,now,now.AddMinutes(3)).Launch.State=="unavailable" &&
+            AccessReceipt.Current(paused.Intent,last,now,now.AddSeconds(5)).Internet.State=="configured",
+            "never claim an old result for a stale worker or changed child controls");
         if(OperatingSystem.IsWindows())check(InternetRules.LayoutMatches(),"native WFP x64 layout");
     }
 }
