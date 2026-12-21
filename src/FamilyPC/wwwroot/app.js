@@ -46,7 +46,22 @@ function clock(value) {
 }
 const openings = d => d.windows?.length ? d.windows.map(hours).join(', ') : d.windows ? 'Closed' : hours(d.plan);
 const hours = p => clock(p.start) + ' – ' + clock(p.end);
-const dateTime = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+let stampFormat,stampZone,stampSuffix;
+function dateTime(value) {
+  const zone=data?.displayZone || data?.timeZone || 'UTC';
+  if(!stampFormat || stampZone!==zone) {
+    const options={dateStyle:'medium',timeStyle:'short',timeZone:zone};
+    try {
+      stampFormat=new Intl.DateTimeFormat(undefined,options);
+      stampSuffix='';
+    } catch {
+      stampFormat=new Intl.DateTimeFormat(undefined,{...options,timeZone:'UTC'});
+      stampSuffix=' UTC';
+    }
+    stampZone=zone;
+  }
+  return stampFormat.format(new Date(value))+stampSuffix;
+}
 function toast(text) {
   $('#toast').textContent = text;
   clearTimeout(toastTimer);

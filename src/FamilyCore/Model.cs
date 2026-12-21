@@ -10,6 +10,11 @@ public sealed record Child(string Id, string Name, string Sid);
 public sealed record Device(string Name, string Host, string Address, string TimeZone, bool Enforce, Child[] Children)
 {
     public TimeZoneInfo Zone() => TimeZoneInfo.FindSystemTimeZoneById(TimeZone);
+    public DateTime LocalTime(DateTimeOffset instant)=>TimeZoneInfo.ConvertTime(instant,Zone()).DateTime;
+    // The web dashboard uses IANA zone IDs. A fixed UTC offset would put
+    // older events on the wrong day across daylight-saving transitions.
+    internal string? BrowserZone()=>TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZone,out var iana)?
+        iana:Zone().HasIanaId?TimeZone:null;
 
     public void Validate()
     {

@@ -24,7 +24,7 @@ Start `dotnet run --project src/FamilyPC -c Release --no-build -- demo 5094` in 
 
 ```sh
 playwright-cli -s=family-demo open http://127.0.0.1:5094 --browser=chromium
-for suite in controls browser pwa viewer health alerts
+for suite in controls browser pwa viewer health alerts pc-time
 do
     playwright-cli -s=family-demo run-code --filename="tests/$suite.js"
 done

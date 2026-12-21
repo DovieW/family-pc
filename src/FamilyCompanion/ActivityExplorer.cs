@@ -78,7 +78,7 @@ internal sealed class ActivityExplorer:Form
                 string name=item.Kind switch {
                     "computer"=>"PC health","product"=>item.Child==""?"Shared computer":"Child profile",
                     _=>PermissionEditor.Caption(item.Kind)};
-                string time=item.At.LocalDateTime.ToString("g");
+                string time=device.LocalTime(item.At).ToString("g");
                 rows.Add(new(name,item.Event+(item.Target==""?"":" · "+item.Target),time,"",
                     $"{time}    {name}    {item.Event}\r\n{item.Target}\r\n{item.Note}".TrimEnd()));
             }
@@ -89,7 +89,7 @@ internal sealed class ActivityExplorer:Form
         {
             foreach(var visit in report.Visits)
             {
-                string time=visit.At.LocalDateTime.ToString("g");
+                string time=device.LocalTime(visit.At).ToString("g");
                 rows.Add(new(visit.Host,visit.Blocked?"Blocked":visit.Title??"Visited",time,Ui.Minutes(visit.Seconds),
                     time+"    "+visit.Host+"\r\n"+visit.Title+"\r\n"+visit.Url));
             }

@@ -30,6 +30,10 @@ internal static class MidnightChecks
         control.Apply("noah",new(1,"approve",RequestId:approved.Id,Note:"Enjoy!"));
         clock.Time=midnight;
         var home=JsonSerializer.SerializeToElement(control.Dashboard(),Files.Json);
+        check(home.GetProperty("displayZone").GetString()=="America/New_York" &&
+            device.LocalTime(midnight).Hour==0 && device.LocalTime(midnight.AddSeconds(-1)).Day==20 &&
+            device.LocalTime(DateTimeOffset.Parse("2026-06-21T04:00:00Z")).Hour==0,
+            "parent timestamps use the configured Windows time zone across winter and summer midnights");
         var list=home.GetProperty("children").EnumerateArray().Single(c=>c.GetProperty("id").GetString()=="mia")
             .GetProperty("requests").EnumerateArray();
         check(list.Single(w=>w.GetProperty("id").GetString()==old.Id).GetProperty("status").GetString()=="expired" &&

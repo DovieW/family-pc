@@ -4,7 +4,7 @@ namespace FamilyCompanion;
 
 internal sealed partial class AdminPanel
 {
-    private DateOnly Today()=>DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,device.Zone()).DateTime);
+    private DateOnly Today()=>DateOnly.FromDateTime(device.LocalTime(DateTimeOffset.UtcNow));
     private void Dialog(Func<Form> create,Func<Form,Change?>? read=null)
     {
         refresh.Stop();
@@ -39,7 +39,7 @@ internal sealed partial class AdminPanel
             Ui.Window(form,"Family PC · Temporary access",new(708,380));
             form.MinimumSize=new(650,350);
             var list=Ui.List(("Permission",180),("Website or program",230),("Until",180));
-            Ui.Rows(list,items.Select((p,i)=>(i.ToString(),new[]{PermissionEditor.Caption(p.Kind),p.Target,p.Until.LocalDateTime.ToString("g")})));
+            Ui.Rows(list,items.Select((p,i)=>(i.ToString(),new[]{PermissionEditor.Caption(p.Kind),p.Target,device.LocalTime(p.Until).ToString("g")})));
             var cancel=Ui.Button("Done",form.Close);
             form.CancelButton=cancel;
             form.Controls.Add(Ui.Stack(2,Ui.Text(people.Text+" · Temporary access",17,true),
@@ -113,7 +113,7 @@ internal sealed partial class AdminPanel
             string filter=programSearch.Text.Trim();
             Ui.Rows(programs,items.Where(p=>p.Item2.Any(s=>s.Contains(filter,StringComparison.OrdinalIgnoreCase))));
             inventoryStatus.Text=!result.Enabled?"Program inventory is disabled in PC options.":snapshot==null?"Waiting for a Windows inventory report.":
-                $"Updated {snapshot.Updated.LocalDateTime:g}   ·   Select a linked program or executable to edit limits."+
+                $"Updated {device.LocalTime(snapshot.Updated):g}   ·   Select a linked program or executable to edit limits."+
                 (snapshot.Partial?"   Some entries are unavailable.":"");
         }
         catch(Exception){inventoryStatus.Text="Inventory unavailable. Check the worker report.";}

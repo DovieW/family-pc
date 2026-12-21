@@ -66,6 +66,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
 {
     private readonly object gate = new();
     private readonly TimeZoneInfo zone = device.Zone();
+    private readonly string? displayZone=device.BrowserZone();
 
     public void Apply(string id, Change change)
     {
@@ -219,7 +220,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             var applied = demo || (fresh && policy.Revision == usage.Revision);
             return new
             {
-                device.Name, device.TimeZone, device.Enforce, demo, local, health = fresh ? usage.Health : null,
+                device.Name, device.TimeZone, displayZone, device.Enforce, demo, local, health = fresh ? usage.Health : null,
                 policy.Revision, computer = policy.Checks, fresh, applied,
                 updated = demo ? now : usage.Updated == DateTimeOffset.MinValue ? (DateTimeOffset?)null : usage.Updated,
                 children = device.Children.Select(c =>

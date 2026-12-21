@@ -261,7 +261,7 @@ internal sealed partial class AdminPanel : Form
             var policy = files.LoadPolicy(device);
             var usage = files.LoadUsage();
             var now = DateTimeOffset.UtcNow;
-            var local = TimeZoneInfo.ConvertTime(now,device.Zone()).DateTime;
+            var local = device.LocalTime(now);
             var today = DateOnly.FromDateTime(local);
             var fresh = (now-usage.Updated).TotalSeconds is >= -5 and <= 35;
             selected=policy.Rules[Id]; revision=policy.Revision; checks=policy.Checks;
@@ -286,7 +286,7 @@ internal sealed partial class AdminPanel : Form
             int total = inbox.Count(x=>x.Wish.Status=="pending");
             tabs.Pages[1].Text=$"Requests ({total})";
             Ui.Rows(requests,inbox.Select(x=>(x.Child.Id+":"+x.Wish.Id,new[]{x.Child.Name,x.Wish.Description(),char.ToUpperInvariant(x.Wish.Status[0])+x.Wish.Status[1..],
-                x.Wish.Updated.LocalDateTime.ToString("g"),x.Wish.Reminders.ToString()})));
+                device.LocalTime(x.Wish.Updated).ToString("g"),x.Wish.Reminders.ToString()})));
             var time = selected.At(local,usage.Seconds(Id,today),now);
             var options=selected.Controls;
             webStatus.Text=options.Websites ? "Chrome and Edge  ·  " +
