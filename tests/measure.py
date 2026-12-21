@@ -7,9 +7,12 @@ import sys
 import time
 
 proc = Path("/proc") / str(int(sys.argv[1]))
-if b"demo" not in (proc / "cmdline").read_bytes().split(b"\0"):
-    raise SystemExit("Use the PID of a local Family PC demo.")
-client = HTTPConnection("127.0.0.1", 5077, timeout=5)
+args = (proc / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+# Match the executable's actual port so memory and response data come from the same process.
+port = int(args.pop()) if args[-1].isdigit() else 5077
+if len(args) < 2 or args[-1] not in (b"demo", b"showcase") or args[-2].rsplit(b"/", 1)[-1] not in (b"FamilyPC", b"FamilyPC.dll"):
+    raise SystemExit("Use the PID of a local Family PC demo or showcase.")
+client = HTTPConnection("127.0.0.1", port, timeout=5)
 headers = {"X-Family-PC": "1"}
 for batch in range(6):
     elapsed = []

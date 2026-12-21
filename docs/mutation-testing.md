@@ -1,14 +1,15 @@
 # What mutation testing actually found
 
-**3 distinct product bugs found and fixed through mutation testing.** The [machine-readable ledger](../tests/Mutations/findings.json) is the source of the count. It has one entry per underlying defect. Each entry points to the test commit that failed on the original production code and the fix that made it pass. The [regression cases](../tests/Checks/MutationRegressions.cs) use fictional profiles and a temporary SQLite database.
+**4 distinct product bugs found and fixed through mutation testing.** The [machine-readable ledger](../tests/Mutations/findings.json) is the source of the count. It has one entry per underlying defect. Each entry points to the test commit that failed on the original production code and the fix that made it pass. The [regression cases](../tests/Checks/MutationRegressions.cs) use fictional profiles and a temporary SQLite database.
 
 | ID | What prompted the check | Reproduced on the original program | Correction |
 | --- | --- | --- | --- |
 | MT-001 | Changing how elapsed time was rounded passed the old tests. | Four polls spanning 20 seconds recorded 18 seconds. A 15.001-second gap was charged as 15 seconds. | Validate the exact interval first and carry fractions within an active session. |
 | MT-002 | Changing date order and broadening the day query both passed. | The Thai calendar wrote 2569-12-21 for 2026-12-21. Reading under a Gregorian calendar hid activity and returned a future first day. | Use invariant Gregorian date keys throughout SQLite. |
 | MT-003 | A 14-minute USB grant passed a test for a 15-minute grant. | Approving a pending request after a permanent allowance replaced it with an expiring grant. | Record the approval and keep the permanent allowance. |
+| MT-004 | Changing permission extension and expiry boundaries passed the earlier checks. | Extending an active 15-minute website allowance to 30 minutes queued a false revocation alert. | Record one extension and advance the deadline together. See the [failing test](https://github.com/DovieW/family-pc/commit/660a57b65184329874bb004528a19b78b0c5d579) and [fix](https://github.com/DovieW/family-pc/commit/682db738b9016e924f9106e8a85a20da4e0cc688). |
 
-All three have a [failing reproduction](https://github.com/DovieW/family-pc/commit/3b293bfc3b4a333700154a1f1df9e854a7a5c21f) and [passing fix](https://github.com/DovieW/family-pc/commit/77aa28cec020c15cb71f9bc1190e44923fbc6e6e). The timing symptoms share a cause. A follow-up test for duplicate timestamps also belongs to MT-001. Ambiguous application suffixes were tightened as a precaution. The PC health refresh and service recovery fixes came from ordinary review. None of these add to the count.
+The first three have a [failing reproduction](https://github.com/DovieW/family-pc/commit/3b293bfc3b4a333700154a1f1df9e854a7a5c21f) and [passing fix](https://github.com/DovieW/family-pc/commit/77aa28cec020c15cb71f9bc1190e44923fbc6e6e). The timing symptoms share a cause. A follow-up test for duplicate timestamps also belongs to MT-001. Ambiguous application suffixes were tightened as a precaution. The PC health refresh and service recovery fixes came from ordinary review. None of these add to the count.
 
 ## Counting a finding
 
@@ -38,7 +39,7 @@ The runner checks the original build and a clean recompilation of each target. I
 
 ## Recorded runs on Linux
 
-| Run on December 20, 2026 | Detected | Survived | Did not compile | Timeout or runner error |
+| Run | Detected | Survived | Did not compile | Timeout or runner error |
 | --- | ---: | ---: | ---: | ---: |
 | [Initial tests](https://github.com/DovieW/family-pc/commit/c9faed83efab10e15e5243c8ebb435fe506cff2b) | 149 | 95 | 14 | 0 |
 | Expanded tests and three defect replays | 253 | 1 | 15 | 0 |
@@ -46,7 +47,13 @@ The runner checks the original build and a clean recompilation of each target. I
 | With Chrome requests, Incognito and URL list checks | 279 | 1 | 15 | 0 |
 | First pass with child, computer and repository controls | 317 | 3 | 15 | 0 |
 | Expanded settings and popup checks | 331 | 1 | 15 | 0 |
+| Version 2 settings, recovery, upgrades and four defect replays (Dec 21 UTC) | 422 | 2 | 20 | 0 |
 
-The operator set grew between runs. The last run detected 331 of 332 compilable changes. The settings pass added tests for a missing profile value in a complete roster and the enforcement flag of a disabled Chrome popup. These were coverage gaps. The original checks were correct. An ordinary review also found that Today could show the previous app until the next worker report after tracking was disabled. That fix is outside the ledger. A surviving change in an earlier Chrome run led to a stricter test distinguishing oversized messages from incomplete input. The original implementation passed that test, so the finding count stays at three. The remaining change replaces `StartHour < EndHour` with `StartHour <= EndHour`. It changes behavior only when the hours are equal, which the update settings validator rejects. The report keeps the survivor visible.
+The latest run includes upgrades, storage, recovery deadlines, browser reporting, alerts, schedule exceptions, the request ledger, timers and policy settings. Twenty edits could not compile. Both surviving changes produced equivalent decisions.
 
-The scope includes account rules, time, SQLite history, requests, app decisions, synthetic display transport and session timing, service failures and quiet windows. Linux additionally checks the close mode of temporary SQLite file handles. These results do not measure the Windows policy engine, desktop capture on real hardware, all application code, SwiftUI or browser coverage.
+- In `Control.TemporaryStorage`, a grant with exactly the same deadline either returns immediately or sets the deadline to its existing value. The regression tests also exercise shorter, longer and permanent approvals.
+- In `UpdateSettings.InWindow`, the explicit equality case returns false before the comparison of start and end hours. The validator also rejects an equal start and end.
+
+The runner keeps both survivors visible. The tests first caught a real premature USB expiry in MT-003. Preserving an already longer timed allowance, a stale activity label, and other issues found during ordinary code review are outside the mutation count.
+
+These targeted runs do not measure complete application coverage. In particular they do not run Windows policy enforcement, physical display sharing or browser interactions. The [pilot checklist](pilot.md) covers those separate checks.
