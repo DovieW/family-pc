@@ -6,12 +6,15 @@ Run from the checkout after the [release build and baseline checks](../README.md
 
 ```sh
 dotnet run --project tests/Checks -c Release --no-build -- --shared-clocks
+dotnet run --project tests/Checks -c Release --no-build -- --profile-clocks
 dotnet run --project tests/Checks -c Release --no-build -- --endurance 24
 dotnet run --project tests/Checks -c Release --no-build -- --endurance 744
 python3 -B tests/Mutations/audit.py
 ```
 
 The [shared countdown check](Checks/SharedClocks.cs) compares a slow second-by-second reference with the production countdown and metering logic for 4,096 seeded sessions with 2–12 participants. It varies the daily limits, prior use, cap reservations, availability of extra time and choice of payment. It runs alongside the ordinary checks and can also run by itself. The mutation runner uses the shorter boundary tests.
+
+The [profile calendar check](Checks/ProfileClocks.cs) places weekly, vacation and temporary assignments in 2,048 fictional calendars. It steps through each calendar in elapsed quarter hours and compares the current and next profile to the app's calculation. [Separate examples](Checks/FamilyTimingChecks.cs) check an exact timer, two vacation windows ending on different dates, a long vacation that runs into a weekly schedule and Sunday windows that repeat or disappear when clocks change.
 
 The two endurance commands simulate a day and 31 days respectively. They advance a test clock in five-second steps, persist real SQLite samples and read reports. Afterward they compare every day and every page of the timeline with the test clock, including the active profile, site, category, exempt seconds and shared cap charges. The simulator keeps sampling after a rule would stop access so it can check all 24 hours. No Windows session is locked. Results include simulated hours, measured wall time, CPU, handles and memory. For the historical mutation audit use a trusted checkout with complete Git history and restored packages. See the [counting rules](../docs/mutation-testing.md).
 

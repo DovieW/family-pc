@@ -143,40 +143,55 @@ public record ChildPlan(Features Features,Profile[] Profiles,Assignment[] Schedu
         if(!Features.Profiles)return null;
         var local=TimeZoneInfo.ConvertTime(now,zone).DateTime;
         var current=Pick(local,manual,now,out _);
-        var candidates=new SortedSet<DateTimeOffset>();
-        if(manual?.Until>now)candidates.Add(manual.Until);
-        var today=DateOnly.FromDateTime(local);
-        var anchor=manual?.Until>now?DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(manual.Until,zone).DateTime):today;
-        void Add(DateOnly date,int minutes)=>TimeWindow.Boundaries(candidates,date,minutes,zone);
-        foreach(var w in Schedule)
+        if(manual?.Until>now && manual.Profile==current?.Id)
         {
-            if(w.Vacation?!Features.Vacation:!Features.Schedule)continue;
-            var first=w.From>anchor?w.From.Value:anchor;
-            for(int i=0;i<=7 && first.DayNumber+i<=DateOnly.MaxValue.DayNumber;i++)
-            {
-                var day=first.AddDays(i);
-                if(w.Vacation ? day>w.To : w.Weekday!=day.DayOfWeek.ToString())continue;
-                Add(day,TimeWindow.Minute(w.Start)); Add(day,TimeWindow.Minute(w.End,true));
-            }
-            if(w.To>=anchor)
-            {
-                Add(w.To.Value,TimeWindow.Minute(w.End,true));
-                // A long vacation can hide the first eight days of the weekly cycle.
-                if(Features.Schedule)
-                    foreach(var weekly in Schedule.Where(x=>!x.Vacation))
-                    {
-                        var day=w.To.Value;
-                        while(day.DayOfWeek.ToString()!=weekly.Weekday)day=day.AddDays(1);
-                        Add(day,TimeWindow.Minute(weekly.Start));
-                        Add(day,TimeWindow.Minute(weekly.End,true));
-                    }
-            }
+            now=manual.Until;
+            local=TimeZoneInfo.ConvertTime(now,zone).DateTime;
+            var resumed=Pick(local,null,now,out _);
+            if(resumed?.Id!=current.Id)return new(now,resumed?.Name??"Everyday");
         }
-        foreach(var instant in candidates)
+        if(Schedule.Length==0 || !Features.Schedule && !Features.Vacation)return null;
+
+        // Between changes to the active vacation dates the same week repeats.
+        // Scan the rest of today and a full cycle after each change, including
+        // the day *after* an inclusive end. A skipped hour can hide an entire
+        // weekly window, so allow another cycle in zones with clock changes.
+        var first=DateOnly.FromDateTime(local);
+        var starts=new SortedSet<DateOnly>{first};
+        if(Features.Vacation)
+            foreach(var w in Schedule)
+                if(w.From is {} from && w.To is {} to && to>=first)
+                {
+                    if(from>first)starts.Add(from);
+                    starts.Add(to.AddDays(1));
+                }
+        var candidates=new SortedSet<DateTimeOffset>();
+        var scanned=first.DayNumber-1;
+        int cycle=zone.SupportsDaylightSavingTime?14:7;
+        foreach(var start in starts)
         {
-            if(instant<=now)continue;
-            var next=Pick(TimeZoneInfo.ConvertTime(instant,zone).DateTime,manual,instant,out _);
-            if(current?.Id!=next?.Id)return new(instant,next?.Name??"Everyday");
+            var last=Math.Min(start.DayNumber+cycle,DateOnly.MaxValue.DayNumber);
+            for(int n=Math.Max(scanned+1,start.DayNumber);n<=last;n++)
+            {
+                var day=DateOnly.FromDayNumber(n);
+                var weekday=day.DayOfWeek.ToString();
+                candidates.Clear();
+                if(day==start && day>first)TimeWindow.Boundaries(candidates,day,0,zone);
+                foreach(var w in Schedule)
+                {
+                    if(w.Vacation ? !Features.Vacation || day<w.From || day>w.To :
+                        !Features.Schedule || w.Weekday!=weekday)continue;
+                    TimeWindow.Boundaries(candidates,day,TimeWindow.Minute(w.Start),zone);
+                    TimeWindow.Boundaries(candidates,day,TimeWindow.Minute(w.End,true),zone);
+                }
+                foreach(var instant in candidates)
+                {
+                    if(instant<=now)continue;
+                    var next=Pick(TimeZoneInfo.ConvertTime(instant,zone).DateTime,null,instant,out _);
+                    if(current?.Id!=next?.Id)return new(instant,next?.Name??"Everyday");
+                }
+            }
+            scanned=last;
         }
         return null;
     }

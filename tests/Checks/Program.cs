@@ -9,6 +9,12 @@ if(args is ["--wfp-rehearsal"])
     return;
 }
 
+if (args is ["--profile-clocks"])
+{
+    ProfileClocks.Run();
+    return;
+}
+
 if (args is ["--shared-clocks"])
 {
     SharedClocks.Run();
@@ -241,7 +247,11 @@ try
     FamilyBoundaryChecks.Run(dir.FullName,Check);
     ProfileAccessChecks.Run(dir.FullName,Check);
     FamilyTimingChecks.Run(dir.FullName,Check);
-    if(!mutant)SharedClocks.Run();
+    if(!mutant)
+    {
+        SharedClocks.Run();
+        ProfileClocks.Run();
+    }
     EdgeChecks.Run(dir.FullName,Check);
     BrowserActivityChecks.Run(dir.FullName,Check);
     BrowserBudgetChecks.Run(dir.FullName,Check);
