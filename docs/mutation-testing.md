@@ -61,12 +61,18 @@ The runner checks the original build and a clean recompilation of each target. I
 | Check opt-out on a phone waiting for another delivery attempt | 515 | 2 | 20 | 0 |
 | Mutate individual choices and elapsed intervals | 549 | 4 | 0 | 0 |
 | [Exercise failed frames and overlapping recovery windows](https://github.com/DovieW/family-pc/commit/69af4e0) | 551 | 2 | 0 | 0 |
+| Initial profile and budget rules, including the survivor that prompted MT-007 | 602 | 33 | 3 | 0 |
+| Participant checks, schedule edges and temporary credit tests | 666 | 22 | 0 | 0 |
+| Profile cutoffs, alert routing and simulator access | 709 | 2 | 0 | 0 |
+| [Together approval and reloaded balances](https://github.com/DovieW/family-pc/commit/d703bed) | 711 | 2 | 0 | 0 |
+| [Simultaneous pool use and local clock changes](https://github.com/DovieW/family-pc/commit/c9f5c6d) | 721 | 2 | 0 | 0 |
+| [Hosting, joining and weekly totals](https://github.com/DovieW/family-pc/commit/5e646f8831c783c2652b16d3fcb53f9f1e0a2258) | 726 | 2 | 0 | 0 |
 
 In MT-005 the simulated provider kept returning HTTP 410 after the expiry case. That fixture problem prompted a check of what happens if the actual app posts the same address again. Both the original server and the browser reproduced the incorrect result. The test provider now accepts a new address and verifies delivery of the first event after unmuting. Only the product failure counts.
 
-Twenty changes in earlier runs could not compile. The runner now removes one option from a pattern, reverses an elapsed interval or tests one part of a schema at a time. It also avoids leaving a pattern variable unassigned when changing a condition. All 553 mutations in the latest run compiled.
+In the first family rules run, changing the participant eligibility check still passed. A new test on unchanged code submitted a request including a sibling whose activity recording was off. The parent could see that request but could never approve it. This is MT-007, the only new mutation-led product bug in 0.7.0. The separate fixes for pooled countdowns and clock changes came from ordinary review. The private configuration checker also found an issue independently.
 
-Tests now cover opting out of software notifications during a retry, a failed Live View frame and separate, overlapping recovery windows for the child companion and Chrome. The unmodified program passed those new checks, so they did not add to the six confirmed defects. Both remaining changes produce equivalent decisions.
+The runner now makes focused changes to the choice of participant, the funding source, the start and end of a calendar window, and the weekly totals. All 728 changes in the latest run compiled. The two survivors have equivalent outcomes.
 
 - In `Control.TemporaryStorage`, a grant with exactly the same deadline either returns immediately or sets the deadline to its existing value. The regression tests also exercise shorter, longer and permanent approvals.
 - In `UpdateSettings.InWindow`, the explicit equality case returns false before the comparison of start and end hours. The validator also rejects an equal start and end.
