@@ -11,6 +11,8 @@ const sectionNames = {today:'Today', inbox:'Inbox', history:'History', rules:'Ru
 const section = () => Object.hasOwn(sectionNames, location.hash.slice(1)) ? location.hash.slice(1) : 'today';
 let data, child, busy = false, tab = section(), toastTimer, offline = false, pairing = false;
 let phones = [];
+const programRoute=/^programs\/([1-9]\d{0,18})$/;
+let pendingNotice=programRoute.test(location.hash.slice(1)) ? location.hash.slice(1) : null;
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -129,6 +131,7 @@ function accept(next) {
   $('#offline').hidden = $('#loading').hidden = $('#pair').hidden = true;
   $('nav').hidden = $('#dashboard').hidden = $('#status').hidden = false;
   render();
+  openNotice();
 }
 let sequence = 0;
 async function refresh(force = false) {
@@ -177,7 +180,7 @@ async function update(change, message, owner=child.id) {
     if ($('#viewer').open) $('#viewInfo').textContent = saved;
     else toast(saved);
   } catch (e) { error(e); }
-  finally { busy = false; }
+  finally { busy = false; openNotice(); }
 }
 function pause() {
   if (child.paused) return update({action:'pause', paused:false}, 'Pause removed. Schedule still applies.');
@@ -621,9 +624,27 @@ const dashboardUi={el,button,icon,row,info,sub,field,modal,confirm,dateTime,used
 const access=permissions(dashboardUi);
 const activityLog=reports(dashboardUi);
 const phoneAlerts=alerts(dashboardUi);
+function openNotice() {
+  if(!pendingNotice || !data || busy || offline || !$('#pair').hidden || document.hidden ||
+      document.querySelector('dialog[open]'))return;
+  const route=pendingNotice;
+  pendingNotice=null;
+  const program=programRoute.exec(route);
+  if(!program)return navigate(route);
+  // Consume the link once, even when starting from a closed Home Screen app.
+  const launch=location.hash==='#'+route;
+  if(launch)history.replaceState(null,'','#rules');
+  navigate('rules',!launch);
+  activityLog.programNotice(program[1]);
+}
 navigator.serviceWorker?.addEventListener('message',e=>{
-  if(e.data?.action==='open' && Object.hasOwn(sectionNames,e.data.route) && !dialog.open)navigate(e.data.route);
+  const {action,route}=e.data||{};
+  if(action!=='open' || typeof route!=='string' || !(Object.hasOwn(sectionNames,route) || programRoute.test(route)))return;
+  pendingNotice=route;
+  openNotice();
 });
+for(const modal of document.querySelectorAll('dialog'))modal.addEventListener('close',openNotice);
+document.addEventListener('visibilitychange',openNotice);
 startShell(() => !busy && !offline && !pairing, () => { if (tab === 'devices') render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(() => refresh(), 10000);

@@ -51,6 +51,10 @@ internal static class InventoryChecks
             ProgramSnapshot.Health(recent with {Missing=["paint"]},clock,false).StartsWith("Check"),
             "inventory health distinguishes stale machine or missing reviewed files from an unloaded profile");
         var update=Changes("noah").Single();
+        var installed=Changes("mia").Single(e=>e.Child=="mia");
+        check(db.ProgramEvent(device,update.Id)==update && db.ProgramEvent(device,installed.Id)==installed &&
+            db.ProgramEvent(device with{Children=[device.Children.Single(c=>c.Id=="noah")]},installed.Id)==null &&
+            db.ProgramEvent(device,0)==null,"program notifications resolve only the selected shared or enrolled profile change");
         check(update.Note!.Contains("1.0 → 2.0") && !db.Timeline("",device.Zone()).Items.Any(i=>i.Kind=="product") &&
             db.Timeline("mia",device.Zone(),search:"study ltd",programsOnly:true).Items.Single()==update,
             "product version transitions and publishers are searchable separately from PC health");
@@ -84,7 +88,8 @@ internal static class InventoryChecks
             "disabling inventory hides both the installed list and observed names");
         var alerts=new AlertOptions(Programs:true);
         check(new AlertOptions().Notice(update,"Mia",0,clock)==null &&
-            alerts.Notice(update,"Mia",0,clock) is {Title:"Program updated",Body:"Shared PC · Computer · Lessons"} &&
+            alerts.Notice(update,"Mia",0,clock) is {Title:"Program updated",Body:"Shared PC · Computer · Lessons"} shared &&
+            shared.Route=="programs/"+update.Id && alerts.Notice(installed,"Mia",0,clock)!.Route=="programs/"+installed.Id &&
             alerts.Notice(update with {Target="https://example.org/private"},"Mia",0,clock) is {Body:"Shared PC · Computer"} &&
             (alerts with{Detailed=false}).Notice(update,"Mia",0,clock) is {Body:"Open Family PC on your home network."},
             "installation alerts are opt-in, scope-aware and omit unsafe or private details");

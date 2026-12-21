@@ -16,7 +16,7 @@ CATEGORIES = {
         "calendar": "Weekly hours and dates", "split-day": "Two sessions in one day",
         "special-day": "Add a special date", "give-access": "Give access",
         "grant": "Outside normal hours", "revoke": "End an exception",
-        "programs": "Installed and observed programs", "program-changes": "Software history", "program-detail": "Program and internet access",
+        "programs": "Installed and observed programs", "program-changes": "Software history", "program-notice": "Open a software alert", "program-detail": "Program and internet access",
         "site-limit": "Set a website limit", "history": "Today’s activity",
         "compare": "Compare two periods", "visits": "Website visits and blocks",
         "visit-search": "Find a page by title", "devices": "Paired devices and health",

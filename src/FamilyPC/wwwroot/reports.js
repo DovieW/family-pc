@@ -180,5 +180,19 @@ export function reports(ui) {
     }
     await load();
   }
-  return {explore,day,healthLog};
+  async function programNotice(id) {
+    const body=el('section','reportResults',info('Looking up the program change…'));
+    modal('Program change',body);
+    try {
+      const item=await request('program-notice/'+id);
+      if(!item || !body.isConnected)return;
+      const person=item.child?ui.data().children.find(c=>c.id===item.child):ui.child();
+      if(!person)throw Error('This profile is no longer available.');
+      body.replaceChildren(sub(item.child?person.name+' · Windows profile':'Shared computer'),event(item),
+        button('secondary',()=>{ui.choose(person);explore(person,'programs');},'Program changes · '+person.name));
+    } catch(e) {
+      if(body.isConnected)body.replaceChildren(info(e.message));
+    }
+  }
+  return {explore,day,healthLog,programNotice};
 }

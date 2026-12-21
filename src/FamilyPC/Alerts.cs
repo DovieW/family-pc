@@ -62,8 +62,9 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
             catch(InvalidDataException){}
         }
         var text=Detailed?(item.Child.Length==0?"Shared PC":child)+" · "+kind+(target==""?"":" · "+target):"Open Family PC on your home network.";
-        return new(title,text,request?"inbox":health?"devices":"history",
-            "family-"+item.Id.ToString(CultureInfo.InvariantCulture),count);
+        string id=item.Id.ToString(CultureInfo.InvariantCulture);
+        string route=request?"inbox":health?"devices":item.Kind=="product"?"programs/"+id:"history";
+        return new(title,text,route,"family-"+id,count);
     }
 }
 

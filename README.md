@@ -57,7 +57,7 @@ dotnet build -c Release --no-restore
 dotnet run --project tests/Checks -c Release --no-build
 dotnet run --project tests/Mutations -c Release --no-build
 python3 -B tests/check-docs.py
-node --test tests/chrome/*.test.mjs
+node --test tests/notice.test.mjs tests/chrome/*.test.mjs
 python3 -B ops/Build-Chrome.py
 ```
 

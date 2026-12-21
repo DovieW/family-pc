@@ -120,7 +120,24 @@ async page => {
     await hit(/^PC options/);await page.getByRole('switch',{name:'Local backups'}).waitFor({timeout:3800});await shot('pc-controls');await close();
     await page.locator('#content').getByRole('button',{name:/^Mia /}).click({timeout:3200});await snap();
     await wait('Windows launch rules');await shot('protection');await close();
+    const origin=new URL(page.url()).origin;
+    const programEvents=await (await page.request.get(origin+'/api/events/mia?programs=true',{headers:{'X-Family-PC':'1'}})).json();
+    const shared=programEvents.items.find(e=>!e.child && e.event==='updated');
+    const privateChange=programEvents.items.find(e=>e.child==='mia' && e.event==='removed');
+    await page.goto(origin+'/#programs/'+shared.id);await page.reload();
+    await wait('Shared computer');
+    ensure((await sheet.innerText()).includes('3.1 → 3.2'),'shared program notification did not open the right event');
+    await shot('program-notice');await close();
+    await hit('Noah');
+    await hit('Add site');
+    await page.getByLabel('Domain',{exact:true}).fill('draft.example');
+    await page.evaluate(id=>navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{
+      data:{action:'open',route:'programs/'+id}
+    })),privateChange.id);
+    ensure(await sheet.locator('input[name=site]').inputValue()==='draft.example','notification interrupted a parent edit');
+    await hit('Close');await wait('Mia · Windows profile');
+    await hit('Program changes · Mia');await wait('Installed software · Reading practice');await close();
     ensure(!errors.length,errors.join(' | '));
-    return 'PASS inbox isolation, custom decisions, dates, permissions, inventory, search, health and 320–430 px layouts';
+    return 'PASS inbox isolation, custom decisions, dates, permissions, inventory, alert links, search, health and 320–430 px layouts';
   }finally{page.off('pageerror',onError);}
 }

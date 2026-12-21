@@ -88,6 +88,15 @@ internal static class Network
             check((await client.PostAsJsonAsync("/api/pair",ticket)).StatusCode == HttpStatusCode.Unauthorized, "code cannot be reused");
             res = await client.GetAsync("/api/home");
             check(res.IsSuccessStatusCode && res.Headers.CacheControl?.NoStore == true, "authenticated dashboard, no cache");
+            files.History.Event("","updated","product","Sample program",DateTimeOffset.UtcNow,"2.0 → 2.1");
+            var noticePath="/api/program-notice/"+files.History.NewestEvent();
+            var notice=await client.GetAsync(noticePath);
+            check(notice.IsSuccessStatusCode && notice.Headers.CacheControl?.NoStore==true &&
+                await notice.Content.ReadFromJsonAsync<FamilyEvent>() is {Child:"",Kind:"product",Note:"2.0 → 2.1"},
+                "a paired phone can open the exact shared program event without caching it");
+            files.History.Event("mia","requested","site","lesson.example",DateTimeOffset.UtcNow);
+            check((await client.GetAsync("/api/program-notice/"+files.History.NewestEvent())).StatusCode==HttpStatusCode.NotFound,
+                "a program notification link only returns a software change");
             var edit = new Change(files.LoadPolicy(enrolled).Revision, "pause", false);
             var path = "/api/children/mia";
             check((await client.PostAsJsonAsync(path,edit)).IsSuccessStatusCode,"authenticated change");
@@ -102,6 +111,8 @@ internal static class Network
             var phone = pairing.Find(handler.CookieContainer.GetCookies(client.BaseAddress)["__Host-family-pc"]?.Value)!;
             check((await client.PostAsJsonAsync("/api/phones/" + phone.Id + "/revoke",new {})).IsSuccessStatusCode,"sign out");
             check((await client.GetAsync("/api/home")).StatusCode == HttpStatusCode.Unauthorized, "revocation takes effect");
+            check((await client.GetAsync(noticePath)).StatusCode==HttpStatusCode.Unauthorized,
+                "a revoked phone cannot follow a program alert");
         }
         finally { await app.StopAsync(); }
     }

@@ -6,7 +6,7 @@ async page=>{
   const click=async label=>{await page.getByRole('button',{name:label,exact:true}).click({timeout:3500});await snapshots()};
   await click('All screens');
   const count=await visible.count();
-  assert(count===95,'missing screen');
+  assert(count===96,'missing screen');
   await page.locator('.shot img').evaluateAll(items=>Promise.all(items.map(async img=>{img.loading='eager';await img.decode()})));
   for(const width of [320,375,393,430,768,1024,1440]){
     await page.setViewportSize({width,height:852});

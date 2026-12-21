@@ -24,6 +24,26 @@ public sealed partial class History
         return cmd.ExecuteScalar()!=null;
     }
 
+    // A push contains a sequence number, never a household identifier.
+    // Resolve it only after the dashboard has verified the paired phone.
+    public FamilyEvent? ProgramEvent(Device device,long id)
+    {
+        if(id<=0 || !File.Exists(path))return null;
+        using var db=Open(false);
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="PRAGMA user_version";
+        if(Convert.ToInt64(cmd.ExecuteScalar())<2)return null;
+        cmd.CommandText="""
+            SELECT seq,child,event,kind,target,at,note,request_id FROM timeline
+            WHERE seq=$id AND kind='product' AND event IN ('installed','updated','removed')
+            """;
+        cmd.Parameters.AddWithValue("$id",id);
+        using var reader=cmd.ExecuteReader();
+        if(!reader.Read())return null;
+        var item=ReadEvent(reader);
+        return item.Child.Length==0 || device.Children.Any(child=>child.Id==item.Child)?item:null;
+    }
+
     public ProgramSnapshot? Inventory(string child)
     {
         if(!File.Exists(path))return null;

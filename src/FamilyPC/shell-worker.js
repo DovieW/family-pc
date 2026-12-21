@@ -53,10 +53,15 @@ self.addEventListener('fetch', event => {
   })());
 });
 
+function noticeRoute(route) {
+  return typeof route==='string' && (/^programs\/[1-9]\d{0,18}$/.test(route) ||
+    ['inbox','history','devices'].includes(route)) ? route : 'today';
+}
+
 self.addEventListener('push', event => event.waitUntil((async () => {
   let message = {};
   try { message = event.data?.json() ?? {}; } catch { /* Present an actionable generic notice. */ }
-  const route = ['inbox','history','devices'].includes(message.route) ? message.route : 'today';
+  const route = noticeRoute(message.route);
   await self.registration.showNotification(message.title || 'Family PC', {
     body: message.body || 'Open Family PC on your home network.',
     icon: '/icon-192.png', tag: message.tag || 'family-pc', data: {route}
@@ -67,8 +72,7 @@ self.addEventListener('push', event => event.waitUntil((async () => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const route = event.notification.data?.route;
-  const path = '/#' + (['inbox','history','devices'].includes(route) ? route : 'today');
+  const path = '/#' + noticeRoute(event.notification.data?.route);
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
     for (const client of windows) {
