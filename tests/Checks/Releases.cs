@@ -83,23 +83,53 @@ internal static class ReleaseTests
         server.Redirect=true;
         try { await feed.Latest(default); throw new Exception("Unexpected redirect followed"); }
         catch(InvalidDataException) { check(true,"third-party release redirect refused"); }
-        static void Inspect(string? extra,string? omit=null)
+        static void Inspect(string? extra,string? omit=null,string? stale=null,string? malformed=null)
         {
             using var file=new MemoryStream();
             using (var zip=new ZipArchive(file,ZipArchiveMode.Create,true))
             {
                 foreach(var name in new[]{"app/FamilyPC.exe","app/FamilyPC.dll","app/FamilyCompanion.exe","app/FamilyCompanion.dll",
+                    "app/FamilyCore.dll","app/FamilyPC.runtimeconfig.json","app/FamilyCompanion.runtimeconfig.json",
+                    "app/e_sqlite3.dll","app/coreclr.dll","app/hostfxr.dll","app/System.Windows.Forms.dll",
                     "Common.ps1","Release.ps1","Update.ps1","Refresh-Maintenance.ps1","Policy.ps1","Application-Control.ps1","Backup.ps1"}
                     .Concat(WebShell.Assets.Select(asset=>"app/wwwroot/"+asset)))
                     if(name!=omit)zip.CreateEntry(name);
+                foreach(var project in new[]{"FamilyPC","FamilyCompanion"})
+                {
+                    var name="app/"+project+".deps.json";
+                    if(name==omit)continue;
+                    using var stream=zip.CreateEntry(name).Open();
+                    if(project==malformed){stream.Write("broken"u8);continue;}
+                    var runtime=".NETCoreApp,Version=v10.0/win-x64";
+                    var key=project+"/1.2.3";
+                    var core="FamilyCore/1.2.3";
+                    var library=new {type="project"};
+                    var target=new Dictionary<string,object>
+                    {
+                        [key]=new {dependencies=new {FamilyCore=project==stale?"0.3.0":"1.2.3"},
+                            runtime=new Dictionary<string,object>{{project+".dll",new {}}}},
+                        [core]=new {runtime=new Dictionary<string,object>{{"FamilyCore.dll",new {}}}}
+                    };
+                    JsonSerializer.Serialize(stream,new {
+                        runtimeTarget=new {name=runtime},targets=new Dictionary<string,object>{{runtime,target}},
+                        libraries=new Dictionary<string,object>{{key,library},{core,library}}
+                    });
+                }
                 if (extra!=null) zip.CreateEntry(extra);
             }
             file.Position=0;
             using var reader=new ZipArchive(file,ZipArchiveMode.Read);
-            ReleaseInfo.Inspect(reader);
+            ReleaseInfo.Inspect(reader,"1.2.3");
         }
         Inspect(null);
-        foreach(var omitted in new[]{"app/wwwroot/live.js","app/wwwroot/alerts.js","Application-Control.ps1","Policy.ps1"})
+        foreach(var project in new[]{"FamilyPC","FamilyCompanion"})
+        {
+            check(Refused(()=>Inspect(null,stale:project)),"reject a stale dependency version in "+project);
+            check(Refused(()=>Inspect(null,malformed:project)),"reject malformed runtime metadata in "+project);
+        }
+        foreach(var omitted in new[]{"app/wwwroot/live.js","app/wwwroot/alerts.js","Application-Control.ps1","Policy.ps1",
+            "app/FamilyCore.dll","app/FamilyCompanion.deps.json","app/FamilyPC.deps.json","app/FamilyPC.runtimeconfig.json",
+            "app/FamilyCompanion.runtimeconfig.json","app/e_sqlite3.dll","app/coreclr.dll","app/hostfxr.dll","app/System.Windows.Forms.dll"})
             check(Refused(()=>Inspect(null,omitted)),"incomplete update rejected before activation");
         foreach (var bad in new[]{"app/../escape","app/FamilyPC.EXE","app/control/policy.json","app/household.pfx","app/b:stream","/outside"})
             check(Refused(()=>Inspect(bad)),"archive entry constraints");

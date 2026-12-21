@@ -59,7 +59,36 @@ public sealed record ReleaseInfo(int Schema, string Product, string Repository, 
         source.Position = 0;
     }
 
-    public static void Inspect(ZipArchive zip)
+    // A cached restore can leave a correct new DLL beside an old project
+    // dependency entry. Check the active target in both executable manifests.
+    private static void Dependencies(ZipArchive zip,string project,string version)
+    {
+        const string message="Inconsistent Windows dependencies. Run a fresh locked restore and rebuild.";
+        var entry=zip.GetEntry($"app/{project}.deps.json");
+        if(entry==null || entry.Length is <=0 or >4*1024*1024)throw new InvalidDataException(message);
+        try
+        {
+            using var stream=entry.Open();
+            using var document=JsonDocument.Parse(stream);
+            var root=document.RootElement;
+            var runtime=root.GetProperty("runtimeTarget").GetProperty("name").GetString();
+            Guard.That(runtime?.EndsWith("/win-x64",StringComparison.Ordinal)==true,message);
+            var target=root.GetProperty("targets").GetProperty(runtime!);
+            var projects=root.GetProperty("libraries");
+            foreach(string component in new[]{project,"FamilyCore"})
+            {
+                var key=component+"/"+version;
+                Guard.That(projects.GetProperty(key).GetProperty("type").GetString()=="project" &&
+                    target.GetProperty(key).GetProperty("runtime").TryGetProperty(component+".dll",out _),message);
+            }
+            Guard.That(target.GetProperty(project+"/"+version).GetProperty("dependencies")
+                .GetProperty("FamilyCore").GetString()==version,message);
+        }
+        catch(Exception e) when(e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {throw new InvalidDataException(message,e);}
+    }
+
+    internal static void Inspect(ZipArchive zip,string version)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
@@ -79,20 +108,30 @@ public sealed record ReleaseInfo(int Schema, string Product, string Repository, 
                 "Private files cannot be included in a release.");
         }
         Guard.That(new[]{"app/FamilyPC.exe","app/FamilyPC.dll","app/FamilyCompanion.exe","app/FamilyCompanion.dll",
+            "app/FamilyCore.dll","app/FamilyPC.runtimeconfig.json","app/FamilyCompanion.runtimeconfig.json",
+            "app/e_sqlite3.dll","app/coreclr.dll","app/hostfxr.dll","app/System.Windows.Forms.dll",
             "Release.ps1","Common.ps1","Update.ps1","Refresh-Maintenance.ps1","Policy.ps1",
             "Application-Control.ps1","Backup.ps1"}.All(names.Contains) &&
             WebShell.Assets.All(asset=>names.Contains("app/wwwroot/"+asset)),
             "Incomplete release.");
+        Dependencies(zip,"FamilyPC",version);
+        Dependencies(zip,"FamilyCompanion",version);
     }
     public void Extract(string file, string folder)
     {
         using var input = new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read);
         CheckPackage(input);
         using var zip = new ZipArchive(input,ZipArchiveMode.Read);
-        Inspect(zip);
+        Inspect(zip,Version);
         Guard.That(!Directory.Exists(folder),"Use an empty staging location.");
         zip.ExtractToDirectory(folder);
-        Guard.That(Installed(Path.Combine(folder,"app")) == Parse(Version),"Unexpected program version.");
+        var expected=Parse(Version);
+        foreach(var component in new[]{"FamilyPC","FamilyCompanion","FamilyCore"})
+        {
+            var assembly=AssemblyName.GetAssemblyName(Path.Combine(folder,"app",component+".dll"));
+            Guard.That(assembly.Name==component && assembly.Version?.ToString(3)==expected.ToString(3),
+                "Unexpected Windows component or version.");
+        }
     }
 
     // The publisher runs on the owner's build machine. The PC receives only the public key.

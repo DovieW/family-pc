@@ -27,6 +27,13 @@ Copy-Item 'docs/pilot.md' $release
 Copy-Item 'ops/*.ps1' $release -Exclude Build.ps1
 $zip = Join-Path $work 'FamilyPC-win-x64.zip'
 [System.IO.Compression.ZipFile]::CreateFromDirectory($release,$zip)
+# Check the same self-contained package and temporary verification path as the Python builder.
+try {
+    Invoke-Dotnet tests/Checks/bin/Release/net10.0/Checks.dll check-package $zip
+} catch {
+    Remove-Item -LiteralPath $zip -Force
+    throw
+}
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
 Set-Content -Encoding ascii -Path "$zip.sha256" -Value "$hash  FamilyPC-win-x64.zip"
 [ordered]@{ archive=$zip; sha256=$hash; size=(Get-Item $zip).Length } | ConvertTo-Json

@@ -34,6 +34,11 @@ if (args is ["check-package",var package])
         Console.WriteLine(JsonSerializer.Serialize(new{sha256=verified.Sha256,version=verified.Version,
             bytes=verified.Bytes,testSignatureVerified=true}));
     }
+    catch(InvalidDataException error)
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode=1;
+    }
     finally{sandbox.Delete(true);}
     return;
 }
