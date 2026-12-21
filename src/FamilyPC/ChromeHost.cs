@@ -7,8 +7,8 @@ using System.Text.RegularExpressions;
 
 namespace FamilyPC;
 
-// Chrome starts one short-lived process per explicit popup request. It runs as
-// the current standard user. No LAN listener, pairing code or parent API access.
+// Chrome owns the lifetime of the native port. Popup requests are one-shot.
+// Reports reuse the same process. The worker authenticates each local exchange.
 public static class ChromeHost
 {
     public const string Name = "app.family_pc.requests";
@@ -80,23 +80,30 @@ public static class ChromeHost
         if (Environment.ProcessPath is not { } path || !Matches(args, manifest, path)) return 1;
 
         using var input = Console.OpenStandardInput();
-        byte[] command = await Read(input, token);
-        await using var client = new NamedPipeClientStream(".", "FamilyPC-" + sid,
-            PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
-        await client.ConnectAsync(2000, token);
-        var answer = await Exchange(client, command, token);
         using var output = Console.OpenStandardOutput();
-        await Write(output, answer, token);
-        return 0;
+        while(true)
+        {
+            using var idle=CancellationTokenSource.CreateLinkedTokenSource(token);
+            idle.CancelAfter(TimeSpan.FromMinutes(2));
+            byte[] command;
+            try { command=await Read(input,idle.Token); }
+            catch (EndOfStreamException) { return 0; }
+            if(!Matches(args, Files.Read<JsonElement>(ManifestPath(sid)),path))return 1;
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            await using var client = new NamedPipeClientStream(".", "FamilyPC-" + sid,
+                PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+            await client.ConnectAsync(2000,deadline.Token);
+            var answer=await Exchange(client,command,deadline.Token);
+            await Write(output,answer,deadline.Token);
+            if(ChromeRequests.Parse(command).Signal==null)return 0;
+        }
     }
 
     public static async Task<int> MainAsync(string[] args)
     {
         if (!OperatingSystem.IsWindows()) return 1;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-        // A closed popup, unavailable service or invalid request ends this host.
-        // Standard output is exclusively the binary native messaging channel.
-        try { return await Run(args, timeout.Token).WaitAsync(timeout.Token); }
+        try { return await Run(args,CancellationToken.None); }
         catch (Exception) { return 1; }
     }
 }

@@ -20,7 +20,8 @@ internal sealed class Companion : ApplicationContext
     private readonly string pipe;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private DateTime reminded;
-    private bool running, disposed, tracking;
+    private bool running, disposed, tracking, media, chromeOpen;
+    private DateTime nextWindowCheck;
     private readonly CancellationTokenSource shutdown = new();
     private DateTime nextReleaseCheck;
 
@@ -106,26 +107,36 @@ internal sealed class Companion : ApplicationContext
             // Wait for the worker to confirm this account records activity.
             var window = tracking ? GetForegroundWindow() : IntPtr.Zero;
             string? label = null;
+            bool playing=false;
             if (window != IntPtr.Zero && GetWindowThreadProcessId(window, out var pid) != 0)
             {
                 try
                 {
                     using var process = Process.GetProcessById((int)pid);
                     label = process.ProcessName;
+                    if(media && !label.Equals("chrome",StringComparison.OrdinalIgnoreCase))
+                        playing=await Task.Run(()=>Playback.Playing(pid),shutdown.Token);
                 }
                 catch (Exception e) when (e is InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception) { }
             }
+            if(DateTime.UtcNow>=nextWindowCheck)
+            {
+                chromeOpen=await Task.Run(Playback.ChromeWindow,shutdown.Token);
+                nextWindowCheck=DateTime.UtcNow.AddSeconds(8);
+            }
+            if(disposed)return;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(4));
             await using var link = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
             await link.ConnectAsync(1500,timeout.Token);
-            var request = new ChildMessage(label, kind, value, dashboard.Visible, dashboard.ShareReady);
+            var request = new ChildMessage(label, kind, value, dashboard.Visible, dashboard.ShareReady,playing,ChromeOpen:chromeOpen);
             await link.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request)+"\n"),timeout.Token);
             using var reader = new StreamReader(link);
             string raw = await reader.ReadLineAsync(timeout.Token) ?? throw new IOException();
             var reply = JsonSerializer.Deserialize<ChildReply>(raw) ?? throw new IOException();
             if (disposed) return;
             tracking = reply.Activity;
+            media=reply.Media;
             icon.Text = "Family PC · " + (!tracking ? "Tracking off" : !reply.Limited ? "No daily limit" :
                 (int)Math.Ceiling(reply.Remaining/60.0) + " minutes left today");
             dashboard.SetSharing(reply.ShareMode);

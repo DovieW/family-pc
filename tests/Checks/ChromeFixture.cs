@@ -22,7 +22,7 @@ internal static class ChromeFixture
             await using var app = Dashboard.Create(device,files,IPAddress.Loopback,5085,true);
             using (var zip=ZipFile.OpenRead(archive))
             {
-                foreach(var file in new[]{"popup.html","popup.css","popup.js","domain.js","icon32.png","icon48.png","hill.svg"})
+                foreach(var file in new[]{"popup.html","popup.css","popup.js","domain.js","activity.js","icon32.png","icon48.png","hill.svg"})
                 {
                     using var memory=new MemoryStream();
                     using var content=zip.GetEntry(file)!.Open();

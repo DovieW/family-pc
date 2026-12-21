@@ -1,3 +1,4 @@
+import { disclosure } from './activity.js';
 import { domain, suggested, ruleFor, displayTime } from './domain.js';
 
 const $ = id => document.getElementById(id);
@@ -73,6 +74,7 @@ function render() {
     row.append(el('strong', w.kind === 'site' ? w.target : '15 more minutes'),
       el('span', w.status.charAt(0).toUpperCase() + w.status.slice(1), 'badge ' + w.status));
     item.append(row);
+    if(w.note)item.append(el('p',w.note));
     if (w.status === 'pending' && opt.reminders && (w.kind === 'site' ? opt.site : opt.time)) {
       const text = w.reminders === 1 ? '1 reminder sent' : w.reminders + ' reminders sent';
       const wait = w.waitSeconds ? ' · Try again in ' + Math.ceil(w.waitSeconds / 60) + ' min' : '';
@@ -96,6 +98,7 @@ async function send(action = 'status', value = null) {
     const next = await chrome.runtime.sendNativeMessage('app.family_pc.requests', {action, value});
     if (!next || !Array.isArray(next.requests) || !Array.isArray(next.approved) || !Array.isArray(next.blocked)
         || !Number.isInteger(next.remaining) || next.remaining < 0) throw new Error('No current profile');
+    $('disclosure').textContent = disclosure(next.reporting);
     $('disabled').hidden = next.options?.enabled !== false;
     if (!$('disabled').hidden) {
       state = null;

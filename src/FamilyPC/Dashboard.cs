@@ -4,6 +4,8 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 namespace FamilyPC;
 
+public record ReportQuery(DateOnly From,DateOnly To,long? Before=null,string? Search=null);
+
 public static class Dashboard
 {
     public static WebApplication Create(Device device, Files files, IPAddress address, int port, bool demo)
@@ -102,6 +104,11 @@ public static class Dashboard
         app.UseRateLimiter();
         live.Map(app,device);
         app.MapGet("/api/history/{id}", (string id, DateOnly date) => control.HistoryFor(id, date));
+        app.MapPost("/api/report/{id}", (string id, ReportQuery query) =>
+        {
+            Guard.That(device.Children.Any(c=>c.Id==id),"Unknown child.");
+            return files.History.Report(id,query.From,query.To,query.Before,query.Search);
+        });
         app.MapGet("/api/events/{id}", (string id, DateOnly? from,DateOnly? to,long? before,string? search,bool? requests) =>
         {
             Guard.That(device.Children.Any(c=>c.Id==id),"Unknown child.");

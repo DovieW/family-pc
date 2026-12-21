@@ -32,12 +32,15 @@ public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset 
 }
 
 public record Outcome(string Status, DateTimeOffset At, string? Note = null);
-public record ChildMessage(string? Program, string? Kind = null, string? Value = null, bool Panel = false, bool ShareReady = false);
+public record ChildMessage(string? Program, string? Kind = null, string? Value = null, bool Panel = false, bool ShareReady = false, bool Playing=false, long? Before=null, bool ChromeOpen=false);
 public record ChildView(string Name, bool Enforce, string Reason, int Remaining, string Start, string End,
     string WebMode, string[] Approved, string[] Blocked, Dictionary<string,int> Apps,
-    bool StorageBlocked, string[] Restricted, Wish[] Requests, int Budget = 0, ChildOptions? Options = null);
+    bool StorageBlocked, string[] Restricted, Wish[] Requests, int Budget = 0, ChildOptions? Options = null, string? NextHours=null,
+    Grant[]? Grants=null, string[]? InternetApps=null, Dictionary<string,int>? SiteLimits=null,
+    EventPage? Archive=null,string? HoursToday=null,DateTimeOffset? StorageUntil=null,
+    Dictionary<string,int>? AppSeconds=null, Dictionary<string,int>? SiteSeconds=null);
 public record ChildReply(int Remaining, bool Minimize, string? Feedback = null, ChildView? Panel = null,
-    string ShareMode = "off", bool Activity = true, bool Limited = true, bool CanAskApp = true);
+    string ShareMode = "off", bool Activity = true, bool Limited = true, bool CanAskApp = true, bool Media=false);
 
 public sealed partial class History
 {

@@ -19,12 +19,18 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
         var prior = new Dictionary<string, Reading>();
         var notified = new HashSet<string>();
         var fiveMinuteWarning = new HashSet<string>();
+        var recoveries=device.Children.ToDictionary(c=>c.Id,_=>new Recovery());
+        var cutoffs=device.Children.ToDictionary(c=>c.Id,_=>new DayCutoff());
+        DateTimeOffset? nextExpiration=null;
+        var lastDay=DateOnly.MinValue;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         do
         {
             var now = DateTimeOffset.UtcNow;
             var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;
             var readings = new Dictionary<string, Reading>();
+            var date = DateOnly.FromDateTime(local);
+            if(lastDay!=date){fiveMinuteWarning.Clear();lastDay=date;}
             try
             {
                 // Retain the last valid policy if the controller is temporarily unavailable.
@@ -36,6 +42,12 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 usage = usage with { Health = Health.Inspect(files, policy.Checks) };
                 nextHealth = now.AddMinutes(1);
                 lastChecks = policy.Checks;
+            }
+            if (policy.Revision!=answeredRevision || nextExpiration<=now)
+            {
+                files.History.ObservePermissions(policy,now);
+                nextExpiration=policy.Rules.Values.SelectMany(r=>r.Active(now).Select(g=>(DateTimeOffset?)g.Until)
+                    .Append(r.AllowStorageUntil)).Where(t=>t>now).Min();
             }
             if (policy.Revision != answeredRevision)
             {
@@ -53,11 +65,33 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 var rule = policy.Rules[child.Id];
                 var (connected, app, shareReady) = link.Recent(child.Id, now);
                 var options = rule.Controls;
-                bool measuring = options.Activity && state == "active";
+                bool unlocked=state is "active" or "idle";
+                var report=link.Browser.Read(child.Id);
+                bool reporting=report!=null && report.Alive(now) && report.Current;
+                bool chromeOpen=link.ChromeOpen(child.Id) || app=="chrome";
+                bool playing=unlocked && connected && (app=="chrome" ? reporting && report!.Playing : link.Playing(child.Id,now));
+                bool measuring=unlocked && rule.Chargeable(TimeSpan.FromTicks(session!.IdleTicks),playing);
+                if (unlocked && options.Activity) state=measuring?"active":"idle";
+                var page=options.WebHistory && measuring && reporting && app=="chrome" ? report!.Page:null;
+                if(!options.FullHistory && page!=null) page=page with {Page=new(page.Page.Host,null,null)};
                 if (!measuring) app = null;
-                int used = meter.Sample(child.Id, now, measuring ? session!.Id : null, app, pending);
-                var decision = rule.At(local, used);
-                var date = DateOnly.FromDateTime(local);
+                int used = meter.Sample(child.Id, now, measuring ? session!.Id : null, app, pending,page);
+                var decision = rule.At(local, used,now);
+                if(cutoffs[child.Id].Reached(device.Enforce,unlocked,rule,decision,date))
+                    files.History.Submit(child.Id,"time",null,now,date);
+                var recovery=recoveries[child.Id].Check(rule,now,device.Enforce,unlocked,connected,chromeOpen,
+                    reporting,report?.Version,report?.At);
+                var totals=new Dictionary<string,int>();
+                if(options.Activity && options.WebHistory && options.SiteLimits && rule.DomainLimits.Count>0)
+                {
+                    totals=files.History.WebsiteSeconds(child.Id,date);
+                    foreach(var slice in pending.Where(s=>s.Child==child.Id && s.Day==date && s.Page!=null))
+                    {
+                        var host=slice.Page!.Page.Host;
+                        totals[host]=totals.GetValueOrDefault(host)+slice.Seconds;
+                    }
+                }
+                rule=rule.Effective(now,totals);
                 var seconds = new Dictionary<string,int>();
                 if (options.Activity && options.AppLimits && rule.Apps?.Count > 0)
                 {
@@ -65,7 +99,8 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                     foreach (var slice in pending.Where(s => s.Child == child.Id && s.Day == date))
                         seconds[slice.App] = seconds.GetValueOrDefault(slice.App) + slice.Seconds;
                 }
-                link.Set(child.Id, AppState.Calculate(rule, decision, seconds, device.Enforce), rule, decision);
+                var limits=AppState.Calculate(rule,decision,seconds,device.Enforce);
+                link.Set(child.Id, limits, rule, decision,unlocked);
                 string web;
                 string? warning = failed ? "Cannot read the Windows session." : null;
                 try { web = Browsers.Sync(child, rule, device.Enforce); }
@@ -73,33 +108,58 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 string storage;
                 try { storage = Storage.Sync(child, rule.StorageBlocked(now), device.Enforce); }
                 catch (Exception e) { storage = "error"; log.LogError(e, "Removable storage policy failed"); }
-                if (state is "active" or "idle")
+                if(recovery.Restart)
+                {
+                    try { await CompanionStartup.Request(child,cancellationToken); }
+                    catch(Exception e) when(!cancellationToken.IsCancellationRequested)
+                    { warning="Check the child dashboard startup task.";log.LogWarning("Companion startup request failed ({Type})",e.GetType().Name); }
+                }
+                if(recovery.Lock)warning="App limits need the child dashboard. Returning to sign-in.";
+                if(recovery.PauseChrome)warning="Chrome reporting unavailable. Check internet protection.";
+                if (unlocked)
                 {
                     try
                     {
-                        if (device.Enforce && decision.Reason != "available") session!.Pause();
+                        if (device.Enforce && (decision.Reason != "available" || recovery.Lock)) session!.Pause();
                         else if (device.Enforce && options.LocksAfter(session!.IdleTicks)) session.Pause(options);
                         else if (options.Activity && !notified.Contains(child.Id))
                         {
-                            session!.Notify("Family PC measures active time on this account. Your family can see app names, time and whether the PC is in use. History is kept permanently. " +
+                            session!.Notify((options.WebHistory ? options.FullHistory?
+                                "Your family records active websites, URLs, page titles and time on this PC. ":
+                                "Your family records active website domains and time. " : "")+
+                                "Family PC measures active time on this account. Your family can see app names, time and whether the PC is in use. History is kept permanently. " +
                                 (device.Enforce ? "Check My time for your current rules." : "Rules are in preview."));
                             notified.Add(child.Id);
                         }
                         else if (device.Enforce && options.Activity && options.DailyLimit && options.FiveMinuteWarning &&
-                            decision.Remaining is > 0 and <= 300 && !fiveMinuteWarning.Contains(child.Id))
+                            decision.Remaining>0 && decision.Remaining<=options.WarningMinutes*60 && !fiveMinuteWarning.Contains(child.Id))
                         {
-                            session!.Notify("Less than five minutes of computer time left today. Please save your work.");
+                            session!.Notify($"About {Math.Ceiling(decision.Remaining/60d)} minutes left today. Please save your work."+
+                                (options.CanAsk("time")?" Open My time to ask for more.":""));
                             fiveMinuteWarning.Add(child.Id);
                         }
                         if (!options.Activity) notified.Remove(child.Id);
-                        if (!options.Activity || !options.DailyLimit || !options.FiveMinuteWarning || decision.Remaining > 300)
+                        if (!options.Activity || !options.DailyLimit || !options.FiveMinuteWarning || decision.Remaining > options.WarningMinutes*60)
                             fiveMinuteWarning.Remove(child.Id);
                     }
                     catch (Exception e) { warning = "Windows could not apply a session action."; log.LogError(e, "Session action failed"); }
                 }
                 else notified.Remove(child.Id);
                 readings[child.Id] = new(state, web, warning, app, connected, storage,
-                    shareReady && state is "active" or "idle");
+                    shareReady && unlocked,new Coverage(recovery.ChildApp,recovery.Extension,
+                    options.ProgramControl?Protection.Pending("Review AppLocker setup"):Protection.Off(),
+                    options.InternetControl?Protection.Pending("Review network setup"):Protection.Off(),
+                    Recovery.Status(web,options.Websites),Recovery.Status(storage,rule.StorageBlocked(now)),page?.Page.Host,playing));
+                var previous=prior.GetValueOrDefault(child.Id)?.Coverage;
+                void Problem(string kind,Protection? priorState,Protection current)
+                {
+                    if(current.State=="unavailable" && current!=priorState)
+                        files.History.Event(child.Id,"alert",kind,current.Detail,now);
+                    if(priorState?.State=="unavailable" && current.State=="verified")
+                        files.History.Event(child.Id,"recovered",kind,current.Detail,now);
+                }
+                Problem("companion",previous?.Companion,recovery.ChildApp);
+                Problem("chrome",previous?.Chrome,recovery.Extension);
             }
             if (usage.Revision != policy.Revision || now - usage.Updated >= TimeSpan.FromSeconds(15) ||
                 readings.Any(r => !Equals(prior.GetValueOrDefault(r.Key), r.Value)))

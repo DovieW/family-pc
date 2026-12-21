@@ -1,17 +1,36 @@
 {
   "manifest_version": 3,
-  "name": "Family PC — Ask a parent",
-  "version": "1.1.0",
-  "description": "See your time left, ask for a website or 15 more minutes, and check replies on a shared Windows PC running Family PC.",
-  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
+  "name": "Family PC — Requests and activity",
+  "version": "2.0.0",
+  "description": "Ask a parent, check replies and see when your family records active websites, URLs and page titles on this Windows PC.",
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
   "action": {
     "default_title": "Family PC — My time and requests",
     "default_popup": "popup.html",
-    "default_icon": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png" }
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png"
+    }
   },
-  "permissions": ["activeTab", "nativeMessaging"],
+  "permissions": [
+    "nativeMessaging",
+    "tabs",
+    "webNavigation",
+    "alarms"
+  ],
   "incognito": "not_allowed",
   "content_security_policy": {
     "extension_pages": "default-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "minimum_chrome_version": "120",
+  "background": {
+    "service_worker": "reporter.js",
+    "type": "module"
   }
 }

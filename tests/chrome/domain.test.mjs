@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {domain, suggested, ruleFor, displayTime} from '../../extension/domain.js';
 
-test('no background browser access or page injection',()=>{
+test('transparent tab reporting without host, scripting or external access',()=>{
   const def = JSON.parse(readFileSync(new URL('../../extension/manifest.json',import.meta.url)));
-  assert.deepEqual(def.permissions,['activeTab','nativeMessaging']);
-  for (const name of ['host_permissions','content_scripts','background','optional_permissions','externally_connectable'])
+  assert.deepEqual(def.permissions,['nativeMessaging','tabs','webNavigation','alarms']);
+  for (const name of ['host_permissions','content_scripts','optional_permissions','externally_connectable'])
     assert.equal(def[name],undefined);
   assert.match(def.content_security_policy.extension_pages,/connect-src 'none'/);
   assert.equal(def.incognito,'not_allowed');
@@ -41,4 +41,29 @@ test('remaining time rounds to the next minute',()=>{
   assert.equal(displayTime(1),'1m left');
   assert.equal(displayTime(3600),'1h left');
   assert.equal(displayTime(3601),'1h 1m left');
+});
+
+import {observation,disclosure} from '../../extension/activity.js';
+const page={active:true,url:'https://school.example/unit/3?lesson=2#section4',title:'Three little birds',audible:true};
+const full={level:'full',media:true};
+test('report only the active regular tab and avoid collecting data in off mode',()=>{
+  assert.deepEqual(observation({...page,incognito:true},full),{focused:false});
+  assert.deepEqual(observation({...page,active:false},full),{focused:false});
+  assert.deepEqual(observation({...page,discarded:true},full),{focused:false});
+  assert.deepEqual(observation(page,{level:'off',media:false}),{focused:true,audible:false});
+  assert.deepEqual(observation(page,{level:'domains',media:true}),{focused:true,audible:true,url:'https://school.example/',blocked:false});
+  assert.ok(disclosure(full).includes('page titles'));
+});
+test('detailed URLs and titles are filtered locally before transmission',()=>{
+  assert.equal(observation(page,full).url,page.url);
+  assert.equal(observation(page,full).title,page.title);
+  for(const url of [
+    'https://me:secret@site.example/?code=secret&test=4#access_token=secret',
+    'https://site.example/password/reset/secret','https://site.example/?%74oken=secret',
+    'https://site.example/?redirect=https%3A%2F%2Felsewhere.example%2Fsecret',
+    'https://site.example/#password=secret','file:///secret','chrome://history/secret'
+  ]) assert.ok(!JSON.stringify(observation({...page,url},full)).includes('secret'));
+  assert.equal(observation({...page,title:'alice@example.test'},full).title,undefined);
+  assert.equal(observation(page,full,true).title,undefined);
+  assert.equal(observation(page,full,true).audible,false);
 });

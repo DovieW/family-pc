@@ -2,10 +2,10 @@ namespace FamilyPC;
 
 public sealed class Meter(Usage usage, TimeZoneInfo zone)
 {
-    private readonly record struct SamplePoint(DateTimeOffset Time, DateTimeOffset Unbilled, int Session, string App);
+    private readonly record struct SamplePoint(DateTimeOffset Time, DateTimeOffset Unbilled, int Session, string App, PageSample? Page);
     private readonly Dictionary<string,SamplePoint> last = new();
 
-    public int Sample(string id, DateTimeOffset now, int? activeSession, string? app = null, List<Slice>? pending = null)
+    public int Sample(string id, DateTimeOffset now, int? activeSession, string? app = null, List<Slice>? pending = null, PageSample? page = null)
     {
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).Date);
         if (!usage.Days.TryGetValue(id, out var days))
@@ -26,7 +26,7 @@ public sealed class Meter(Usage usage, TimeZoneInfo zone)
                 if (elapsed > 0) Charge(id, days, sample, elapsed, pending);
             }
         }
-        if (activeSession.HasValue) last[id] = new(now, unbilled, activeSession.Value, app ?? "");
+        if (activeSession.HasValue) last[id] = new(now, unbilled, activeSession.Value, app ?? "", app=="chrome"?page:null);
         return days.GetValueOrDefault(date);
     }
 
@@ -41,7 +41,7 @@ public sealed class Meter(Usage usage, TimeZoneInfo zone)
             var day = DateOnly.FromDateTime(local.Date);
             int seconds = end - begin;
             days[day] = days.GetValueOrDefault(day) + seconds;
-            pending?.Add(new(id,day,local.Hour,sample.App,seconds));
+            pending?.Add(new(id,day,local.Hour,sample.App,seconds,sample.Page));
         }
         for (int i = 1; i < elapsed; i++)
         {

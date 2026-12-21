@@ -91,6 +91,25 @@ function Stop-FamilyPCServices {
         (Get-Service $name).WaitForStatus('Stopped',[timespan]::FromSeconds(35))
     }
 }
+function Set-FamilyPCRecoveryTasks([string]$Release) {
+    $configuration = Get-Content "$root\device.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($profile in $configuration.children) {
+        $sid = [string]$profile.sid
+        if ($sid -notmatch '^S-1-5-21-(\d+-){3}\d+$') { throw 'Unknown child SID.' }
+        # Isolated service checks use nonexistent fictional accounts.
+        if (-not (Get-LocalUser -SID $sid -ErrorAction SilentlyContinue)) { continue }
+        $taskName = "FamilyPC-Child-$sid"
+        $task = Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
+        if ($task -and $task.Description -ne 'Family PC visible child dashboard recovery') {
+            throw 'Conflicting child recovery task. Review it before setup.'
+        }
+        $action = New-ScheduledTaskAction -Execute "$Release\FamilyCompanion.exe" -Argument '--refresh' -WorkingDirectory $Release
+        $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
+        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        $definition = New-ScheduledTask -Action $action -Principal $principal -Settings $settings -Description 'Family PC visible child dashboard recovery'
+        Register-ScheduledTask -TaskName $taskName -TaskPath '\' -InputObject $definition -Force | Out-Null
+    }
+}
 function Set-FamilyPCRelease([string]$Release) {
     Confirm-FamilyPCRelease $Release
     if (-not (Test-Path "$Release\FamilyPC.exe") -or -not (Test-Path "$Release\FamilyCompanion.exe")) { throw 'Incomplete release.' }
@@ -108,6 +127,7 @@ function Set-FamilyPCRelease([string]$Release) {
     $shortcut.Arguments = '--admin'
     $shortcut.WorkingDirectory = $Release
     $shortcut.Save()
+    Set-FamilyPCRecoveryTasks $Release
     Update-FamilyPCChromeHosts $Release
     Save-FamilyPCText "$root\current.txt" $Release
 }

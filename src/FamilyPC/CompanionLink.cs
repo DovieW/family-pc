@@ -25,14 +25,26 @@ public record AppState(int Remaining, HashSet<string> Restricted)
 [SupportedOSPlatform("windows")]
 public sealed class CompanionLink(Device device, Files files, ILogger<CompanionLink> log) : ServiceLoop(log)
 {
-    private readonly ConcurrentDictionary<string,(DateTimeOffset At, string? App, bool ShareReady)> reports = new();
+    public BrowserActivity Browser { get; }=new();
+    private readonly TimeZoneInfo zone=device.Zone();
+    private readonly ConcurrentDictionary<string,bool> console=new();
+    private readonly ConcurrentDictionary<string,bool> chromeOpen=new();
+    public bool ChromeOpen(string id)=>chromeOpen.GetValueOrDefault(id);
+    private readonly ConcurrentDictionary<string,(DateTimeOffset At, string? App, bool ShareReady, bool Playing)> reports = new();
     private readonly ConcurrentDictionary<string, (AppState Limits, Rule Rule, Decision Decision)> rules = new();
 
     public (bool Online, string? App, bool ShareReady) Recent(string id, DateTimeOffset time) =>
         reports.TryGetValue(id, out var result) && (time - result.At).TotalSeconds is >= -1 and <= 8
         ? (true, result.App, result.ShareReady) : (false, null, false);
 
-    public void Set(string id, AppState state, Rule rule, Decision decision) => rules[id] = (state, rule, decision);
+    public bool Playing(string id,DateTimeOffset now)=>reports.TryGetValue(id,out var sample) && sample.Playing &&
+        (now-sample.At).TotalSeconds is >=0 and <=6;
+    public void Set(string id, AppState state, Rule rule, Decision decision, bool unlocked=false)
+    {
+        rules[id]=(state,rule,decision);
+        console[id]=unlocked;
+        if(!unlocked)Browser.Clear(id);
+    }
 
     private ChildReply Handle(Child child, ChildMessage message)
     {
@@ -46,7 +58,8 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.", Activity:false, Limited:false);
         var (limits, rule, decision) = status;
         if (!rule.Controls.Activity) app = null;
-        reports[child.Id] = (now, app, message.ShareReady);
+        chromeOpen[child.Id]=message.ChromeOpen;
+        reports[child.Id] = (now, app, message.ShareReady,app!=null && message.Playing);
         string? feedback = null;
         if (message.Kind != null)
         {
@@ -60,12 +73,20 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             }
             catch (InvalidDataException e) { feedback = e.Message; }
         }
+        var local=TimeZoneInfo.ConvertTime(now,zone).DateTime;
+        var day=DateOnly.FromDateTime(local);
         var panel = message.Panel ? new ChildView(child.Name, device.Enforce, decision.Reason, limits.Remaining,
             decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
-            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget,rule.Controls) : null;
+            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget,rule.Controls,
+            rule.NextHours(local),rule.Active(now),rule.Network,rule.DomainLimits,
+            message.Before!=null?files.History.Timeline(child.Id,zone,before:message.Before,requestsOnly:true,size:25):null,
+            rule.Day(day).Describe(),rule.AllowStorageUntil>now?rule.AllowStorageUntil:null,
+            rule.Apps?.Count>0?files.History.Day(child.Id,day).Apps.ToDictionary(x=>x.App,x=>x.Seconds):null,
+            rule.DomainLimits.Count>0?files.History.WebsiteSeconds(child.Id,day):null) : null;
         return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel,
             rule.Paused || (device.Enforce && decision.Reason != "available") ? "off" : rule.ShareMode,
-            rule.Controls.Activity, rule.Controls.Activity && rule.Controls.DailyLimit, rule.Controls.CanAsk("app"));
+            rule.Controls.Activity, rule.Controls.Activity && rule.Controls.DailyLimit, rule.Controls.CanAsk("app"),
+            rule.Controls.Activity && rule.Controls.Accounting=="playback");
     }
 
     protected override async Task RunLoop(CancellationToken token)
@@ -113,8 +134,10 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
                     // A popup must never refresh the PC companion heartbeat or
                     // replace its foreground app or screen-sharing permission.
                     if (!rules.TryGetValue(child.Id, out var status)) continue;
+                    var now=DateTimeOffset.UtcNow;
+                    bool foreground=console.GetValueOrDefault(child.Id) && Recent(child.Id,now).App=="chrome";
                     var answer = ChromeRequests.Handle(buffer.AsSpan(1,count-2), files.History, child,
-                        device.Enforce, status.Rule, status.Decision, DateTimeOffset.UtcNow);
+                        device.Enforce, status.Rule, status.Decision,now,Browser,foreground,zone);
                     output = JsonSerializer.Serialize(answer, ChromeRequests.Json);
                 }
                 else if (buffer[0] == (byte)'{')

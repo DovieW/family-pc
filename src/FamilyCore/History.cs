@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace FamilyPC;
 
-public sealed record Slice(string Child, DateOnly Day, int Hour, string App, int Seconds);
+public sealed record Slice(string Child, DateOnly Day, int Hour, string App, int Seconds, PageSample? Page = null);
 public sealed record AppTime(string App, int Seconds);
 public sealed record HistoryDay(DateOnly Date, AppTime[] Apps, int[] Hours);
 
@@ -37,7 +37,7 @@ public sealed partial class History(string path)
         using var transaction = db.BeginTransaction();
         using var cmd = db.CreateCommand();
         cmd.Transaction = transaction;
-        cmd.CommandText = RequestTables + """
+        cmd.CommandText = RequestTables + BrowsingSchema + """
             CREATE TABLE IF NOT EXISTS live (id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS activity (
                 child TEXT NOT NULL, day TEXT NOT NULL, hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),
@@ -53,9 +53,11 @@ public sealed partial class History(string path)
             INSERT INTO activity (child,day,hour,app,seconds) VALUES($child,$day,$hour,$app,$seconds)
             ON CONFLICT(child,day,hour,app) DO UPDATE SET seconds=seconds+excluded.seconds
             """;
+        var slicesForPages=new List<Slice>();
         foreach (var s in slices)
         {
             if (s.Seconds <= 0) continue;
+            if (s.Page!=null) slicesForPages.Add(s);
             cmd.Parameters.Clear();
             cmd.Parameters.AddWithValue("$child", s.Child);
             cmd.Parameters.AddWithValue("$day", DayKey(s.Day));
@@ -64,6 +66,8 @@ public sealed partial class History(string path)
             cmd.Parameters.AddWithValue("$seconds", s.Seconds);
             cmd.ExecuteNonQuery();
         }
+        foreach(var slice in slicesForPages)
+            AddVisit(cmd,slice.Child,slice.Day,slice.Page!,slice.Seconds,slice.Hour);
         transaction.Commit();
     }
 

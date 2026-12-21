@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[1]
 source = root / "extension"
 out = root / "artifacts" / "extension"
 out.mkdir(parents=True, exist_ok=True)
-files = ("manifest.json", "domain.js", "popup.js", "popup.css", "popup.html", "hill.svg",
+files = ("manifest.json", "domain.js", "activity.js", "reporter.js", "popup.js", "popup.css", "popup.html", "hill.svg",
          "icon16.png", "icon32.png", "icon48.png", "icon128.png")
 data = {}
 for name in files:
@@ -21,12 +21,13 @@ for name in files:
 manifest = json.loads(data["manifest.json"])
 version = manifest["version"]
 if (manifest["manifest_version"] != 3 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version)
-        or manifest["permissions"] != ["activeTab", "nativeMessaging"]
+        or manifest["permissions"] != ["nativeMessaging", "tabs", "webNavigation", "alarms"]
+        or manifest["background"] != {"service_worker":"reporter.js","type":"module"}
         or manifest["incognito"] != "not_allowed"
         or manifest["action"]["default_popup"] != "popup.html"
         or "connect-src 'none'" not in manifest["content_security_policy"]["extension_pages"]
         or set(manifest) != {"manifest_version", "name", "version", "description", "icons",
-                             "action", "permissions", "incognito", "content_security_policy"}):
+                             "action", "permissions", "incognito", "background", "minimum_chrome_version", "content_security_policy"}):
     raise ValueError("Review the manifest and permissions before packaging.")
 
 destination = out / f"family-pc-chrome-{version}.zip"

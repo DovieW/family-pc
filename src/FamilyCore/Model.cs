@@ -94,7 +94,7 @@ public sealed record Policy(int Revision, Dictionary<string, Rule> Rules, Comput
 }
 
 public sealed record Reading(string State, string Web, string? Warning = null, string? App = null, bool Companion = false,
-    string Storage = "pending", bool ShareReady = false);
+    string Storage = "pending", bool ShareReady = false, Coverage? Coverage=null);
 public sealed record Usage(DateTimeOffset Updated, int Revision, Dictionary<string, Reading> Now,
     Dictionary<string, Dictionary<DateOnly, int>> Days, Dictionary<string,string>? Health = null)
 {
