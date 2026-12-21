@@ -138,6 +138,10 @@
 
 <a href="screens/family-vacation.png"><img src="screens/family-vacation.png" alt="Family vacation dates" width="375"></a>
 
+## USB exceptions during Homework
+
+<a href="screens/family-storage.png"><img src="screens/family-storage.png" alt="USB exceptions during Homework" width="375"></a>
+
 ## Activity budgets
 
 <a href="screens/family-categories.png"><img src="screens/family-categories.png" alt="Activity budgets" width="375"></a>

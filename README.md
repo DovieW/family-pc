@@ -1,12 +1,12 @@
 # Family PC 0.7.0 in pictures
 
-Browse 145 screens from a fictional household. Choose a section below to open the full-size pictures.
+Browse 147 screens from a fictional household. Choose a section below to open the full-size pictures.
 
 For the searchable offline gallery, choose **Code → Download ZIP** for this branch. Unzip it and open **index.html**. No setup or sign-in is needed.
 
 The phone views use WebKit. The Windows views come from the native app. All names, requests, activity and displayed content are examples.
 
-## [Parent on Wi-Fi · 66 screens](phone.md)
+## [Parent on Wi-Fi · 67 screens](phone.md)
 
 <p>
   <a href="phone.md"><img src="screens/family-today.png" width="30%" alt="Parent on Wi-Fi preview"></a>
@@ -14,7 +14,7 @@ The phone views use WebKit. The Windows views come from the native app. All name
   <a href="phone.md"><img src="screens/family-digest.png" width="30%" alt="Parent on Wi-Fi preview"></a>
 </p>
 
-## [Administrator · 50 screens](admin.md)
+## [Administrator · 51 screens](admin.md)
 
 <p>
   <a href="admin.md"><img src="screens/admin-desk-3.png" width="46%" alt="Administrator preview"></a>

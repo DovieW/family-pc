@@ -138,6 +138,10 @@
 
 <a href="screens/admin-current-access.png"><img src="screens/admin-current-access.png" alt="Review active timers" width="900"></a>
 
+## USB access during a profile and Together
+
+<a href="screens/admin-profile-storage.png"><img src="screens/admin-profile-storage.png" alt="USB access during a profile and Together" width="900"></a>
+
 ## Windows and browser status
 
 <a href="screens/admin-protection.png"><img src="screens/admin-protection.png" alt="Windows and browser status" width="900"></a>
