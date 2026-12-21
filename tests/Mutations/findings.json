@@ -43,5 +43,14 @@
     "resolution": "Reject known expired addresses on the PC and replace the stale browser subscription when a parent turns alerts back on.",
     "red": "2b01b0ba5f491a2e1f686086d44c0969e2c3f522",
     "green": "6573de325d7004070209be79d9fb3eee422795e4"
+  },
+  {
+    "id": "MT-006",
+    "found": "2026-12-21",
+    "survivor": "Alerts.cs — removing the stale-time filter passed because quiet hours masked delivery at midnight. Testing a retry across that boundary exposed the per-phone failure counter.",
+    "failure": "After five failed deliveries for yesterday's time request, a new website request received only one attempt. One temporary failure discarded the new event.",
+    "resolution": "Persist the opaque event or test identifier with the retry count. A different notice starts at attempt one, and a skipped queue can return to ready.",
+    "red": "10ff525e9bd844e09e6643512d87d013b746174f",
+    "green": "cf3d96c1a69c28b1b2e5758e32a1d534f59526eb"
   }
 ]

@@ -97,6 +97,7 @@ static class Mutations
         ("Alerts.cs","when Programs && item.Kind","when true && item.Kind"),
         ("Alerts.cs","state.Through<floor","false"),
         ("Alerts.cs","!State(paired.Id,prior).Expired","true"),
+        ("Alerts.cs","state.RetryTag==key?state.Attempts+1:1","state.Attempts+1"),
         ("Alerts.cs","state.Retry>now","false"),
         ("Alerts.cs","state.Expired)continue","false)continue"),
         ("Alerts.cs","if(!enabled)","if(false)"),

@@ -1,6 +1,6 @@
 # What mutation testing actually found
 
-**5 distinct product bugs found and fixed through mutation testing.** The [machine-readable ledger](../tests/Mutations/findings.json) is the source of the count. It has one entry per underlying defect. Each entry points to the test commit that failed on the original production code and the fix that made it pass. The [rule regressions](../tests/Checks/MutationRegressions.cs) and [alert regressions](../tests/Checks/AlertChecks.cs) use fictional profiles and temporary SQLite databases.
+**6 distinct product bugs found and fixed through mutation testing.** The [machine-readable ledger](../tests/Mutations/findings.json) is the source of the count. It has one entry per underlying defect. Each entry points to the test commit that failed on the original production code and the fix that made it pass. The [rule regressions](../tests/Checks/MutationRegressions.cs) and [alert regressions](../tests/Checks/AlertChecks.cs) use fictional profiles and temporary SQLite databases.
 
 | ID | What prompted the check | Reproduced on the original program | Correction |
 | --- | --- | --- | --- |
@@ -9,6 +9,7 @@
 | MT-003 | A 14-minute USB grant passed a test for a 15-minute grant. | Approving a pending request after a permanent allowance replaced it with an expiring grant. | Record the approval and keep the permanent allowance. |
 | MT-004 | Changing permission extension and expiry boundaries passed the earlier checks. | Extending an active 15-minute website allowance to 30 minutes queued a false revocation alert. | Record one extension and advance the deadline together. See the [failing test](https://github.com/DovieW/family-pc/commit/660a57b65184329874bb004528a19b78b0c5d579) and [fix](https://github.com/DovieW/family-pc/commit/682db738b9016e924f9106e8a85a20da4e0cc688). |
 | MT-005 | Removing the cutoff for muted alerts still passed. The test provider was expiring the subscription a second time. | After HTTP 410 the phone reused the expired address. The PC reported it as subscribed again. | Replace the address in the [web app](../tests/alerts.js) and reject known expired addresses on the PC. See the [failing tests](https://github.com/DovieW/family-pc/commit/2b01b0ba5f491a2e1f686086d44c0969e2c3f522) and [fix](https://github.com/DovieW/family-pc/commit/6573de325d7004070209be79d9fb3eee422795e4). |
+| MT-006 | Removing the stale time alert filter passed because the test phone was still in quiet hours. This prompted a retry across local midnight. | Five failed attempts on yesterday’s time request left only one attempt for a new website request. Its first temporary failure discarded the alert. | Keep the retry count with its individual event or test through worker restarts. See the [failing test](https://github.com/DovieW/family-pc/commit/10ff525e9bd844e09e6643512d87d013b746174f) and [fix](https://github.com/DovieW/family-pc/commit/cf3d96c1a69c28b1b2e5758e32a1d534f59526eb). |
 
 The first three have a [failing reproduction](https://github.com/DovieW/family-pc/commit/3b293bfc3b4a333700154a1f1df9e854a7a5c21f) and [passing fix](https://github.com/DovieW/family-pc/commit/77aa28cec020c15cb71f9bc1190e44923fbc6e6e). The timing symptoms share a cause. A follow-up test for duplicate timestamps also belongs to MT-001. Ambiguous application suffixes were tightened as a precaution. The PC health refresh and service recovery fixes came from ordinary review. None of these add to the count.
 
@@ -52,10 +53,13 @@ The runner checks the original build and a clean recompilation of each target. I
 | Disk space checks for backup and recovery | 427 | 2 | 20 | 0 |
 | Alert delivery and importing muted settings, before MT-005 | 438 | 3 | 20 | 0 |
 | Expired phone subscription recovery and five verified replays | 440 | 2 | 20 | 0 |
+| Chrome budgets, program history, service diagnostics and activation checks | 495 | 8 | 20 | 0 |
+| Profile, deadline, subscription and overnight test improvements | 501 | 2 | 20 | 0 |
+| Per-event notification retry tracking and six verified replays | 502 | 2 | 20 | 0 |
 
 In MT-005 the simulated provider kept returning HTTP 410 after the expiry case. That fixture problem prompted a check of what happens if the actual app posts the same address again. Both the original server and the browser reproduced the incorrect result. The test provider now accepts a new address and verifies delivery of the first event after unmuting. Only the product failure counts.
 
-The latest run includes upgrades, storage, recovery deadlines, browser reporting, alerts, schedule exceptions, the request ledger, timers and policy settings. Twenty edits could not compile. Both surviving changes produced equivalent decisions.
+The expanded runs include upgrades, storage, recovery deadlines, browser reporting, alerts, schedule exceptions, the request ledger, timers and policy settings. Twenty edits could not compile. Both surviving changes produced equivalent decisions.
 
 - In `Control.TemporaryStorage`, a grant with exactly the same deadline either returns immediately or sets the deadline to its existing value. The regression tests also exercise shorter, longer and permanent approvals.
 - In `UpdateSettings.InWindow`, the explicit equality case returns false before the comparison of start and end hours. The validator also rejects an equal start and end.

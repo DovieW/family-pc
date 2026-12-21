@@ -34,10 +34,10 @@ async page => {
   await click(/^Microsoft Edge/);
   await page.getByLabel('Daily minutes').fill('0');
   await click('Save limit');
-  await text('22m · blocked');
+  await button('Microsoft Edge 22m · blocked').waitFor({state:'visible',timeout:4000});
   await click(/^Microsoft Edge/);
   await click('Allow without a limit');
-  await text('22m');
+  await button('Microsoft Edge 22m').waitFor({state:'visible',timeout:4000});
   await click('Rules');
   await click(/^Removable storage/);
   await click('Allow for 15 minutes');
