@@ -80,7 +80,9 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 var options = rule.Controls;
                 bool unlocked=state is "active" or "idle";
                 var report=link.Browser.Read(child.Id);
-                bool reporting=report!=null && report.Alive(now) && report.Current;
+                bool cutoffFailed=device.Enforce && unlocked && options is {Websites:true,Activity:true,WebHistory:true,SiteLimits:true} &&
+                    rule.DomainLimits.Count!=0 && link.Browser.CutoffFailed(child.Id,now);
+                bool reporting=report?.Reporting(now,app=="chrome")==true;
                 bool chromeOpen=link.ChromeOpen(child.Id) || app=="chrome";
                 bool playing=unlocked && connected && (app=="chrome" ? reporting && report!.Playing : link.Playing(child.Id,now));
                 bool measuring=unlocked && rule.Chargeable(TimeSpan.FromTicks(session!.IdleTicks),playing);
@@ -93,7 +95,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 if(cutoffs[child.Id].Reached(device.Enforce,unlocked,rule,decision,date))
                     files.History.Submit(child.Id,"time",null,now,date,zone);
                 var recovery=recoveries[child.Id].Check(rule,now,device.Enforce,unlocked,connected,chromeOpen,
-                    reporting,report?.Version,report?.At);
+                    reporting,report?.Version,report?.At,cutoffFailed);
                 var totals=new Dictionary<string,int>();
                 if(options.Activity && options.WebHistory && options.SiteLimits && rule.DomainLimits.Count>0)
                 {
@@ -104,7 +106,10 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                         totals[host]=totals.GetValueOrDefault(host)+slice.Seconds;
                     }
                 }
-                rule=rule.Effective(now,totals);
+                var exhausted=rule.ExhaustedDomains(totals);
+                rule=rule.ApplyBudgets(now,exhausted);
+                BudgetSnapshot? budget=TabBudget.For(rule,exhausted,device.Enforce,unlocked) is {} limitsForTabs?
+                    new(limitsForTabs,now,date):null;
                 var seconds = new Dictionary<string,int>();
                 if (options.Activity && options.AppLimits && rule.Apps?.Count > 0)
                 {
@@ -113,7 +118,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                         seconds[slice.App] = seconds.GetValueOrDefault(slice.App) + slice.Seconds;
                 }
                 var limits=AppState.Calculate(rule,decision,seconds,device.Enforce);
-                link.Set(child.Id, limits, rule, decision,unlocked);
+                link.Set(child.Id,limits,rule,decision,unlocked,budget);
                 var intent=AccessIntent.For(child,rule,limits,recovery.PauseChrome);
                 intents.Add(intent);
                 var applied=access.Read(intent);

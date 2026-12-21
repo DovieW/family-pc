@@ -41,10 +41,9 @@ public static class ChromeRequests
 
     public static ChromeStatus Handle(ReadOnlySpan<byte> data, History history, Child child, bool enforce,
         Rule rule, Decision decision, DateTimeOffset now,
-        BrowserActivity? activity=null,bool foreground=false,TimeZoneInfo? zone=null,Func<Policy>? latest=null)
+        BrowserActivity? activity=null,bool foreground=false,TimeZoneInfo? zone=null,Func<Policy>? latest=null,BudgetSnapshot? budget=null)
     {
         var request = Parse(data);
-        rule=rule.Effective(now);
         var controls = rule.Controls;
         var options = new ChromeOptions(controls.ChromeRequests && controls.Requests,
             controls.CanAsk("time"), controls.CanAsk("site"), controls.CanAsk("remind"),
@@ -54,9 +53,13 @@ public static class ChromeRequests
         {
             if(activity==null || zone==null)throw new InvalidDataException("Reporting unavailable.");
             activity.Accept(child.Id,controls,request.Signal,now,foreground,history,zone);
+            if(!request.Signal.Probe && enforce && request.Signal.Source!=null && mode.Level!="off" &&
+                controls is {Websites:true,SiteLimits:true})
+                mode=mode with {Budget=budget?.Read(now,zone)};
         }
         if (!options.Enabled || request.Signal!=null)
             return new("", false, "off", 0, "off", [], [], [], "Chrome requests are off.", new(false,false,false,false,false),mode);
+        rule=rule.Effective(now);
         Wish[] Inbox() => history.Requests(child.Id, rule.Answers,now,zone)
             .Where(w => w.Kind is "site" or "time").ToArray();
 

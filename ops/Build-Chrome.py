@@ -9,7 +9,8 @@ root = Path(__file__).resolve().parents[1]
 source = root / "extension"
 out = root / "artifacts" / "extension"
 out.mkdir(parents=True, exist_ok=True)
-files = ("manifest.json", "domain.js", "activity.js", "reporter.js", "popup.js", "popup.css", "popup.html", "hill.svg",
+files = ("manifest.json", "domain.js", "activity.js", "reporter.js", "budget.js",
+         "limit.js", "limit.html", "limit.css", "popup.js", "popup.css", "popup.html", "hill.svg",
          "icon16.png", "icon32.png", "icon48.png", "icon128.png")
 data = {}
 for name in files:

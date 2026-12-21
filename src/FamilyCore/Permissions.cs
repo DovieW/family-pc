@@ -73,23 +73,30 @@ public sealed partial record Rule
     public static bool MatchesDomain(string host,string parent) =>
         host==parent || host.EndsWith("."+parent,StringComparison.Ordinal);
 
+    public string[] ExhaustedDomains(IReadOnlyDictionary<string,int>? websiteSeconds)
+    {
+        if(Controls is not {Websites:true,Activity:true,WebHistory:true,SiteLimits:true} ||
+            websiteSeconds==null || DomainLimits.Count==0)return [];
+        return DomainLimits.Where(limit=>websiteSeconds.Where(i=>MatchesDomain(i.Key,limit.Key))
+            .Sum(i=>(long)i.Value)>=limit.Value*60L).Select(limit=>limit.Key).ToArray();
+    }
+
     // Derive a view for one tick. Never overwrite the saved rules when a grant
     // starts or ends. More specific permanent blocks still take priority.
-    public Rule Effective(DateTimeOffset now, IReadOnlyDictionary<string,int>? websiteSeconds=null)
+    public Rule Effective(DateTimeOffset now, IReadOnlyDictionary<string,int>? websiteSeconds=null)=>
+        ApplyBudgets(now,ExhaustedDomains(websiteSeconds));
+
+    public Rule ApplyBudgets(DateTimeOffset now,IEnumerable<string> exhausted)
     {
         var active=Active(now);
         var sites = Sites.ToHashSet();
         var blocked=(BlockedSites ?? []).ToHashSet();
         var apps=new Dictionary<string,int>(Apps ?? []);
         var network=Network.ToHashSet();
-        if (Controls is { Websites:true, Activity:true, WebHistory:true, SiteLimits:true } && websiteSeconds!=null)
+        foreach(var domain in exhausted)
         {
-            foreach(var (domain,minutes) in DomainLimits)
-            {
-                if (websiteSeconds.Where(i=>MatchesDomain(i.Key,domain)).Sum(i=>(long)i.Value)<minutes*60L) continue;
-                blocked.Add(domain);
-                sites.RemoveWhere(s=>MatchesDomain(s,domain));
-            }
+            blocked.Add(domain);
+            sites.RemoveWhere(s=>MatchesDomain(s,domain));
         }
         foreach(var permission in active)
         {

@@ -28,7 +28,7 @@ public static class Demo
         }};
         var preview=Protection.Pending("Preview only");
         usage.Now["mia"]=new("active","preview",null,"chrome",true,"preview",true,
-            new(Protection.Verified("Dashboard connected"),Protection.Verified("Reporting · v2.0.0"),preview,preview,preview,preview,
+            new(Protection.Verified("Dashboard connected"),Protection.Verified("Reporting · v2.1.0"),preview,preview,preview,preview,
             "typing.com",false));
         var history=files.History;
         history.Save(usage,[],day);

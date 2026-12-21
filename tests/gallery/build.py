@@ -55,11 +55,12 @@ CATEGORIES = {
         "my-history": "Earlier requests", "child": "With website history off",
         "prompt": "Per-visit screen sharing",
     }),
-    "chrome": ("Chrome", "Browser popup", {
+    "chrome": ("Chrome", "Browser", {
         "ask": "Ask about this site", "sent": "Request sent", "approved": "Already approved",
         "blocked": "A blocked site", "replies": "Check answers", "remind": "Reminder cooldown",
         "manual": "Enter a site", "empty": "Empty inbox", "disabled": "Requests off",
         "restricted-actions": "Some requests off", "offline": "Connection help", "dark": "Dark appearance",
+        "limit": "Website time is up", "limit-pending": "More time requested",
     }),
 }
 

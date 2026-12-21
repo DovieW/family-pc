@@ -114,8 +114,8 @@ internal static class EdgeChecks
             "stop retrying after the last scheduled recovery");
         var browser=new BrowserActivity();
         var rule=Rule() with {Options=options with {WebHistory=true,FullHistory=true}};
-        var data=JsonSerializer.SerializeToUtf8Bytes(new ChromeRequest("report",Signal:new("2.0.0",true,false,
-            "https://books.example/chapters","Flight of the Heron")),ChromeRequests.Json);
+        var data=JsonSerializer.SerializeToUtf8Bytes(new ChromeRequest("report",Signal:new("2.1.0",true,false,
+            "https://books.example/chapters","Flight of the Heron",Source:"11111111111111111111111111111111")),ChromeRequests.Json);
         ChromeStatus Handle(BrowserActivity? pipe,TimeZoneInfo? zone)=>ChromeRequests.Handle(data,db,device.Children[0],true,
             rule,rule.At(at.DateTime,0),at,pipe,true,zone);
         Invalid(()=>Handle(null,device.Zone()),"report without a listener");

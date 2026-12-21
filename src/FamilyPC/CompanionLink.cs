@@ -31,7 +31,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
     private readonly ConcurrentDictionary<string,bool> chromeOpen=new();
     public bool ChromeOpen(string id)=>chromeOpen.GetValueOrDefault(id);
     private readonly ConcurrentDictionary<string,(DateTimeOffset At, string? App, bool ShareReady, bool Playing)> reports = new();
-    private readonly ConcurrentDictionary<string, (AppState Limits, Rule Rule, Decision Decision)> rules = new();
+    private readonly ConcurrentDictionary<string, (AppState Limits, Rule Rule, Decision Decision,BudgetSnapshot? Budget)> rules = new();
 
     public (bool Online, string? App, bool ShareReady) Recent(string id, DateTimeOffset time) =>
         reports.TryGetValue(id, out var result) && (time - result.At).TotalSeconds is >= -1 and <= 8
@@ -39,9 +39,9 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
 
     public bool Playing(string id,DateTimeOffset now)=>reports.TryGetValue(id,out var sample) && sample.Playing &&
         (now-sample.At).TotalSeconds is >=0 and <=6;
-    public void Set(string id, AppState state, Rule rule, Decision decision, bool unlocked=false)
+    public void Set(string id, AppState state, Rule rule, Decision decision, bool unlocked=false,BudgetSnapshot? budget=null)
     {
-        rules[id]=(state,rule,decision);
+        rules[id]=(state,rule,decision,unlocked?budget:null);
         console[id]=unlocked;
         if(!unlocked)Browser.Clear(id);
     }
@@ -56,7 +56,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         }
         var now = DateTimeOffset.UtcNow;
         if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.", Activity:false, Limited:false);
-        var (limits, rule, decision) = status;
+        var (limits, rule, decision, _) = status;
         if (!rule.Controls.Activity) app = null;
         chromeOpen[child.Id]=message.ChromeOpen;
         reports[child.Id] = (now, app, message.ShareReady,app!=null && message.Playing);
@@ -141,7 +141,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
                     var now=DateTimeOffset.UtcNow;
                     bool foreground=console.GetValueOrDefault(child.Id) && Recent(child.Id,now).App=="chrome";
                     var answer = ChromeRequests.Handle(buffer.AsSpan(1,count-2), files.History, child,
-                        device.Enforce, status.Rule, status.Decision,now,Browser,foreground,zone,latest:()=>files.LoadPolicy(device));
+                        device.Enforce, status.Rule, status.Decision,now,Browser,foreground,zone,latest:()=>files.LoadPolicy(device),budget:status.Budget);
                     output = JsonSerializer.Serialize(answer, ChromeRequests.Json);
                 }
                 else if (buffer[0] == (byte)'{')

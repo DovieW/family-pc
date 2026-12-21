@@ -19,7 +19,7 @@ jobs:
         run: dotnet run --project tests/Checks -c Release --no-build -- --wfp-rehearsal
       - name: Exercise the local database with a simulated day
         run: dotnet run --project tests/Checks -c Release --no-build -- --endurance 24
-      - run: node --test tests/chrome/domain.test.mjs tests/chrome/reporter.test.mjs
+      - run: node --test tests/chrome/domain.test.mjs tests/chrome/reporter.test.mjs tests/chrome/budget.test.mjs
       - run: dotnet run --project tests/DesktopChecks -c Release --no-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}

@@ -1,5 +1,10 @@
 import { observation, disclosure } from './activity.js';
 
+import { budgetMonitor } from './budget.js';
+
+const source=crypto.randomUUID().replaceAll('-','');
+const enforce=budgetMonitor();
+let cutoffFailed=false,refresh;
 const version = chrome.runtime.getManifest().version;
 const alarm = 'family-pc-status';
 let deferredBlock, refocus, port, pending, busy = false, dirty = false, timer, lastAttempt, missed = 0;
@@ -44,21 +49,36 @@ async function inspect(blocked = null) {
   deferredBlock=undefined;
   busy=true;
   dirty=false;
+  clearTimeout(refresh);
+  let poll=false;
   lastAttempt=Date.now();
   try {
     const mode=await exchange({probe:true});
     if (!mode) throw new Error('Update Windows');
     indicator(mode);
     let sample={focused:false};
-    if (mode.media || mode.level!=='off') {
+    if (mode.media || mode.level!=='off' || mode.required) {
       const active=await chrome.windows.getLastFocused();
       if (active?.focused && !active.incognito) {
-        const [tab]=await chrome.tabs.query({windowId:active.id,active:true});
-        const denied=blocked && blocked.tabId===tab?.id;
-        sample=observation(denied?{...tab,url:blocked.url,title:''}:tab,mode,Boolean(denied));
+        sample.focused=true;
+        if(mode.media || mode.level!=='off') {
+          const [tab]=await chrome.tabs.query({windowId:active.id,active:true});
+          const denied=blocked && blocked.tabId===tab?.id;
+          sample=observation(denied?{...tab,url:blocked.url,title:''}:tab,mode,Boolean(denied));
+        }
       }
     }
-    await exchange(sample);
+    // Probe first so the old Windows host can still read the message during
+    // a staged update. The per-worker ID is never stored in browser storage.
+    if(mode.profiles) {
+      sample.source=source;
+      if(cutoffFailed)sample.cutoffFailed=true;
+    }
+    const reply=await exchange(sample);
+    if (!reply) throw new Error('No reporting reply');
+    poll=Boolean(reply.budget || reply.media || reply.level!=='off' || reply.required);
+    cutoffFailed=!await enforce(reply.budget,chrome.tabs,reply.budget?chrome.runtime.getURL('limit.html'):'');
+    if(cutoffFailed)indicator(null);
     missed=0;
   } catch {
     reset();
@@ -67,6 +87,7 @@ async function inspect(blocked = null) {
   } finally {
     busy=false;
     if(dirty) schedule();
+    else if(poll || missed) refresh=setTimeout(schedule,missed?Math.min(30000,1000*2**missed):4500);
   }
 }
 // Coalesce navigation bursts. Never queue a list of pages or persist browsing

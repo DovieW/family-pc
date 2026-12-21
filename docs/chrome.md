@@ -15,7 +15,9 @@ Windows writes website rules for enrolled children. The Chrome extension adds **
 
 For example, an approval for `school.example` includes `https://math.school.example`. A more specific `games.school.example` block can exclude that branch. Scheme, subdomain and policy priority matter. See [Chrome URL matching](https://support.google.com/chrome/a/answer/9942583?hl=en) and [Edge URLBlocklist](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/urlblocklist).
 
-Daily website limits aggregate active seconds on the domain and its subdomains. When a budget runs out, the worker blocks the domain and removes its ordinary approvals for the day. A timed parent exception can reopen it. Measuring these seconds needs the reporting extension, activity and website history. The same effective lists go to Edge, but Chrome supplies the meter. Budget exhaustion changes future navigation. An already loaded page, background traffic and embedded apps need separate checks. Restrict network access to reviewed programs if policy must cover other browsers.
+Daily website limits aggregate active seconds on the domain and its subdomains. When a budget runs out, the worker blocks the domain and removes its ordinary approvals for the day. A timed parent exception can reopen it. Measuring these seconds needs the reporting extension, activity and website history. The same effective lists go to Edge, but Chrome supplies the meter. With enforcement on, the PC also sends a short-lived list of exhausted domains and applicable exceptions to the matching Windows user's extension. Each Chrome profile checks open HTTP(S) tabs, including background tabs, roughly every five seconds. A matching tab switches to a local **Time for a break** page. Family PC rechecks the tab before acting, skips pending navigations and keeps the original page in Chrome’s Back history. The replacement URL contains only the domain. A child can ask a parent, check a reply, remind after the cooldown and return with a button. Turning off requests hides those actions.
+
+If Chrome refuses a navigation, the extension reports a failure to the parent dashboards. A sustained failure also requests the configured Chrome network pause. A stale or previous-day response cannot redirect a tab. This is sampled enforcement. Sleeping devices, modal dialogs, embedded frames and delayed browser activity can delay or prevent a transition. This open-tab check covers Chrome, leaving Edge and embedded apps outside the meter. Restrict network access to reviewed programs if policy must cover other browsers.
 
 **Chrome Incognito** uses `IncognitoModeAvailability=1` by default during enforcement. The separate **Block Chrome Guest** switch requests `BrowserGuestModeEnabled=0`. A corresponding Windows write can still be reported when URL filtering is off. Verify actual behavior including exceptions and existing profiles. See [Incognito policy](https://chromeenterprise.google/policies/incognito-mode-availability/) and [Guest policy](https://chromeenterprise.google/intl/en_uk/policies/browser-guest-mode-enabled/).
 
@@ -23,7 +25,7 @@ Turning off website filtering during enforcement releases matching entries owned
 
 ## What the extension records
 
-Version 2.0.0 uses a Manifest V3 service worker. The popup, the Windows child dashboard and the sign-in notice describe activity collection. The extension remains visible under Extensions. Its action shows `ON` for website history and `!` for a failed connection. Family PC leaves toolbar pinning to Chrome.
+Version 2.1.0 uses a Manifest V3 service worker. The popup, the Windows child dashboard and the sign-in notice describe activity collection. The extension remains visible under Extensions. Its action shows `ON` for website history and `!` for a failed connection. Family PC leaves toolbar pinning to Chrome.
 
 | Choice | What reaches Windows |
 | --- | --- |
@@ -32,7 +34,7 @@ Version 2.0.0 uses a Manifest V3 service worker. The popup, the Windows child da
 | URLs and page titles on | Ordinary HTTP(S) addresses including paths, queries, fragments and page titles. Sensitive fields are filtered on the PC and in the extension. |
 | Activity plus playback | An audible, unmuted foreground tab can keep time running without input. No audio samples are transmitted. |
 
-Chrome supplies active tab, focus, navigation and audible state through `tabs` and `webNavigation`. `alarms` requests a heartbeat every 30 seconds. `nativeMessaging` carries reports and replies through a signed-in user’s local Windows process and named pipe. The enrollment identity comes from Windows. The worker also checks for an unlocked console and a recent foreground Chrome report before recording a visit. A popup cannot approve changes or enable screen sharing.
+Chrome supplies active tab, focus, navigation and audible state through `tabs` and `webNavigation`. While monitoring is active, the open [native messaging connection](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle) carries a heartbeat about every five seconds. The `alarms` fallback requests a check every 30 seconds. Each running extension worker generates a random, in-memory identifier. A background profile cannot clear or refresh another profile’s foreground reading. Switching to another window transfers focus immediately. The identifier never enters the history database. `nativeMessaging` carries reports and replies through a signed-in user’s local Windows process and named pipe. The enrollment identity comes from Windows. The worker also checks for an unlocked console and a recent foreground Chrome report before recording a visit. A popup cannot approve changes or enable screen sharing.
 
 Only submitted domains enter site **requests**. The independent **activity history** uses ordinary page URLs and titles when enabled. The two filters drop user information, known credential parameters and suspicious opaque fields. Private paths fall back to the domain. Filters cannot recognize all private information in a page address or title. Use domain-only mode if detailed history is inappropriate. No form reading, keystrokes, page content scripts, browsing-history import or external tracking service. History, decisions and reminders stay in SQLite on this PC indefinitely. The reporting signal is best effort. Fast navigations can coalesce.
 
@@ -56,7 +58,7 @@ For a store distribution, upload the ZIP to the [Chrome Web Store dashboard](htt
 
 ## Connect a child after local approval
 
-Use a matching 0.5.0 or newer Windows package for reporting. Keep the enrolled child signed in, switch to the separate administrator, then use elevated 64-bit Windows PowerShell. Review the target and the extension ID. This example only previews the intended change.
+Use the 2.1.0 extension and Family PC 0.6.0 together. Stage the extension first for an upgrade from 0.5.0. Its capability probe preserves the previous host's message format. Windows 0.6.0 requires a current, profile-aware reporter before it can verify Chrome protection. Keep the enrolled child signed in, switch to the separate administrator, then use elevated 64-bit Windows PowerShell. Review the target and the extension ID. This example only previews the intended change.
 
 ```powershell
 $computer = Read-Host 'Expected Windows computer name'
@@ -78,7 +80,7 @@ Registration targets one Windows user. It can affect multiple Chrome profiles un
 
 ## Verify and remove
 
-1. In the child profile inspect `chrome://management`, `chrome://extensions` and `chrome://policy`. Reload and check the status and scope of each relevant policy. Confirm version 2 or later and verify **Protection status** while the child is signed in. Registration by itself proves only configuration.
+1. In the child profile inspect `chrome://management`, `chrome://extensions` and `chrome://policy`. Reload and check the status and scope of each relevant policy. Confirm version 2.1.0 or later and verify **Protection status** while the child is signed in. Registration by itself proves only configuration.
 2. Ask for a test domain. Verify the named child, timed approval, parent reply, reminder after 15 minutes, expiry and revocation. Use a harmless example page to test the two history levels and off. Recheck the independent administrator.
 3. If reporting cannot be confirmed, keep the existing filter in place. Use the [pilot checks](pilot.md) for browser recovery, network and rollback testing.
 4. To disconnect, disable mandatory reporting for that child first. Run `.\Set-ChromeExtension.ps1 -Computer $computer -ChildId $child -Remove` with the same child signed in. Remove a manual extension through Chrome. Recheck the effective policies. Removing an extension leaves saved family rules and history intact.
@@ -96,7 +98,7 @@ playwright-cli -s=family-popup close
 To exercise the packaged popup and parent web app together, build the extension ZIP, then start the optional integration fixture in a new terminal. It uses an isolated loopback port, native message framing, a fresh named pipe, the application request handler and temporary SQLite history. Chromium's extension API and the Windows process launcher are simulated. No real account or Chrome installation is involved. Start each run with a fresh fixture.
 
 ```sh
-dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-2.0.0.zip
+dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-2.1.0.zip
 ```
 
 From a second terminal, run the following. Stop the fixture with Ctrl+C when finished.

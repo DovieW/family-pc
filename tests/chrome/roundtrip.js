@@ -2,24 +2,45 @@ async original=>{
  const origin='http://127.0.0.1:5085';
  const ctx=await original.context().browser().newContext({serviceWorkers:'block',viewport:{width:390,height:844}});
  try{
- const popup=await ctx.newPage(),parent=await ctx.newPage();
+ const popup=await ctx.newPage(),parent=await ctx.newPage(),screen=await ctx.newPage();
  await popup.setViewportSize({width:372,height:600});
  const errors=[];
- for(const p of [popup,parent])p.on('pageerror',e=>errors.push(e.message));
- await popup.addInitScript(()=>{
+ for(const p of [popup,parent,screen])p.on('pageerror',e=>errors.push(e.message));
+ const installBridge=async (p,budget=false)=>p.addInitScript(budget=>{
     window.chrome??={};
-    Object.defineProperty(window.chrome,'tabs',{value:{query:async()=>[{url:'https://biology.example/lesson/42?t=discard#section'}]}});
-    Object.defineProperty(window.chrome,'runtime',{value:{sendNativeMessage:async(host,message)=>{
+    const tab={id:41,active:true,audible:true,url:budget?'https://film.example/video?private=hidden':'https://biology.example/lesson/42?t=discard#section'};
+    const event=()=>{let listener;return {addListener:f=>listener=f,emit:arg=>listener?.(arg)}};
+    Object.defineProperty(window.chrome,'tabs',{value:{
+      onActivated:event(),onUpdated:event(),query:async()=>[tab],get:async()=>tab,
+      getCurrent:async()=>({id:41,url:location.href}),goBack:async()=>window.wentBack=true,
+      update:async(id,change)=>{if(id===tab.id)window.cutoff=change;}
+    }});
+    const sendNativeMessage=async(host,message)=>{
         if(host!=='app.family_pc.requests')throw Error('invalid host');
         const text=new TextEncoder().encode(JSON.stringify(message)),buffer=new Uint8Array(4+text.byteLength);
         new DataView(buffer.buffer).setUint32(0,text.byteLength,true); buffer.set(text,4);
-        const res=await fetch('/test-native',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:buffer});
+        const res=await fetch('/test-native'+(budget?'?budget':''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:buffer});
         if(!res.ok)throw Error('transport '+res.status);
         const bytes=await res.arrayBuffer();
         if(new DataView(bytes).getUint32(0,true)!==bytes.byteLength-4)throw Error('native framing');
         return JSON.parse(new TextDecoder().decode(bytes.slice(4)));
-    }}});
- });
+    };
+    Object.defineProperty(window.chrome,'runtime',{value:{sendNativeMessage,getManifest:()=>({version:'2.1.0'}),
+       onInstalled:event(),onStartup:event(),getURL:name=>location.origin+'/popup/'+name,
+       connectNative(host){
+         const port={onDisconnect:event(),onMessage:event(),disconnect(){},async postMessage(msg) {
+           port.onMessage.emit(await sendNativeMessage(host,msg));
+         }};
+         return port;
+       }
+    }});
+    Object.defineProperty(window.chrome,'alarms',{value:{onAlarm:event(),get:async()=>true}});
+    Object.defineProperty(window.chrome,'windows',{value:{onFocusChanged:event(),getLastFocused:async()=>({id:2,focused:true})}});
+    Object.defineProperty(window.chrome,'webNavigation',{value:{onErrorOccurred:event()}});
+    Object.defineProperty(window.chrome,'action',{value:{setTitle(){},setBadgeBackgroundColor(){},setBadgeText(){}}});
+ },budget);
+ await installBridge(popup);
+ await installBridge(screen,true);
  const see=p=>p.locator('body').ariaSnapshot();
  const button=(p,name)=>p.getByRole('button',{name,exact:true});
  const click=async(p,name)=>{await button(p,name).click({timeout:3200});await see(p)};
@@ -53,6 +74,21 @@ async original=>{
  await popup.getByRole('textbox').fill('stadium.example');
  await click(popup,'Ask to open this site');await waitText(popup,'Request sent.');await see(popup);
  await parent.reload();await see(parent);await answer('stadium.example','Decline');
+ // Execute the packaged service worker module against the native bridge.
+ // Only Chrome's tab and native transport surfaces are simulated.
+ await screen.goto(origin+'/popup/popup.html');
+ await screen.evaluate(()=>import('/popup/reporter.js'));
+ await screen.waitForFunction(()=>window.cutoff,undefined,{timeout:5500});
+ const redirect=await screen.evaluate(()=>window.cutoff);
+ verify(JSON.stringify(redirect)===JSON.stringify({url:origin+'/popup/limit.html#film.example'}),'cutoff URL');
+ await screen.goto(redirect.url);
+ await click(screen,'Ask a parent');
+ await screen.getByText(/waiting for a parent/).waitFor({timeout:4500});
+ await parent.reload();await see(parent);
+ await answer('film.example','Approve');
+ await click(screen,'Check again');
+ await click(screen,'Go back to the site');
+ verify(await screen.evaluate(()=>window.wentBack),'return after approval');
  await click(parent,'Rules');await see(parent);
  await parent.getByRole('button',{name:/^Website · biology\.example 30m left/}).waitFor({timeout:4500});
  verify(await parent.getByText('biology.example',{exact:true}).count()===0,'temporary site entered permanent approvals');
@@ -82,6 +118,6 @@ async original=>{
  await waitText(popup,'New requests are off. You can still check previous replies.');
  verify(!await popup.getByRole('textbox').count(),'disabled website action');
  verify(errors.length===0,errors.join(';'));
- return {start,end,passed:'Packaged popup, native frames, named pipe, temporary SQLite, PWA, approvals, decline and independent controls'};
+ return {start,end,passed:'Packaged worker, tab cutoff, return after approval, popup, native frames, named pipe, temporary SQLite, PWA, approvals, decline and independent controls'};
  }finally{await ctx.close()}
 }

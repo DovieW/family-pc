@@ -228,6 +228,7 @@ try
     CalendarChecks.Run(dir.FullName,Check);
     EdgeChecks.Run(dir.FullName,Check);
     BrowserActivityChecks.Run(dir.FullName,Check);
+    BrowserBudgetChecks.Run(dir.FullName,Check);
     RecoveryChecks.Run(Check);
     AccessChecks.Run(Check);
     ActivationChecks.Run(dir.FullName,Check);

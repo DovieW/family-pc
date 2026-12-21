@@ -31,7 +31,7 @@ Review each result for an error. The fixtures exercise actual interface controls
 
 ## Assemble the screenshot gallery
 
-1. Use the synthetic Windows `screens/` output or extract `synthetic-views` from a successful desktop workflow into its own directory. The [Chrome popup fixture](../docs/chrome.md#test-the-popup-without-installing-it) supplies the twelve popup PNGs.
+1. Use the synthetic Windows `screens/` output or extract `synthetic-views` from a successful desktop workflow into its own directory. The [Chrome popup fixture](../docs/chrome.md#test-the-popup-without-installing-it) supplies the twelve popup and two site cutoff PNGs.
 2. Capture the extra phone screens using the plain demo above. Use a completely fresh `showcase` process for each `dashboard.js` run because the test edits the sample rules. For example, start `dotnet run --project src/FamilyPC -c Release --no-build -- showcase 5092` and use the following separate terminal.
 
 ```sh

@@ -22,7 +22,8 @@ internal static class ChromeFixture
             await using var app = Dashboard.Create(device,files,IPAddress.Loopback,5085,true);
             using (var zip=ZipFile.OpenRead(archive))
             {
-                foreach(var file in new[]{"popup.html","popup.css","popup.js","domain.js","activity.js","icon32.png","icon48.png","hill.svg"})
+                foreach(var file in new[]{"popup.html","popup.css","popup.js","domain.js","activity.js","icon32.png","icon48.png","hill.svg",
+                    "budget.js","reporter.js","limit.html","limit.css","limit.js"})
                 {
                     using var memory=new MemoryStream();
                     using var content=zip.GetEntry(file)!.Open();
@@ -33,6 +34,7 @@ internal static class ChromeFixture
                     app.MapGet("/popup/"+file,()=>Results.Bytes(bytes,type));
                 }
             }
+            var activity=new BrowserActivity();
             app.MapPost("/test-native",async (HttpRequest req)=>{
                 if(req.Headers.Origin!="http://127.0.0.1:5085" || req.ContentType!="application/octet-stream")
                     return Results.BadRequest();
@@ -52,8 +54,17 @@ internal static class ChromeFixture
                 files.History.RecordAnswers(policy);
                 var rule=policy.Rules[child.Id];
                 int used=files.LoadUsage().Seconds(child.Id,DateOnly.FromDateTime(now.Date));
-                var answer=ChromeRequests.Handle(wire.AsSpan(1,wire.Length-2),files.History,child,device.Enforce,
-                    rule,rule.At(now.DateTime,used),now);
+                BudgetSnapshot? snapshot=null;
+                var exercise=req.Query.ContainsKey("budget");
+                if(exercise)
+                {
+                    rule=rule with {Options=rule.Controls with{WebHistory=true},SiteLimits=new(){{"film.example",1}}};
+                    var stopped=rule.ExhaustedDomains(new Dictionary<string,int>{{"film.example",60}});
+                    rule=rule.ApplyBudgets(now,stopped);
+                    snapshot=new(TabBudget.For(rule,stopped,true,true)!,now,DateOnly.FromDateTime(now.Date));
+                }
+                var answer=ChromeRequests.Handle(wire.AsSpan(1,wire.Length-2),files.History,child,exercise,
+                    rule,rule.At(now.DateTime,used),now,activity,true,device.Zone(),budget:snapshot);
                 var response=JsonSerializer.SerializeToUtf8Bytes(answer,ChromeRequests.Json);
                 await worker.WriteAsync(response,token);
                 await worker.WriteAsync("\n"u8.ToArray(),token);

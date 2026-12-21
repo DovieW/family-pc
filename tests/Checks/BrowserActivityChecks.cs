@@ -11,7 +11,7 @@ internal static class BrowserActivityChecks
         db.Save(usage,[new Slice("one",day.AddDays(-1),18,"paint",120)],day);
         var browser=new BrowserActivity();
         var opts=new ChildOptions(WebHistory:true,FullHistory:true);
-        var sample=new BrowserSignal("2.0.0",true,true,"https://birds.example/lesson/3?q=robin#beak","Birds today");
+        var sample=new BrowserSignal("2.1.0",true,true,"https://birds.example/lesson/3?q=robin#beak","Birds today",Source:"11111111111111111111111111111111");
         BrowserReading? Send(BrowserSignal s,ChildOptions settings,bool awake=true)
         {
             browser.Accept("one",settings,s,start,awake,db,TimeZoneInfo.Utc);
@@ -19,8 +19,9 @@ internal static class BrowserActivityChecks
         }
         var off=Send(sample,new());
         check(off?.Page==null && db.Report("one",day,day).Visits.Length==0,"website reporting disabled by default");
-        check(Send(sample,opts,false)?.Page==null,"ignore the wrong foreground or locked session");
-        check(Send(sample with {Probe=true,Focused=false,Audible=false,Url=null,Title=null},opts)==off! with {Playing=false},
+        var background=Send(sample,opts,false);
+        check(background?.Page==null,"ignore the wrong foreground or locked session");
+        check(Send(sample with {Probe=true,Focused=false,Audible=false,Url=null,Title=null},opts)==background,
             "asking for reporting preferences cannot satisfy a missing report");
         var active=Send(sample,opts)!;
         check(active.Playing && active.Alive(start.AddSeconds(60)) && !active.Alive(start.AddSeconds(90)) &&

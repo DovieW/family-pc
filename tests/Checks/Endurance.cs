@@ -63,8 +63,8 @@ internal static class Endurance
                 var app=!active?null:tick%60<40?"chrome":"paint";
                 bool chrome=app=="chrome";
                 if(chrome && tick%4==0)
-                    browser.Accept(kid.Id,rule.Controls,new("2.0.0",true,tick%8==0,
-                        $"https://typing.com/lesson/{sample/20}","Keyboard practice"),now,true,history,device.Zone());
+                    browser.Accept(kid.Id,rule.Controls,new("2.1.0",true,tick%8==0,
+                        $"https://typing.com/lesson/{sample/20}","Keyboard practice",Source:"11111111111111111111111111111111"),now,true,history,device.Zone());
                 if(!chrome)browser.Clear(kid.Id);
                 var report=browser.Read(kid.Id);
                 var seconds=meter.Sample(kid.Id,now,active?n+1:null,app,pending,report?.Page);

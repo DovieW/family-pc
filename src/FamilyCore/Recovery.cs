@@ -46,7 +46,7 @@ public sealed class Recovery
     private static readonly int[] Delays=[10,30,65,100];
 
     public RecoveryActions Check(Rule rule, DateTimeOffset now,bool enforce,bool unlocked,bool companion,
-        bool chromeOpen,bool extension,string? version=null,DateTimeOffset? lastSignal=null)
+        bool chromeOpen,bool extension,string? version=null,DateTimeOffset? lastSignal=null,bool cutoffFailed=false)
     {
         var o=rule.Controls;
         var required=o.RequireChrome && o.Websites && o.InternetControl;
@@ -54,7 +54,7 @@ public sealed class Recovery
         bool needApp=o.Activity && o.AppLimits && o.RequireCompanion;
         if (!unlocked || companion) {appLost=null;attempts=0;}
         else if(appLost==null || appLost>now)appLost=now;
-        if(!unlocked || !chromeOpen || extension) chromeLost=null;
+        if(!unlocked || !chromeOpen || extension && !cutoffFailed) chromeLost=null;
         else if(chromeLost==null || chromeLost>now)
             chromeLost=lastSignal.HasValue && now-lastSignal.Value<=TimeSpan.FromMinutes(2) && lastSignal<=now?lastSignal:now;
         var missing=(now-appLost)?.TotalSeconds??0;
@@ -71,6 +71,8 @@ public sealed class Recovery
             Protection.Pending("Waiting for the child dashboard");
         Protection chromeState=!required && !o.ChromeRequests && !o.WebHistory ? Protection.Off():
             !unlocked || !chromeOpen?Protection.Pending("Waiting for an open Chrome window"):
+            cutoffFailed?Protection.Missing(pause?"Chrome could not stop a limited tab. Internet suspension requested.":
+                "Chrome could not stop an open tab after the website limit."):
             extension?Protection.Verified($"Reporting · v{version}"):
             pause?Protection.Missing("Chrome stopped reporting. Internet suspension requested."):
             rule.Has("chromeRecovery","",now)?Protection.Missing("Temporary internet exception active"):

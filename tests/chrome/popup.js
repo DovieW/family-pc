@@ -11,7 +11,7 @@ async page => {
       window.chrome??={};
       const flags = new URL(location.href).searchParams;
       const profile={name:'Mia',remaining:4560,reason:'available',webMode:'approved',approved:['typing.com','math.example'],
-        blocked:['games.example'],requests:[],enforce:true,reporting:{level:'full',required:true,media:true}};
+        blocked:['games.example'],requests:[],enforce:true,options:{enabled:true,site:true,time:true,reminders:true,hasLimit:true},reporting:{level:'full',required:true,media:true}};
       const tab=flags.has('restricted')?'chrome://settings':'https://science.example/lesson/2?q=private#test';
       window.sent=[];
       window.queries=0;
@@ -21,7 +21,8 @@ async page => {
         {kind:'site',target:'science.example',status:'pending',id:'a',reminders:0,waitSeconds:0},
         {kind:'time',target:'',status:'approved',id:'b',reminders:0,waitSeconds:0},
         {kind:'site',target:'games.example',status:'declined',id:'c',reminders:0,waitSeconds:0}];
-      Object.defineProperty(window.chrome,'tabs',{value:{query:async()=>{window.queries++;return [{url:tab}]}}});
+      Object.defineProperty(window.chrome,'tabs',{value:{query:async()=>{window.queries++;return [{url:tab}]},
+        getCurrent:async()=>({id:9,url:location.href}),goBack:async id=>{window.wentBack=id;}}});
       Object.defineProperty(window.chrome,'runtime',{value:{
         sendNativeMessage:async(host,message)=>{
           if(flags.has('offline') || host!=='app.family_pc.requests')throw Error('offline');
@@ -102,7 +103,36 @@ async page => {
     await page.emulateMedia({colorScheme:'dark'});
     await go('');
     await shot('dark');
+    await page.emulateMedia({colorScheme:'light'});
+    await page.setViewportSize({width:864,height:640});
+    const limit=async suffix=>{
+      await page.goto(url.origin+'/limit.html'+suffix);
+      await page.locator('#check:enabled').waitFor();
+      await snap();
+    };
+    await limit('#games.example');
+    await shot('limit');
+    ensure(JSON.stringify(await page.evaluate(()=>window.sent))==='[{"action":"status"}]','auto-submitted a request');
+    await hit('Ask a parent');
+    ensure((await snap()).includes('waiting for a parent') && await page.evaluate(()=>window.sent[1].value)==='games.example',
+      'site was not requested');
+    await shot('limit-pending');
+    await limit('?responses#science.example');
+    await hit('Send a reminder');
+    ensure((await snap()).includes('Reminder sent.') && !await button('Send a reminder').count(),'no reminder cooldown');
+    await limit('#typing.com');
+    await hit('Go back to the site');
+    ensure(await page.evaluate(()=>window.wentBack===9),'wrong tab on approval');
+    await limit('?disabled#games.example');
+    ensure(!(await button('Ask a parent').count()) && (await snap()).includes('turned off'),'limit ignored requests being off');
+    await limit('?offline#games.example');
+    ensure((await snap()).includes('Can’t check with Family PC'),'no offline message');
+    await page.setViewportSize({width:320,height:630});
+    await limit('#'+['a'.repeat(61),'b'.repeat(61),'com'].join('.'));
+    ensure(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'long host overflow');
+    await limit('?empty#invalid%3Ctag%3E');
+    ensure(await page.evaluate(()=>!window.sent.length),'invalid fragment contacted the PC');
     ensure(!quiet.length,quiet.join('\n'));
-    return 'PASS domain-only requests, time, duplicate handling, replies, reminders, unavailable tabs, reconnect and dark mode';
+    return 'PASS site cutoff, pending, reminders, return to site, domain-only requests, time, duplicate handling, replies, reminders, unavailable tabs, reconnect and dark mode';
   }finally{await context.close()}
 }
