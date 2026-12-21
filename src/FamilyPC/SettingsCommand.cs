@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace FamilyPC;
@@ -11,7 +12,7 @@ public static class SettingsCommand
         bool apply = action == "apply-settings";
         int expected = 0;
         if (action is not ("export-settings" or "check-settings" or "apply-settings") ||
-            args.Length != (apply ? 4 : 3) ||
+            (apply ? args.Length is not (4 or 5) : args.Length != 3) ||
             (apply && (!int.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out expected) || expected < 1)))
         {
             error.WriteLine("Supply the store, settings file and (to apply) the positive policy revision from check-settings.");
@@ -24,7 +25,8 @@ public static class SettingsCommand
             var computer = store.LoadDevice();
             var policy = store.LoadPolicy(computer);
             var revision = policy.Revision;
-            int? changes = null;
+            IReadOnlyList<SettingChange>? comparison = null;
+            string? review = null;
             string file = Path.GetFullPath(args[2]);
             if (action == "export-settings")
             {
@@ -33,14 +35,22 @@ public static class SettingsCommand
             else
             {
                 var settings = FamilySettings.Read(file);
+                // Hash the exact validated object to bind the CLI review to what
+                // will be imported. Never reread the file between review and use.
+                review = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(settings,Files.Json)));
                 if (apply)
                 {
+                    if (args.Length == 5 && args[4] != review)
+                    {
+                        error.WriteLine("The reviewed settings file changed. Run check-settings again.");
+                        return 3;
+                    }
                     new Control(computer, store, TimeProvider.System, false).Import(settings, expected);
                     revision = checked(expected + 1);
                 }
-                else changes = SettingsDiff.Between(policy,settings.Merge(policy,computer)).Count;
+                else comparison = SettingsDiff.Between(policy,settings.Merge(policy,computer));
             }
-            output.WriteLine(JsonSerializer.Serialize(new { action, revision, profiles = computer.Children.Length, changes }));
+            output.WriteLine(JsonSerializer.Serialize(new { action, revision, profiles = computer.Children.Length, changes = comparison?.Count, review, comparison }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             return 0;
         }
         catch (StalePolicyException)

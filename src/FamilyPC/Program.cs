@@ -36,7 +36,7 @@ if (args is ["restore-internet",var computer])
 }
 if (action is not ("demo" or "showcase" or "validate" or "certificate" or "pair" or "serve" or "worker" or "care" or "quiet" or "health"))
 {
-    Console.Error.WriteLine("FamilyPC demo [port] | export-settings|check-settings|apply-settings <store> <file> [expected-revision] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
+    Console.Error.WriteLine("FamilyPC demo [port] | export-settings|check-settings|apply-settings <store> <file> [expected-revision [review]] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
     return 2;
 }
 var demo = action is "demo" or "showcase";

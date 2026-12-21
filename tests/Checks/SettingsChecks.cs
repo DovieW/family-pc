@@ -173,7 +173,19 @@ internal static class SettingsChecks
         settings.Profiles["mia"]=settings.Profiles["mia"] with {Options=new(IdleLockMinutes:3),Sites=["school.example"]};
         Files.Write(path,settings with {Computer=new(HardwareStatus:true)});
         check(Command("check-settings")==0 && files.LoadPolicy(device).Revision==3,"check is read-only");
-        check(Command("apply-settings","3")==0 && Command("apply-settings","3")==3,"one application per reviewed revision");
+        using var report=new StringWriter();
+        check(SettingsCommand.Run(["check-settings",files.PathOf(""),path],report,TextWriter.Null)==0,"review portable changes");
+        var diff=JsonNode.Parse(report.ToString())!;
+        string review=diff["review"]!.GetValue<string>();
+        check(review.Length==64 && diff["changes"]!.GetValue<int>()==diff["comparison"]!.AsArray().Count &&
+            diff["comparison"]!.AsArray().Any(x=>x!["setting"]!.GetValue<string>()=="Site · school.example") &&
+            !report.ToString().Contains(answer),"CLI review lists per-setting differences without live data");
+        var reviewedFile=File.ReadAllText(path);
+        Files.Write(path,settings);
+        check(Command("apply-settings","3",review)==3 && files.LoadPolicy(device).Revision==3,
+            "edited settings cannot reuse the prior file review");
+        File.WriteAllText(path,reviewedFile);
+        check(Command("apply-settings","3",review)==0 && Command("apply-settings","3",review)==3,"one application per reviewed revision");
         var imported=files.LoadPolicy(device);
         var result=imported.Rules["mia"];
         check(imported.Revision==4 && imported.Checks.HardwareStatus && result.Sites.SequenceEqual(["school.example"]) &&
