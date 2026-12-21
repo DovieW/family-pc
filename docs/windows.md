@@ -100,7 +100,7 @@ On the paired Home Screen app, open **Devices → Phone alerts**. With **PC opti
 
 If the phone reports **Subscription expired**, tap **Enable alerts** to replace the old subscription, then send another test. The PC rejects reuse of a known expired address. This also covers the case where the browser still has a local copy after the push service [expires a subscription](https://www.rfc-editor.org/rfc/rfc8030#section-7.3). The [Push API](https://www.w3.org/TR/push-api/#subscription-deactivation) requires a new endpoint for a new subscription.
 
-Each paired installation has its own preferences. Requests, reminders, expiration and health alerts are on by default after opt-in. Decisions and blocks are optional. Quiet hours follow the PC time zone, including overnight ranges. A deliberate test can arrive during quiet hours. Ordinary alerts older than twelve hours are skipped. Turning off PC alerts pauses delivery. Re-enabling through the dashboards or a settings import skips events from the muted interval. Removing a pairing stops future delivery to that pairing.
+Each paired installation has its own preferences. Requests, reminders, expiration and health alerts are on by default after opt-in. Decisions, blocks and program changes are optional. Quiet hours follow the PC time zone, including overnight ranges. A deliberate test can arrive during quiet hours. Ordinary alerts older than twelve hours are skipped. Turning off PC alerts pauses delivery. Re-enabling through the dashboards or a settings import skips events from the muted interval. Removing a pairing stops future delivery to that pairing.
 
 The LAN dashboard stays private. Web Push requires outbound internet from the PC and phone to the browser’s push service. The PC encrypts messages with [Web Push encryption](https://www.rfc-editor.org/rfc/rfc8291) and identifies the sender using [VAPID](https://www.rfc-editor.org/rfc/rfc8292). Detailed messages can display a child’s name and a domain or application on the lock screen. URLs, page titles, replies and screen images are excluded. Disable detail to receive a generic prompt. Provider acceptance is a delivery attempt. The permanent inbox on the PC remains authoritative if delivery is delayed or unavailable.
 
@@ -264,7 +264,7 @@ Enforcement applies the Windows per-user **All Removable Storage classes** polic
 
 The separate Set-DesktopPower.ps1 tool takes a Computer parameter. Its WhatIf switch previews disabling automatic sleep and hibernation on AC for the active power plan. It saves the original timeouts for its Restore switch. It leaves the screen, lock timer and battery settings alone. A manual shutdown or power loss can still interrupt administration.
 
-The health panel reads local SSH service and listener status, Tailscale service status, AC timeouts, AppLocker collection flags, disk space and worker reports. These signals do not establish remote connectivity or verify a specific user's effective policy. Independently verify key-based login and the tailnet rules from the designated admin workstation after a cold boot. Never expose the dashboard or port 22 through an internet-facing router.
+Every minute, diagnostics run separately from the five-second enforcement loop. A stalled check displays a warning and never starts a second inspection in parallel. The worker checks Windows service startup, AC timeouts, AppLocker collection flags, disk space and current inventory. For SSH it compares the [service process](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-queryservicestatusex) with [IPv4 and IPv6 listener ownership](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable) on the configured port. A loopback listener alone is insufficient. For Tailscale it runs the installed [local status command](https://tailscale.com/kb/1080/cli) with `--json --peers=false`, a four-second timeout and a bounded reply. Offline status, service health warnings and a device key expiring within seven days need attention. Reports omit network addresses, peer names and raw status text. Independently verify key-based login and the tailnet rules from the designated admin workstation after a cold boot. Never expose the dashboard or port 22 through an internet-facing router.
 
 For optional ownership and startup checks, place `checks.json` alongside `device.json` in the private configuration. Use the actual SID of an enabled local administrator outside the child roster. Both local scheduled-task paths are optional. The example names are placeholders.
 
@@ -272,7 +272,9 @@ For optional ownership and startup checks, place `checks.json` alongside `device
 {
   "adminSid": "S-1-5-21-1-2-3-1000",
   "codexTask": "\\Family\\Codex",
-  "adminTask": "\\Family\\Administrator"
+  "adminTask": "\\Family\\Administrator",
+  "sshPort": 22,
+  "confirmationHours": 168
 }
 ```
 
@@ -284,4 +286,20 @@ $release = (Get-Content "$root\current.txt" -Raw).Trim()
 & "$release\FamilyPC.exe" health $root
 ```
 
-These checks never launch Codex, sign in an administrator, change sleep settings, enroll Tailscale, start SSH or modify the external tasks. Set up any of those independently. A matching process owner alone cannot confirm that remote administration works.
+### Confirm remote support
+
+With a valid `checks.json`, the corresponding health switches also show dated confirmations for SSH and Codex. Set `confirmationHours` to 0 to disable these reminders, or 1–720 hours to set their lifetime. The default is 168 hours. `sshPort` controls the inspected listener only. It defaults to 22. Keep the actual listener and access policy aligned independently.
+
+During a successful SSH login as the configured administrator, use the installed executable in that Windows session. In a separate attended [Codex Remote](https://learn.chatgpt.com/docs/developer-commands?surface=cli) test, verify that a request reaches the designated PC and have the agent run the second command as the same administrator. Run each only in its corresponding session.
+
+```powershell
+$root = "$env:ProgramData\FamilyPC"
+$release = (Get-Content "$root\current.txt" -Raw).Trim()
+& "$release\FamilyPC.exe" confirm-access ssh $env:COMPUTERNAME
+# In the separate Codex Remote test, resolve $release again.
+& "$release\FamilyPC.exe" confirm-access codex $env:COMPUTERNAME
+```
+
+SSH confirmation checks the local service, current administrator and remote session environment. Codex confirmation is an administrator's attestation after testing a real remote request. The local process and account checks remain independent. The resulting timestamp is stored under the protected private PC folder with the configured account, service start time and applicable port. A missing process, process restart, different account or port, clock reversal or expired confirmation requires another test. A confirmation records prior success. It cannot guarantee current routing, effective tailnet grants, remote authentication or service availability.
+
+The checks never launch Codex, sign in an administrator, change sleep settings, enroll Tailscale, start SSH or modify external tasks. Set up any of those independently.

@@ -14,8 +14,10 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
         List<Slice> pending = [];
         var meter = new Meter(usage, zone);
         var policy = files.LoadPolicy(device);
-        var nextHealth = DateTimeOffset.MinValue;
-        ComputerOptions? lastChecks = null;
+        var healthSampler=new HealthSampler((settings,first)=>
+            Task.Run(()=>Health.Inspect(files,settings,first,cancellationToken),cancellationToken));
+        var priorHealth=usage.Health;
+        ComputerOptions? lastChecks=null;
         var prior = new Dictionary<string, Reading>();
         var notified = new Dictionary<string,(int Session,bool Websites,bool Details)>();
         var lastDenied=new Dictionary<string,string?>();
@@ -40,19 +42,22 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 policy = files.LoadPolicy(device);
             }
             catch (Exception e) { log.LogError(e, "Invalid policy. Keeping last known rules."); }
-            if (now >= nextHealth || lastChecks != policy.Checks)
+            if(lastChecks!=policy.Checks)
             {
-                var health=Health.Inspect(files,policy.Checks,lastChecks?.Inventory!=true);
+                usage=usage with {Health=new(){{"PC diagnostics","Checking this PC…"}}};
+                lastChecks=policy.Checks;
+            }
+            if(healthSampler.Poll(now,policy.Checks) is {} health)
+            {
                 foreach(var (key,status) in health)
                 {
                     bool issue=status.StartsWith("Check ·",StringComparison.Ordinal);
-                    bool previous=usage.Health?.GetValueOrDefault(key)?.StartsWith("Check ·",StringComparison.Ordinal)==true;
+                    bool previous=priorHealth?.GetValueOrDefault(key)?.StartsWith("Check ·",StringComparison.Ordinal)==true;
                     if(issue!=previous)
                         files.History.Event("",issue?"alert":"recovered","computer",key,now);
                 }
                 usage = usage with { Health = health };
-                nextHealth = now.AddMinutes(1);
-                lastChecks = policy.Checks;
+                priorHealth=health;
             }
             if (policy.Revision!=answeredRevision || nextExpiration<=now)
             {

@@ -1,4 +1,3 @@
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.ServiceProcess;
@@ -57,7 +56,7 @@ internal static class Health
             (value.Offered==null ? "" : " · v"+value.Offered) + " · " + value.At.LocalDateTime.ToString("g");
     }
 
-    public static Dictionary<string,string> Inspect(Files files, ComputerOptions? options = null,bool starting=false)
+    public static Dictionary<string,string> Inspect(Files files, ComputerOptions? options = null,bool starting=false,CancellationToken stop=default)
     {
         options ??= files.LoadPolicy(files.LoadDevice()).Checks;
         var report = new Dictionary<string,string>();
@@ -67,7 +66,7 @@ internal static class Health
             catch (Exception) { report[name] = "Check · Unavailable or not configured"; }
         }
         CheckSettings? settings=null;
-        if ((options.AdminStartup || options.Codex) && File.Exists(files.PathOf("checks.json"))) Read("Account checks",()=>{
+        if ((options.AdminStartup || options.Codex || options.OpenSsh) && File.Exists(files.PathOf("checks.json"))) Read("Account checks",()=>{
             var input=Files.Read<CheckSettings>(files.PathOf("checks.json"));
             input.Validate(files.LoadDevice());
             if(AdminAccount.Check(input.AdminSid) is {} issue)return issue;
@@ -90,14 +89,21 @@ internal static class Health
         Read("Update service",()=>Service("FamilyPCMaintenance"));
         Read("Update version",()=>RefreshSupervisor.Current(files) ? "Matches the running release" : "Check · Waiting for updater refresh");
         Read("Automatic updates",()=>options.AutomaticUpdates ? UpdateSummary(files) : "Off · Recovery remains available");
-        if (options.Codex) Read("Codex CLI",()=>ReadOnlyChecks.Codex(settings));
+        void Support(string name,string kind,Func<LocalSupport> inspect)
+        {
+            LocalSupport? local=null;
+            Read(name,()=>(local=inspect()).Message);
+            if(settings is {ConfirmationHours:>0})
+                Read(kind=="ssh"?"SSH remote check":"Codex remote check",()=>SupportConfirmation.Read(files,kind,settings,local));
+        }
+        if (options.Codex) Support("Codex CLI","codex",()=>ReadOnlyChecks.Codex(settings));
         if (options.Codex) Read("Codex startup",()=>ReadOnlyChecks.Startup(settings,settings?.CodexTask));
         if (options.AdminStartup && settings?.AdminTask!=null) Read("Administrator startup",()=>ReadOnlyChecks.Startup(settings,settings.AdminTask));
         if (options.AdminStartup) Read("Windows sign-in",ReadOnlyChecks.WindowsLogon);
         if (options.OpenSsh) Read("OpenSSH",()=>Service("sshd"));
-        if (options.OpenSsh) Read("SSH listener",()=>IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e=>e.Port==22)
-            ? "Port 22 listening locally. Remote sign-in unverified." : "Check · No TCP listener on port 22");
+        if (options.OpenSsh) Support("SSH listener","ssh",()=>SshCheck.Inspect(settings?.SshPort??22));
         if (options.Tailscale) Read("Tailscale service",()=>Service("Tailscale"));
+        if (options.Tailscale) Read("Tailscale connection",()=>TailnetCheck.Read(stop).GetAwaiter().GetResult());
         if (options.Power) Read("AC power",Power);
         if (options.ApplicationControl) Read("Application Identity",()=>Service("AppIDSvc"));
         if (options.HardwareStatus) Read("Sign-in hardware",SignInHardware.Summary);

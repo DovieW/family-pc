@@ -81,7 +81,7 @@ internal static class SettingsChecks
         if (OperatingSystem.IsWindows())
         {
             var health=Health.Inspect(files,allOff);
-            check(new[]{"OpenSSH","SSH listener","Tailscale service","AC power","Codex CLI","Codex startup",
+            check(new[]{"OpenSSH","SSH listener","SSH remote check","Tailscale service","Tailscale connection","Codex remote check","AC power","Codex CLI","Codex startup",
                 "Windows sign-in","Administrator startup","Application Identity","AppLocker","Sign-in hardware"}.All(k=>!health.ContainsKey(k))
                 && health["Automatic updates"].StartsWith("Off") && health.ContainsKey("Family PC worker"),
                 "disabled Windows diagnostics and updates leave core service health");

@@ -8,12 +8,14 @@ using Microsoft.Win32.SafeHandles;
 
 namespace FamilyPC;
 
-public sealed record CheckSettings(string AdminSid,string? CodexTask=null,string? AdminTask=null)
+public sealed record CheckSettings(string AdminSid,string? CodexTask=null,string? AdminTask=null,int SshPort=22,int ConfirmationHours=168)
 {
     public void Validate(Device device)
     {
         Guard.That(Regex.IsMatch(AdminSid,@"\AS-1-5-21-(?:[0-9]{1,10}-){3}[0-9]{1,10}\z") &&
             !device.Children.Any(c=>c.Sid==AdminSid),"Choose a separate local administrator for health checks.");
+        Guard.That(SshPort is >=1 and <=65535 && ConfirmationHours is >=0 and <=24*30,
+            "Set a valid SSH port and a confirmation age from 0 to 720 hours.");
         foreach(string? name in new[]{CodexTask,AdminTask})
             Guard.That(name==null || name.Length is >0 and <=150 && !name.Any(char.IsControl) &&
                 !name.Contains("..") && !name.Contains('/') && !name.Contains(':') && !name.StartsWith(@"\\"),
@@ -44,22 +46,24 @@ internal static class ReadOnlyChecks
     [DllImport("kernel32.dll")] private static extern SafeProcessHandle OpenProcess(uint rights,bool inherit,int id);
     [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(SafeProcessHandle process,uint access,out SafeAccessTokenHandle token);
 
-    internal static string Codex(CheckSettings? settings)
+    internal static LocalSupport Codex(CheckSettings? settings)
     {
         var matches=Process.GetProcessesByName("codex");
         try
         {
-            if (matches.Length==0) return "Check · Codex is not running";
-            if (settings==null) return "Check · Set the expected administrator to verify ownership";
+            if (matches.Length==0) return new("Check · Codex is not running");
+            long started=long.MaxValue;
+            if (settings==null) return new("Check · Set the expected administrator to verify ownership");
             foreach(var process in matches)
             {
                 using var handle=OpenProcess(0x1000,false,process.Id); // PROCESS_QUERY_LIMITED_INFORMATION
-                if (handle.IsInvalid || !OpenProcessToken(handle,8,out var token)) return "Check · Cannot verify the Codex account";
+                if (handle.IsInvalid || !OpenProcessToken(handle,8,out var token)) return new("Check · Cannot verify the Codex account");
                 using (token)
                 using (var owner=new WindowsIdentity(token.DangerousGetHandle()))
-                    if (owner.User?.Value!=settings.AdminSid) return "Check · Codex detected outside the designated account";
+                    if (owner.User?.Value!=settings.AdminSid) return new("Check · Codex detected outside the designated account");
+                started=Math.Min(started,process.StartTime.ToUniversalTime().Ticks);
             }
-            return "Running under designated account · remote reachability unverified";
+            return new("Running under designated account · Local check",started);
         }
         finally { foreach (var p in matches) p.Dispose(); }
     }

@@ -4,6 +4,11 @@ using FamilyPC;
 var action = args.FirstOrDefault();
 if (action?.StartsWith("chrome-extension://", StringComparison.Ordinal) == true)
     return await ChromeHost.MainAsync(args);
+if (args is ["confirm-access",var method,var name])
+{
+    if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
+    return SupportConfirmation.Run(method,name);
+}
 if (action=="backup")
 {
     if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
@@ -36,7 +41,7 @@ if (args is ["restore-internet",var computer])
 }
 if (action is not ("demo" or "showcase" or "validate" or "certificate" or "pair" or "serve" or "worker" or "care" or "quiet" or "health"))
 {
-    Console.Error.WriteLine("FamilyPC demo [port] | export-settings|check-settings|apply-settings <store> <file> [expected-revision [review]] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
+    Console.Error.WriteLine("FamilyPC demo [port] | confirm-access ssh|codex <computer> | export-settings|check-settings|apply-settings <store> <file> [expected-revision [review]] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
     return 2;
 }
 var demo = action is "demo" or "showcase";
