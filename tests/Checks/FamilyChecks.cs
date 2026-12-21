@@ -134,6 +134,34 @@ internal static class FamilyChecks
         check(history.Digest("mia",day,zone).Seconds==20,"weekly digest physical time");
         var preview=control.Simulate("mia",new(day,"15:20","blocks",Used:10));
         check(!preview.View.Allowed && files.LoadPolicy(device).Revision==1,"simulation resolves real rules without writes");
+        var draft=ProfileSettings.From(family.Rules["mia"]) with {Options=new(WebHistory:true,InternetControl:true),InternetApps=["paint"]};
+        var net=control.Simulate("mia",new(day,"15:20","paint",Everyday:draft,Access:"internet"));
+        var deniedNet=control.Simulate("mia",new(day,"15:20","winword",Everyday:draft,Access:"internet"));
+        var typing=control.Simulate("mia",new(day,"15:20",Site:"typing.com",Everyday:draft));
+        check(net.View is {Allowed:true,Explanation:"paint is on the internet allowlist"} &&
+            deniedNet.View is {Allowed:false,Explanation:"winword is outside the internet allowlist"} &&
+            typing.View is {Allowed:false,Explanation:"chrome is outside the internet allowlist"},
+            "the simulator separates program launch, internet access and the browser's network access");
+        check(control.Simulate("mia",new(day,"15:20",Access:"usb")) is {View.Allowed:false,View.Explanation:"USB storage is blocked"} &&
+            control.Simulate("mia",new(day,"15:20",Access:"usb",Everyday:draft with {BlockStorage=false})) is {View.Allowed:true},
+            "USB simulation evaluates the proposed storage rule without changing it");
+        check(control.Simulate("mia",new(day,"06:00",Access:"usb",Everyday:draft with {BlockStorage=false})) is
+            {View.Allowed:false,Decision.Reason:"schedule"},"a simulated USB approval cannot override the schedule");
+        check(!control.Simulate("mia",new(day,"15:20",Everyday:draft with {Options=new(Activity:false)})).Limited,
+            "disabled accounting shows no daily limit");
+        Invalid(()=>control.Simulate("mia",new(day,"15:20",Access:"internet")),"internet simulation requires an application");
+        Invalid(()=>control.Simulate("mia",new(day,"15:20",Access:"unsupported")),"reject unknown simulation modes");
+        Invalid(()=>control.Simulate("mia",new(day,"15:20",Categories:new(){{"old",15}})),"reject stale category overrides");
+        var noSimulation=family with {Family=plan with {Children=new(plan.Children)
+            {["mia"]=config with {Features=config.Features with {Simulator=false}}}}};
+        Files.Write(files.PolicyFile,noSimulation);
+        Invalid(()=>control.Simulate("mia",new(day,"15:20",Draft:plan)),"a draft cannot re-enable a disabled simulator");
+        Files.Write(files.PolicyFile,family);
+        history.Event("mia","blocked","app","paint",time,"Program limit");
+        history.Event("noah","blocked","app","letters",time);
+        history.Event("mia","requested","usb","",time);
+        check(history.Timeline("mia",zone,blockedOnly:true).Items is [{Target:"paint",Note:"Program limit"}],
+            "recent restrictions filter by child and event independently of timeline recording");
         var serial=JsonSerializer.Serialize(FamilySettings.From(group),Files.Json);
         check(!serial.Contains("film") && !serial.Contains("S-1-") && serial.Contains("Homework"),"only portable configuration exported");
         var old=FamilySettings.From(family) with {Schema=2,Family=null};

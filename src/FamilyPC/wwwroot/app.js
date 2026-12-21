@@ -630,7 +630,7 @@ $('#pairForm').onsubmit = async e => {
   } catch(e) { error(e); }
   finally { pairing = false; }
 };
-const dashboardUi={extra,hours:()=>access.grant('hours'),el,button,icon,row,info,sub,field,modal,confirm,dateTime,usedTime,duration,error,toast,appLimit,
+const dashboardUi={extra,grant:(kind,target)=>access.grant(kind,target),hours:()=>access.grant('hours'),el,button,icon,row,info,sub,field,modal,confirm,dateTime,usedTime,duration,error,toast,appLimit,
   close:()=>dialog.close(),request,update,child:()=>child,data:()=>data,choose:p=>{child=p;render();},
   programHistory:p=>activityLog.explore(p,'programs'),
   history:p=>{child=p;historyDate=undefined;navigate('history');},archive:p=>{child=p;activityLog.explore(p,'requests');},

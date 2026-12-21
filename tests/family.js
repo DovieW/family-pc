@@ -64,6 +64,16 @@ async page => {
     await hub(/^Messages & wish/);await modal.getByText(/Space explorer/).first().waitFor({timeout:4000});await shot('messages');
     await page.getByLabel('Message to Mia').fill('See you soon');
     await hit('Send message');await wait('See you soon');
+    await hub(/^Recent restrictions/);
+    await modal.locator('summary').filter({hasText:'games.example'}).first().click({timeout:4000});
+    await wait('Games budget used up · Homework');await shot('restrictions');
+    await hit('Check current rule');
+    if(await page.getByLabel('Website in Chrome').inputValue()!=='games.example')throw Error('Website not prefilled');
+    await page.getByLabel('Check access').selectOption('usb');
+    await hit('Test rules');await wait('USB storage is blocked');
+    await page.getByLabel('Check access').selectOption('internet');
+    await page.getByLabel('Program',{exact:true}).fill('learn');
+    await hit('Test rules');await wait('learn is on the internet allowlist');
     await hub(/^Weekly digest/);await wait('Favorite programs');await shot('digest');
     await hub(/^Activity timeline/);await wait('Search loaded entries');await shot('timeline');
     await hub(/^Change history/);await button(/^Demo parent/).first().waitFor({timeout:3000});await shot('history');

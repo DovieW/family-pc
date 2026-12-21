@@ -16,6 +16,12 @@ internal static class SessionExercise
         using var parent=new AdminPanel(files);
         panel.Show();
         parent.Show();
+        var scratch=new Files(Directory.CreateDirectory(files.PathOf("exercise-family")).FullName);
+        Demo.Create(scratch,true);
+        var detail=new FamilyPC.Control(scratch.LoadDevice(),scratch,new DemoTime(),true).Detail("mia");
+        var family=new MyFamily(detail.Time,detail.Plan.Features,
+            detail.Plan.Profiles.Select(p=>new Choice(p.Id,p.Name)).ToArray(),
+            [new("noah","Noah")],detail.Letters,detail.Wishes,ChildPlan.Requests);
         using var source=new Bitmap(1280,800);
         using(var g=Graphics.FromImage(source))g.Clear(Color.Teal);
         var timer=Stopwatch.StartNew();
@@ -59,6 +65,25 @@ internal static class SessionExercise
                 form.Show();
                 Application.DoEvents();
                 form.Close();
+                using var desk=new FamilyDesk(scratch,"mia");
+                desk.Show();
+                using var day=new MyDay(family,(_,_,_)=>{});
+                day.Show();
+                // Exercise all panels before recording the first baseline, then
+                // repeatedly construct, switch, and dispose the same controls.
+                for(int index=0;index<FamilyDesk.Labels.Length;index++)
+                {
+                    desk.ShowPage(index);
+                    day.SelectPage(index%4);
+                    day.UpdateView(family);
+                    Application.DoEvents();
+                }
+                using var sheet=cycle%40==0?desk.EditProfile():desk.Simulator();
+                sheet.Show();
+                Application.DoEvents();
+                sheet.Close();
+                day.Close();
+                desk.Close();
             }
             Application.DoEvents();
             cycle++;

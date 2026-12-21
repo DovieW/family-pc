@@ -176,9 +176,9 @@ public sealed partial class History
     }
 
     public EventPage Timeline(string child,TimeZoneInfo zone,DateOnly? from=null,DateOnly? to=null,long? before=null,
-        string? search=null,bool requestsOnly=false,int size=50,bool programsOnly=false)
+        string? search=null,bool requestsOnly=false,int size=50,bool programsOnly=false,bool blockedOnly=false)
     {
-        Guard.That(!(programsOnly && requestsOnly) && size is >0 and <=100 && (search?.Length ?? 0)<=128 && (before==null || before>0) &&
+        Guard.That(!(programsOnly && requestsOnly || blockedOnly && (requestsOnly || programsOnly)) && size is >0 and <=100 && (search?.Length ?? 0)<=128 && (before==null || before>0) &&
             (!from.HasValue || !to.HasValue || from<=to) && to!=DateOnly.MaxValue,"Invalid event filter.");
         if (!File.Exists(path)) return new([],null);
         using var db=Open(false);
@@ -191,6 +191,7 @@ public sealed partial class History
             child==""?"child=$child AND kind!='product'":"child=$child";
         cmd.CommandText="SELECT seq,child,event,kind,target,at,note,request_id FROM timeline WHERE "+scope+
             " AND seq<$before AND at>=$from AND at<$to"+(requestsOnly ? " AND request_id IS NOT NULL" : "")+
+            (blockedOnly?" AND event='blocked'":"")+
             (string.IsNullOrWhiteSpace(search)?"":" AND (instr(lower(target),lower($q))>0 OR instr(lower(kind),lower($q))>0 OR instr(lower(event),lower($q))>0"+
                 (programsOnly?" OR instr(lower(note),lower($q))>0":"")+")")+
             " ORDER BY seq DESC LIMIT $size";

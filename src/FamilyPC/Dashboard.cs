@@ -132,6 +132,11 @@ public static class Dashboard
             Guard.That(device.Children.Any(c=>c.Id==id),"Unknown child.");
             return files.History.Timeline(id,device.Zone(),from,to,before,search,requests??false,programsOnly:programs??false);
         });
+        app.MapGet("/api/restrictions/{id}",(string id,long? before)=>
+        {
+            Guard.That(files.LoadPolicy(device).Plan.For(id).Features.Reasons,"Restriction explanations are off.");
+            return files.History.Timeline(id,device.Zone(),before:before,size:20,blockedOnly:true);
+        });
         app.MapGet("/api/program-notice/{id:long}",(long id)=>files.History.ProgramEvent(device,id) is {} item?
             Results.Ok(item):Results.NotFound(new{error="This program change is no longer available."}));
         app.MapGet("/api/weekly-notice/{id:long}",(long id)=>

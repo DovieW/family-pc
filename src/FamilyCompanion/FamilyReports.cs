@@ -8,7 +8,7 @@ internal sealed partial class FamilyDesk
     private WinControl Access()
     {
         if(!On.Simulator && !On.Reasons)return Disabled("Access review");
-        var events=files.History.Timeline(id,device.Zone(),size:100).Items.Where(e=>e.Event=="blocked").ToArray();
+        var events=On.Reasons?files.History.Timeline(id,device.Zone(),size:100,blockedOnly:true).Items:[];
         var table=Ui.List(("When",154),("Type",88),("Activity",204),("Reason at the time",300));
         Ui.Rows(table,events.Select(e=>(e.Id.ToString(),new[]{device.LocalTime(e.At).ToString("g"),e.Kind,e.Target,e.Note??"Check current rules"})));
         FamilyEvent PickEvent()=>events.Single(e=>e.Id.ToString()==Pick(table));
@@ -30,7 +30,8 @@ internal sealed partial class FamilyDesk
             }));
             actions.Controls.Add(Act("Category limits",()=>ShowPage(2)));
         }
-        return Ui.Stack(1,Ui.Text(On.Reasons?time.Explanation:"Review a possible rule without saving."),table,actions);
+        if(!On.Reasons)return Ui.Stack(1,Ui.Text("Review a possible rule without saving."),new Panel(),actions);
+        return Ui.Stack(1,Ui.Text(time.Explanation),table,actions);
     }
 
     internal FamilySheet Simulator(FamilyPlan? draft=null,string? forced=null,FamilyEvent? target=null)
@@ -38,11 +39,18 @@ internal sealed partial class FamilyDesk
         var plan=(draft??Plan).For(id);
         var sheet=new FamilySheet("Rule simulator","");
         var now=device.LocalTime(DateTimeOffset.UtcNow);
-        var pick=sheet.Choose("Profile",new[]{"Follow schedule"}.Concat(plan.Profiles.Select(p=>p.Name)),
-            Array.FindIndex(plan.Profiles,p=>p.Id==forced)+1);
+        var profiles=plan.Features.Profiles?plan.Profiles:[];
+        var pick=sheet.Choose("Profile",new[]{"Follow schedule"}.Concat(profiles.Select(p=>p.Name)),
+            Array.FindIndex(profiles,p=>p.Id==forced)+1);
         var date=sheet.Field("PC date and time",new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="yyyy-MM-dd HH:mm",Value=now,Width=320});
+        var access=sheet.Choose("Check access",["Time, program or website","Internet for a program","USB storage"]);
         var app=sheet.Entry("Program",target?.Kind=="app"?target.Target:"","paint");
         var site=sheet.Entry("Chrome website",target?.Kind=="site"?target.Target:"","typing.com");
+        access.SelectedIndexChanged+=(_,_)=>
+        {
+            app.Enabled=access.SelectedIndex!=2;
+            site.Enabled=access.SelectedIndex==0;
+        };
         sheet.Hint("Optional usage in minutes. Leave blank for recorded totals.",true);
         var regular=sheet.Entry("Regular time");
         var pool=sheet.Entry("Shared pool used by this child");
@@ -53,10 +61,11 @@ internal sealed partial class FamilyDesk
         {
             var input=new Scenario(DateOnly.FromDateTime(date.Value),date.Value.ToString("HH:mm",System.Globalization.CultureInfo.InvariantCulture),
                 app.Text,site.Text,Optional(regular.Text),fields.Where(k=>k.Value.Text.Trim()!="").ToDictionary(k=>k.Key,k=>Optional(k.Value.Text)!.Value),
-                draft,Optional(program.Text),Optional(web.Text),Optional(pool.Text),Profile:pick.SelectedIndex>0?plan.Profiles[pick.SelectedIndex-1].Id:null);
+                draft,Optional(program.Text),Optional(web.Text),Optional(pool.Text),Profile:pick.SelectedIndex>0?profiles[pick.SelectedIndex-1].Id:null,
+                Access:access.SelectedIndex switch {1=>"internet",2=>"usb",_=>"activity"});
             var result=control.Simulate(id,input);
-            MessageBox.Show(sheet,(result.View.Allowed?"Allowed":"Restricted")+" · "+result.View.Profile+" · "+Ui.Minutes(result.Decision.Remaining)+
-                " left\n\n"+result.View.Explanation+"\n\n"+string.Join("\n",result.Notes),"Review decision",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            MessageBox.Show(sheet,(result.View.Allowed?"Allowed":"Restricted")+" · "+result.View.Profile+" · "+
+                (result.Limited?Ui.Minutes(result.Decision.Remaining)+" left":"No daily time limit")+"\n\n"+result.View.Explanation+"\n\n"+string.Join("\n",result.Notes),"Review decision",MessageBoxButtons.OK,MessageBoxIcon.Information);
         });
         return sheet;
     }

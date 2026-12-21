@@ -106,7 +106,7 @@ export function familyTools(ui) {
     if(t.regular!==child().used)panel.append(sub(display(child().used)+' on screen · '+display(t.regular)+' toward regular time'));
     if(f.budgets)for(const c of t.categories.slice(0,3))panel.append(bar(c));
     if(t.pool)panel.append(row('clock',t.pool.name,display(t.pool.remaining)+' available',pools));
-    if(f.reasons&&!t.allowed)panel.append(button('text',()=>simulate(),t.explanation));
+    if(f.reasons&&!t.allowed)panel.append(button('text',restrictions,t.explanation));
     return [panel];
   }
   function bar(c) {
@@ -127,7 +127,8 @@ export function familyTools(ui) {
       row('activity','Activity budgets',f.budgets?t.categories.length+' categories':'Off · Set up categories',categories),
       row('clock','Shared screen time','Reservations, extra time and joint use',pools));
     if(f.messages||f.wishlist)menu.append(row('inbox','Messages & wish list','Send a note or see saved ideas',messages));
-    if(f.reasons||f.simulator)menu.append(row('rules','Access & simulator',f.reasons?t.explanation:'Preview a change',()=>simulate()));
+    if(f.reasons)menu.append(row('rules','Recent restrictions','See why access was blocked',restrictions));
+    if(f.simulator)menu.append(row('rules','Rule simulator','Check hours, apps, websites and USB',()=>simulate()));
     if(f.digest)menu.append(row('activity','Weekly digest','Compare two weeks',()=>digest()));
     if(f.timeline)menu.append(row('activity','Activity timeline','Browse the day',()=>timeline(today())));
     menu.append(row('clock','Change history',data().family.undo?'Review or restore settings':'See who made changes',()=>history()));
@@ -336,12 +337,46 @@ export function familyTools(ui) {
       personal:cost.value==='personal',...length(period)},'Session approved'),info(child().name+' hosts. The strictest access rules apply.'),
       ...others.map(([id,box])=>check(people([id]),box)),label('Charge to',cost),label('Duration',period)));
   }
+  function restrictions() {
+    const person=child();
+    loadPanel('Recent restrictions',async box=>{
+      const list=stack(),more=action('Show earlier blocks',()=>load().catch(error));
+      let before=null;
+      box.replaceChildren(sub(person.name+' · Right now'),heading(person.time.explanation),list,more);
+      async function load(){
+        more.disabled=true;
+        try{
+          const result=await request('restrictions/'+person.id+(before?'?before='+before:''));
+          if(!result||!box.isConnected)return;
+          for(const item of result.items){
+            const detail=el('details','recordLine',el('summary','',item.target,sub(dateTime(item.at))),
+              info(item.note||'No reason was recorded at the time.'));
+            if(plan().features.simulator)detail.append(action('Check current rule',()=>simulate(null,restrictions,null,{[item.kind]:item.target})));
+            if(item.kind==='site')detail.append(action('Website access',()=>ui.site(item.target)));
+            if(item.kind==='app')detail.append(action('Program access',()=>ui.appLimit(item.target)));
+            if(plan().features.budgets)detail.append(action('Assign category',()=>assignActivity(item.kind==='app'?item.target:null,item.kind==='site'?item.target:null)));
+            list.append(detail);
+          }
+          if(!list.children.length)list.append(info('No restrictions recorded yet.'));
+          before=result.before;
+          more.hidden=!before;
+        }finally{more.disabled=false;}
+      }
+      await load();
+    });
+  }
   function simulate(draft=null,back=null,profile=null,target={}) {
     const p=draft?.children[child().id]||plan();
     const date=input(today(),'date'),time=input(data().local.slice(11,16),'time');
     const site=input(target.site||'','text',{required:false,autocapitalize:'none',placeholder:'typing.com'});
     const app=input(target.app||'','text',{required:false,autocapitalize:'none',placeholder:'paint'});
-    const preview=select([['','Follow schedule'],...p.profiles.map(v=>[v.id,v.name])],profile);
+    const preview=select([['','Follow schedule'],...(p.features.profiles?p.profiles.map(v=>[v.id,v.name]):[])],profile);
+    const access=select([['activity','Time, program or website'],['internet','Internet for a program'],['usb','USB storage']]);
+    access.onchange=()=>{
+      app.disabled=access.value==='usb';app.required=access.value==='internet';
+      site.disabled=access.value!=='activity';
+      result.replaceChildren();
+    };
     const fields={};
     const hypo=(title,key)=>label(title,fields[key]=number('',{required:false,placeholder:'Recorded minutes'}));
     const optional=n=>n.value===''?null:Number(n.value);
@@ -351,26 +386,31 @@ export function familyTools(ui) {
       hypo('Regular minutes','used'),hypo('App minutes','app'),hypo('Site minutes','site'),hypo('Used from pool by this child','pool'),
       ...p.categories.map(v=>hypo(v.name,'c'+v.id)));
     const editor=form('Test rules',async()=>{
-      const input={date:date.value,time:time.value,app:app.value,site:site.value,draft,profile:preview.value||null,
+      const input={date:date.value,time:time.value,access:access.value,app:app.disabled?'':app.value,site:site.disabled?'':site.value,draft,profile:preview.value||null,
         used:optional(fields.used),appMinutes:optional(fields.app),siteMinutes:optional(fields.site),poolUsed:optional(fields.pool),
         categories:Object.fromEntries(p.categories.filter(v=>fields['c'+v.id].value!=='').map(v=>[v.id,+fields['c'+v.id].value]))};
       const res=await request('simulate/'+child().id,input);
       if(!res||!result.isConnected)return;
       result.replaceChildren(el('section','callout',heading(res.view.allowed?'Allowed':'Restricted'),info(res.view.explanation),
-        sub(res.view.profile+' · '+display(res.decision.remaining)+' regular or shared time left')),...res.notes.map(info));
+        sub(res.view.profile+' · '+(res.limited?display(res.decision.remaining)+' regular or shared time left':'No daily time limit'))),...res.notes.map(info));
       if(!draft&&!res.view.allowed) {
-        if(input.site)result.append(action('Website access',()=>ui.site(input.site)));
+        if(input.access==='usb'&&res.decision.reason==='available')result.append(action('USB storage access',()=>ui.grant('usb')));
+        else if(input.access==='internet'&&res.decision.reason==='available'&&!res.blockedApps.includes(input.app))
+          result.append(action('Internet access',()=>ui.grant('internet',input.app)));
+        else if(input.site)result.append(action('Website access',()=>ui.site(input.site)));
         else if(input.app)result.append(action('Program access',()=>ui.appLimit(input.app)));
         const category=p.categories.find(v=>v.id===res.view.category);
         if(category)result.append(action('Add '+category.name+' time',()=>credit(category)),action('Edit category',()=>categoryEditor(category)));
-        if(res.decision.reason==='limit')result.append(action('Add regular time',ui.extra));
+        if(res.decision.reason==='limit')result.append(res.canAddTime?action('Add regular time',ui.extra):action('Review shared time',pools));
         if(res.decision.reason==='schedule')result.append(action('Allow outside hours',ui.hours));
       }
       result.scrollIntoView({block:'nearest'});
-    },label('Profile',preview),label('PC date',date),label('PC time',time),label('Program',app),label('Website in Chrome',site),controls);
+    },label('Profile',preview),label('PC date',date),label('PC time',time),label('Check access',access),
+      label('Program',app),label('Website in Chrome',site),sub('A website uses Chrome’s program and internet rules.'),controls);
+    editor.addEventListener('input',()=>result.replaceChildren());
     const categoryEditor=category;
     show('Access & simulator',...(p.features.reasons?[info(child().time.explanation)]:[]),
-      ...(back?[action('Return to draft',back)]:[]),...(p.features.simulator?[editor,result]:[info('Enable the simulator to preview other rules.')]));
+      ...(back?[action(draft?'Return to draft':'Return to restrictions',back)]:[]),...(p.features.simulator?[editor,result]:[info('Enable the simulator to preview other rules.')]));
   }
   function loadPanel(title,load) {
     const box=stack(info('Loading…'));
@@ -457,7 +497,7 @@ export function familyTools(ui) {
           }
           for(const v of events.items){
             const item=el('article','recordLine',sub(dateTime(v.at)),el('strong','',v.event+' · '+v.kind),info(v.target),sub(v.note||''));
-            if(v.event==='blocked'&&plan().features.reasons)item.append(action('Check current rule',()=>simulate(null,null,null,{[v.kind]:v.target})));
+            if(v.event==='blocked'&&plan().features.reasons&&plan().features.simulator)item.append(action('Check current rule',()=>simulate(null,null,null,{[v.kind]:v.target})));
             rows.push({node:item,at:new Date(v.at).getTime()/1000,type:'event',event:v.event,text:item.textContent});
           }
           spanCursor=spans.at(-1)?.id;

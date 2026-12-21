@@ -2,8 +2,8 @@ namespace FamilyPC;
 
 public record Scenario(DateOnly Date,string Time,string? App=null,string? Site=null,int? Used=null,
     Dictionary<string,int>? Categories=null,FamilyPlan? Draft=null,int? AppMinutes=null,int? SiteMinutes=null,
-    int? PoolUsed=null,ProfileSettings? Everyday=null,string? Profile=null);
-public record Simulation(Decision Decision,TimeView View,string[] BlockedApps,string[] StoppedSites,string[] Notes);
+    int? PoolUsed=null,ProfileSettings? Everyday=null,string? Profile=null,string? Access=null);
+public record Simulation(Decision Decision,TimeView View,string[] BlockedApps,string[] StoppedSites,string[] Notes,bool Limited,bool CanAddTime);
 public record FamilyDetail(ChildPlan Plan,TimeView Time,Letter[] Letters,Desired[] Wishes,Edit[] Edits);
 
 public sealed partial class Control
@@ -12,7 +12,7 @@ public sealed partial class Control
     {
         var policy=files.LoadPolicy(device);
         Guard.That(policy.Rules.ContainsKey(id),"Choose a child.");
-        Guard.That(policy.Plan.For(id).Features.Simulator || input.Draft?.For(id).Features.Simulator==true,
+        Guard.That(policy.Plan.For(id).Features.Simulator,
             "Enable the rule simulator first.");
         if(input.Draft!=null)policy=policy with {Family=input.Draft};
         if(input.Everyday!=null)policy.Rules[id]=input.Everyday.Apply(policy.Rules[id]);
@@ -26,8 +26,11 @@ public sealed partial class Control
         var today=DateOnly.FromDateTime(device.LocalTime(now));
         var usage=files.LoadUsage();
         var ledger=files.History.Ledger(date,usage);
-        var site=string.IsNullOrWhiteSpace(input.Site)?null:Guard.Domain(input.Site);
-        var app=site!=null?"chrome":string.IsNullOrWhiteSpace(input.App)?null:Guard.App(input.App);
+        Guard.That(input.Access is null or "activity" or "internet" or "usb","Choose an access type.");
+        bool internet=input.Access=="internet",storage=input.Access=="usb";
+        var site=storage || internet || string.IsNullOrWhiteSpace(input.Site)?null:Guard.Domain(input.Site);
+        var app=storage?null:site!=null?"chrome":string.IsNullOrWhiteSpace(input.App)?null:Guard.App(input.App);
+        Guard.That(!internet || app!=null,"Enter the name of a program to check its internet access.");
         static int Seconds(int minutes)
         {
             Guard.That(minutes is >=0 and <=1440,"Use between 0 and 1,440 minutes.");
@@ -44,7 +47,7 @@ public sealed partial class Control
         }
         if(input.Profile is {} forced)
         {
-            Guard.That(policy.Plan.For(id).Profiles.Any(p=>p.Id==forced),"Choose a saved or draft profile.");
+            Guard.That(policy.Plan.For(id).Features.Profiles && policy.Plan.For(id).Profiles.Any(p=>p.Id==forced),"Choose a saved or draft profile.");
             var runtime=policy.Runtime;
             runtime.Manual[id]=new(forced,at.AddHours(1));
             policy=policy with {Live=runtime};
@@ -54,7 +57,12 @@ public sealed partial class Control
             ledger.Set(id,"physical","",Seconds(input.Used.Value));
             ledger.Set(id,"offset","",0);
         }
-        foreach(var (key,value) in input.Categories??[])ledger.Set(id,"category",key,Seconds(value));
+        var plan=policy.Plan.For(id);
+        foreach(var (key,value) in input.Categories??[])
+        {
+            Guard.That(plan.Categories.Any(c=>c.Id==key),"Choose an existing category.");
+            ledger.Set(id,"category",key,Seconds(value));
+        }
         if(input.PoolUsed.HasValue && policy.Plan.Pool(id) is {} group)
             ledger.Set(id,"pool",group.Id,Seconds(input.PoolUsed.Value));
         ActivityTotals Totals(string child)
@@ -72,8 +80,38 @@ public sealed partial class Control
         if(date!=today)notes.Add("Temporary permissions and active sessions are excluded outside today.");
         if(zone.IsAmbiguousTime(local))notes.Add("This hour occurs twice. Showing standard time.");
         if(!device.Enforce)notes.Add("Preview only. Enforcement is off.");
-        if(site!=null && !result.Current.Rule.Controls.WebHistory)notes.Add("Site recording is off. Domain budgets cannot be measured.");
-        return new(result.Decision,result.View,result.BlockedApps,result.Exhausted,[..notes]);
+        var effective=result.Effective;
+        var options=effective.Controls;
+        var view=result.View;
+        if(site!=null && !options.WebHistory)notes.Add("Site recording is off. Domain budgets cannot be measured.");
+        if(site!=null && !options.Websites)notes.Add("Website controls are off.");
+        if(app!=null && !options.AppLimits)notes.Add("Program time limits are off.");
+        if(plan.Features.Budgets && !options.Activity)notes.Add("Activity recording is off. Time budgets are inactive.");
+        if(!options.Activity && options.DailyLimit)notes.Add("Activity recording is needed for the daily limit.");
+        if(result.Decision.Reason=="limit" && result.OfflineCandidates().Length!=0)
+            notes.Add("Only the PC can verify an offline workspace at cutoff. This preview assumes the session locks.");
+        if(internet || site!=null && options.InternetControl)
+        {
+            if(options.InternetControl)
+            {
+                notes.Add("Internet access also requires a locally reviewed executable and active Windows filtering.");
+                if(view.Allowed && !effective.Network.Contains(app!))
+                    view=view with {Allowed=false,Explanation=(view.Session!=null?"Together · ":"")+app+" is outside the internet allowlist"};
+                else if(view.Allowed && internet)
+                    view=view with {Explanation=effective.Has("internet",app!,at)?"Temporary internet access":app+" is on the internet allowlist"};
+            }
+            else if(view.Allowed)view=view with {Explanation="Program internet controls are off"};
+        }
+        if(storage && view.Allowed)
+        {
+            bool blocked=effective.StorageBlocked(at);
+            view=view with {Allowed=!blocked,Explanation=(view.Session!=null?"Together · ":"")+
+                (blocked?"USB storage is blocked":effective.AllowStorageUntil>at?"Temporary USB storage access":"USB storage is allowed")};
+            notes.Add("This checks removable storage rules. Other USB devices are unaffected.");
+        }
+        if(view.Session!=null)notes.Add("Together uses the strictest rules of everyone present.");
+        return new(result.Decision,view,result.BlockedApps,result.Exhausted,[..notes],
+            view.Limited(options),result.PersonalTopUpUseful && options is {DailyLimit:true,Activity:true});
     }
 
     public FamilyDetail Detail(string id)

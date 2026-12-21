@@ -83,10 +83,23 @@ with TemporaryDirectory(prefix="family-showcase-") as scratch:
         changes = read("/api/events/mia?programs=true")["items"]
         shared = next(item for item in changes if item["child"] == "" and item["event"] == "updated")
         require(read(f"/api/program-notice/{shared['id']}") == shared, "Cannot reopen the software event.")
+        digest = next(item for item in read("/api/events/noah")["items"] if item["event"] == "digest")
+        week = read(f"/api/weekly-notice/{digest['id']}")
+        require(week["child"] == "noah", "Wrong household digest.")
+        require("Games" in read("/api/restrictions/mia")["items"][0]["note"], "Missing reason for a restriction.")
+        decision = read("/api/simulate/mia", {"date": home["local"][:10], "time": "15:00",
+                                              "app": "blocks", "profile": "study"})
+        require(not decision["view"]["allowed"] and decision["view"]["profile"] == "Homework",
+                "The packaged profile preview did not apply the games limit.")
         revision = home["revision"]
         paused = read("/api/children/mia", {"revision": revision, "action": "pause", "paused": True})
         require(paused["children"][0]["paused"] and read("/api/home")["revision"] == revision + 1,
                 "A fictional parent edit did not survive a refresh.")
+        switched = read("/api/children/mia", {"revision": revision + 1, "action": "activate",
+                                              "minutes": 30, "key": "free"})
+        require(switched["children"][0]["time"]["profile"] == "Free time" and
+                switched["children"][0]["decision"]["reason"] == "paused",
+                "A temporary profile must not override the parent's pause.")
         print(json.dumps(dict(version=candidate["version"], assets=len(shell), softwareEvents=len(changes),
                               passed=True, mode="loopback showcase", installed=False)))
     finally:
