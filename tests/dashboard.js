@@ -1,5 +1,8 @@
 async page => {
   if(new URL(page.url()).hostname!=='127.0.0.1')throw Error('Use only the fictional showcase.');
+  const sample=await (await page.request.get(new URL('/api/home',page.url()).href,{headers:{'X-Family-PC':'1'}})).json();
+  if(!sample.demo || !sample.children.some(c=>c.options.webHistory))throw Error('Use a fresh fictional showcase.');
+  const output=page.context().browser().browserType().name()==='webkit'?'v2-wk':'v2';
   const errors=[];
   const onError=e=>errors.push(e.message);
   page.on('pageerror',onError);
@@ -23,7 +26,7 @@ async page => {
       if(await sheet.isVisible())ensure(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'dialog overflow '+name+' '+width);
     }
     await page.waitForFunction(()=>!document.querySelector('#toast')?.textContent,null,{timeout:6000});
-    await page.screenshot({path:'artifacts/screenshots/v2/'+name+'.png',animations:'disabled',caret:'hide'});
+    await page.screenshot({path:'artifacts/screenshots/'+output+'/'+name+'.png',animations:'disabled',caret:'hide'});
   };
   try {
     await page.goto(new URL(page.url()).origin+'/#today');

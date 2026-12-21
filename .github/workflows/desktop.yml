@@ -5,7 +5,7 @@ permissions:
 jobs:
   test:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -13,6 +13,8 @@ jobs:
       - run: dotnet restore --locked-mode
       - run: dotnet build -c Release --no-restore
       - run: dotnet run --project tests/Checks -c Release --no-build
+      - name: Verify documented settings, examples and local links
+        run: python -B tests/check-docs.py
       - name: Exercise the local database with a simulated day
         run: dotnet run --project tests/Checks -c Release --no-build -- --endurance 24
       - run: node --test tests/chrome/domain.test.mjs tests/chrome/reporter.test.mjs

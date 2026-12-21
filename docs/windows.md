@@ -1,10 +1,12 @@
 # Install Family PC on Windows
 
+Start with the [pilot checklist](pilot.md). These instructions cover a future installation, test and rollback. Never run them against a live PC just to preview the interface.
+
 Use a 64-bit Windows 11 PC with a reserved private IPv4 address, a local recovery administrator and separate standard accounts for the children. The Windows service package includes the .NET 10 runtime. The parent uses an iPhone on the same trusted home network. Do not forward the dashboard port on the router.
 
 ## Prepare privately
 
-1. Build on a development machine with .NET 10 and PowerShell 7. From the checkout run `pwsh -NoProfile -File ops/Build.ps1`. It runs checks and prints an archive location and SHA-256 digest. Transfer the archive to an administrator-only folder. Compare `Get-FileHash` on Windows with the originating machine before extracting.
+1. Build on a development machine with .NET 10 and PowerShell 7. From the checkout run `pwsh -NoProfile -File ops/Build.ps1`. It runs checks and prints an archive location and SHA-256 digest. An alternative after a locked restore is `python3 ops/Stage-Release.py` with Python 3.11 or later. It stages and inspects a self-contained Windows candidate using disposable test verification material. Both outputs need a separate release-signing step for distribution via the updater. Transfer the archive to an administrator-only folder. Compare `Get-FileHash` on Windows with the originating machine before extracting.
 2. In elevated 64-bit Windows PowerShell, run `.\Inspect-PC.ps1 -Computer $env:COMPUTERNAME` in the extracted release. Keep the inventory private. Review local group membership, enforced AppLocker rules, existing filters, Windows updates and the home network profile. Never enroll an administrator, a shared account or an account with administrator rights through a group.
 3. Prepare a private configuration folder with the following files. Substitute the actual PC address, time zone, display names and verified Windows SIDs. Use one stable ID per account. Keep the same IDs for upgrades.
 
@@ -51,7 +53,11 @@ Idle lock starts off. During enforcement, a value from 1 to 240 minutes returns 
 
 ## Start in preview
 
-Use an existing trusted certificate where available. Place its passwordless server.pfx in the protected configuration folder and use its DNS name in host. Ensure that name resolves to the reserved LAN address. Only the PC needs the private key. If no certificate is available, the optional local certificate command generates a dedicated issuer and a one-year server certificate. It discards the issuer key. Switching the LAN address or renewing this local certificate requires pairing the new certificate trust with the phone.
+Use the reserved LAN address or a stable DNS name that resolves to it on home Wi-Fi. If providing your own certificate, place the passwordless `server.pfx` in the protected configuration folder and use its exact name in `host`. Only the PC needs the private key. The phone needs trusted HTTPS and a route to that LAN address. No VPN or Tailscale client is required on the phone.
+
+The local certificate option generates a dedicated eight-year issuer and a one-year server certificate. The current installer protects the issuer key with a Windows machine-bound key ring in the administrator and SYSTEM-only private folder. Review [Windows key protection](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/implementation/key-encryption-at-rest?view=aspnetcore-10.0). Trusting the public issuer affects the whole phone. Restrict administrative access to this PC.
+
+With `renewCertificate` on, the worker checks approximately twice a day. Within 35 days of expiry it can renew the local certificate for the same host under the same issuer. The dashboard checks for replacement on new TLS handshakes at most every 15 seconds and retains the last working certificate on loading errors. The worker leaves externally supplied certificates and older installations without an issuer key for manual renewal. Check **Local HTTPS** ahead of issuer expiry or a change of LAN name.
 
 ```powershell
 $computer = $env:COMPUTERNAME
@@ -60,7 +66,7 @@ $config = 'C:\Private\FamilyConfig'
 .\Install.ps1 -Computer $computer -Config $config -CreateLocalCertificate
 ```
 
-Omit the last switch when supplying server.pfx. The installer creates versioned program directories, three services and a companion launch entry for child sign-in. None of the services needs an interactive administrator session.
+Omit the last switch when supplying server.pfx. The installer creates versioned program directories, three services and a companion launch entry for child sign-in and limited per-child recovery tasks. Those tasks can reopen the visible child dashboard in an existing interactive session. They store no passwords. None of the services needs an interactive administrator session.
 
 | Windows service | What it does |
 | --- | --- |
@@ -70,7 +76,7 @@ Omit the last switch when supplying server.pfx. The installer creates versioned 
 
 Windows recovery actions request restarts after 10, 30 and then 60 seconds on failures. Intentional service stops are respected. See [Microsoft’s Windows service guidance](https://learn.microsoft.com/en-us/dotnet/core/extensions/windows-service) for failure handling. Keep the dashboard on the private network.
 
-**Preview collects activity by default.** Explain this to the family first. To start without recording, set `options.activity` to `false` for each child before enrollment. The worker notifies children when recording is on. The companion shows a tray icon. Only enrolled accounts contribute usage. Preview leaves browser and time controls inactive. An already running user should sign out and sign in again to start the companion.
+**Preview collects activity by default.** Explain this to the family first. To start without recording, set `options.activity` to `false` for each child before enrollment. The worker notifies children when recording is on. The companion shows a tray icon. Only enrolled accounts contribute usage. If `webHistory` is enabled, also explain site history and whether addresses and titles are saved before connecting the extension. Preview leaves browser and time controls inactive. An already running user should sign out and sign in again to start the companion.
 
 ## Pair the phone
 
@@ -88,6 +94,14 @@ Each code works once for ten minutes. A new code replaces a previous unused code
 
 The Home Screen app caches only a versioned set of icons, scripts, styles and interface assets. Pairing, reports, controls and Live View require the PC to be reachable. A replacement interface downloads in the background. The app waits for a quiet moment with no open dialog, Live View, active form or pairing code before reloading. The offline screen offers a retry when home Wi-Fi returns.
 
+### Opt in to phone alerts
+
+On the paired Home Screen app, open **Devices → Phone alerts**. With **PC options → Phone alerts** on, choose the categories, detail level and quiet hours, tap **Enable alerts**, accept the device prompt, then use **Send a test alert**. Verify an actual notification and tap it on home Wi-Fi. The demo never subscribes. Apple documents [Web Push for Home Screen apps](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) and [notification delivery](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
+
+Each paired installation has its own preferences. Requests, reminders, expiration and health alerts are on by default after opt-in. Decisions and blocks are optional. Quiet hours follow the PC time zone, including overnight ranges. A deliberate test can arrive during quiet hours. Ordinary alerts older than twelve hours are skipped. Turning off PC alerts pauses delivery. Re-enabling through the dashboards or a settings import skips events from the muted interval. Removing a pairing stops future delivery to that pairing.
+
+The LAN dashboard stays private. Web Push requires outbound internet from the PC and phone to the browser’s push service. The PC encrypts messages with [Web Push encryption](https://www.rfc-editor.org/rfc/rfc8291) and identifies the sender using [VAPID](https://www.rfc-editor.org/rfc/rfc8292). Detailed messages can display a child’s name and a domain or application on the lock screen. URLs, page titles, replies and screen images are excluded. Disable detail to receive a generic prompt. Provider acceptance is a delivery attempt. The permanent inbox on the PC remains authoritative if delivery is delayed or unavailable.
+
 ## Live View
 
 Under **Rules → Live View** choose a separate mode for each child. The same setting is available in Family PC Admin.
@@ -100,9 +114,11 @@ Under **Rules → Live View** choose a separate mode for each child. The same se
 
 Use **Today → Live View** from one paired phone at a time. Rotate the phone or zoom to read. Detail favors legibility, Auto adapts to the connection and Data saver reduces traffic. Each visit is limited to ten minutes. The viewer closes when the app goes into the background. A lost connection times out after seven seconds without a request. Locking, switching users, changing the display or using the Stop control ends permission.
 
-The Windows companion shares one selected monitor on an enrolled standard account. It excludes administrator sessions and secure desktops. A visible monitor can include notifications and private material, so close anything sensitive before sharing. Frames pass in memory over the paired HTTPS connection. Family PC has no microphone, camera, remote input, recording or frame archive. The usage database keeps time and app names separately.
+The Windows companion shares one selected monitor on an enrolled standard account. It excludes administrator sessions and secure desktops. A visible monitor can include notifications and private material, so close anything sensitive before sharing. Frames pass in memory over the paired HTTPS connection. Family PC has no microphone, camera, remote input, recording or frame archive. The usage database keeps time, app names and any enabled website history separately.
 
 ## Verify coverage before retiring another filter
+
+Use the full [pilot checklist](pilot.md) and keep the results private. Collect evidence for each installed client and each child profile.
 
 | Check | What to verify |
 |---|---|
@@ -134,7 +150,7 @@ On the PC, check **Settings → Accounts → Sign-in options → Facial recognit
 
 ## Recovery and updates
 
-Chrome Incognito is blocked by default for enrolled children during enforcement. To release the restriction for an individual child, turn off **Block Chrome Incognito**. Website filtering has a separate switch. Family PC preserves pre-existing settings and reports a conflict for incompatible values or URL exceptions. Check the effective machine and user policies, including IncognitoModeUrlAllowlist. Switching to preview stops new writes. The restore script clears only a Family PC-owned Incognito restriction that still has the disabled value.
+Chrome Incognito is blocked by default for enrolled children during enforcement. To release the restriction for an individual child, turn off **Block Chrome Incognito**. Website filtering has a separate switch. Family PC preserves pre-existing settings and reports a conflict for incompatible values or URL exceptions. Check the effective machine and user policies, including IncognitoModeUrlAllowlist. Switching to preview stops new writes. The restore script clears only marked Incognito and Guest restrictions whose values still match.
 
 For an immediate return to preview, run the following as the recovery administrator. Restore browser policies while the child's hive is loaded. Switch users without signing out if needed. Restore operates only on browser keys marked as owned by Family PC. Check for policies added later by another administrator before proceeding.
 
@@ -144,7 +160,7 @@ For an immediate return to preview, run the following as the recovery administra
 .\Restore-Browsers.ps1 -Computer $computer
 ```
 
-To upgrade manually, verify the archive at its destination, then run `.\Update.ps1 -Computer $computer` in the new extracted release. It stages a separate release, validates existing policy and checks dashboard and database health after switching. On failure it attempts to restore the previous service paths. Run `.\Update.ps1 -Computer $computer -Rollback` to revert a successful upgrade. The companion reloads at a safe opportunity when it has no focus, draft or sharing session, or at the next sign-in. Reopen an existing admin window to use its replacement. This switch changes executables only. Future database migrations must preserve rollback compatibility or supply their own restore plan.
+To upgrade manually, verify the archive at its destination, then run `.\Update.ps1 -Computer $computer` in the new extracted release. It stages a separate release, validates existing policy and checks dashboard and database health after switching. On failure it attempts to restore the previous service paths. Run `.\Update.ps1 -Computer $computer -Rollback` to revert a successful upgrade. The companion reloads at a safe opportunity when it has no focus, draft or sharing session, or at the next sign-in. Reopen an existing admin window to use its replacement. When backups are enabled, the incoming reader first creates and verifies a local snapshot. Version 0.5 can migrate an older database copy without changing the live source. It keeps live protection details separate from the older worker’s JSON format. Activation blocks competing policy edits. A manual rollback validates the previous executable against the current settings first. Do not force an incompatible rollback or assume a binary rollback also restores settings or activity.
 
 ### Signed automatic updates
 
@@ -159,7 +175,7 @@ dotnet src/FamilyPC/bin/Release/net10.0/FamilyPC.dll sign "$publisher" "$archive
 
 Transfer only `updates.json` into the private enrollment folder before installation. Verify the public key independently. Keep `signing.pem` offline when unused and maintain a secure backup. For an existing installation an administrator can put the verified settings under the protected ProgramData store. Removing that settings file suspends new feed checks. Recovery of a previously interrupted switch is independent.
 
-For each new release, increment the three-part version, rebuild the archive and sign it using the matching build. The signing command verifies the metadata and inspects the extracted package. A published stable release tagged `vX.Y.Z` must contain `FamilyPC-win-x64.zip`, `family-pc-release.json` and `family-pc-release.sig`. Keep the SHA-256 file alongside the archive for manual transfer. A commit to the main branch alone does not distribute an update. The release signature covers the package metadata and digest. It is separate from Windows Authenticode and iPhone code signing.
+For each new release, increment the three-part version, rebuild the archive and sign it using the matching build. The signing command verifies the metadata and inspects the extracted package. A published stable release tagged `vX.Y.Z` must contain `FamilyPC-win-x64.zip`, `family-pc-release.json` and `family-pc-release.sig`. Keep the SHA-256 file alongside the archive for manual transfer. A commit to the main branch alone does not distribute an update. The release signature covers the package metadata and digest. It is separate from Windows Authenticode and extension signing.
 
 The supervisor checks the latest stable metadata every four hours with no GitHub account on the PC. The default window is **2–5 am in the configured PC time zone** after **ten uninterrupted quiet minutes**. Set `startHour`, `endHour` and `quietMinutes` in the trusted settings to change it. The hour range includes its start and excludes its end. An overnight range may cross midnight. Equal hours are invalid.
 
@@ -167,25 +183,47 @@ An unlocked session, an unverified session state, active SSH sessions detected b
 
 Inspect **Devices → PC health** or the native **PC health** tab after an update. A failed or rolled-back version is held to avoid retry loops. Publish a newer signed version to resume automatic upgrades. If recovery continues to fail, preserve the journal and database, check available disk space, Windows Event Viewer and the service paths before intervening.
 
-Back up ProgramData\\FamilyPC locally with the services stopped, using an administrator-only encrypted backup location. It contains private key material, phone records and activity. Keep it out of Git. To rotate a local certificate, stop FamilyPC, move both certificate files into that backup, run the installed executable with `certificate` and the absolute store directory, restart the dashboard and verify the replacement fingerprint before changing phone trust. Restore the previous files if validation fails.
+### Back up and restore on the PC
+
+With **PC options → Local backups** on, the worker takes an initial snapshot when it finds the database, then aims for a verified copy after 02:00 local time on each new day. It retries missed runs. The snapshot uses SQLite’s online backup API, includes the stable settings and enrollment mapping, and encrypts chunks with the protected local key ring. Verification decrypts the copy, checks the enrollment, validates settings and runs SQLite integrity checks. No phone credentials, pairing records, executable approvals or signing material are exported. Keep the machine key ring intact.
+
+The live SQLite database has **no time-based retention limit**. Only the encrypted snapshots rotate. Rotation keeps up to 14 daily, 8 weekly and 12 monthly representatives, with overlapping copies counted once. Pre-restore safety copies are kept separately. Check **Local backup** and **Free disk space**. Low space can stop a backup or restore before staging. Free space without deleting history. PC-only backups cannot recover from loss of the drive or the Windows machine keys.
+
+From the matching extracted package in elevated PowerShell, create or inspect a snapshot locally. Verification is read-only with respect to the live history.
+
+```powershell
+.\Backup.ps1 -Computer $computer -Action Create
+.\Backup.ps1 -Computer $computer -Action List
+$snapshot = Read-Host 'Verified snapshot ID'
+.\Backup.ps1 -Computer $computer -Action Verify -Snapshot $snapshot
+.\Backup.ps1 -Computer $computer -Action Restore -Snapshot $snapshot -ReplaceHistory -WhatIf
+```
+
+**Restoring replaces all usage, request and event history with the selected snapshot.** Perform a drill on a disposable installation first. Review the ID and scope. Add `-IncludeSettings` if permanent rules also need to be restored. Omit `-WhatIf` only for an intended restore. The script pauses the dashboard and worker during replacement and restarts them afterwards. It serializes with updates. A healthy original gets a verified safety copy. Damaged originals are quarantined locally. Keep the returned safety ID for undo. Recovery resumes a pending journal at startup. Check totals, approved apps, settings and pairings afterward. The restored event log does not re-send historical notifications.
+
+For an issuer rotation, use a maintenance window with both the worker and dashboard stopped. Preserve `server.pfx`, `FamilyPC.cer` and `private\issuer.bin` together in a protected local recovery folder. Without moving the key ring, move the old certificate files and issuer key aside, then use `FamilyPC.exe certificate` with the absolute store path to generate the replacement. Verify trust and the new fingerprint before removing old trust from each phone. If validation fails, restore the complete original set. Never put this material in Git.
 
 ## Boundaries
 
-This is a household tool for standard Windows accounts. It does not replace an operating system security boundary. It measures the physical console and the foreground process, without RDP accounting or page-level browser history. The two-second companion poll and five-second session sample are approximate. The worker stores hourly app totals and a current summary transactionally in SQLite, typically every 15 seconds. The phone reports stale data after 35 seconds. History stays on the PC indefinitely. A lost or disabled companion leaves app-level limits unavailable.
+The worker measures the physical console and foreground program. RDP usage is outside this meter. The two-second companion poll and five-second session sample are approximate. The worker commits hourly totals, browser seconds and a current summary transactionally in SQLite, typically every 15 seconds. It does not backfill long gaps as activity. The phone reports stale data after 35 seconds. History stays on the PC indefinitely. Optional [Chrome reporting](chrome.md) adds separate page visits with domains and optionally URLs and titles.
+
+The default clock counts recent input or detected foreground playback. Configure the input threshold, warning interval and mode in **Child controls**. Input-only and unlocked-session modes are available. Audio state is a playback hint. Test muted video and applications with separate playback processes. Idle lock uses real input independently. At a daily cutoff, the worker can submit one pending time request for the day before returning the child to sign-in. The parent can approve it from either dashboard without unlocking the child session.
+
+The worker can request a visible dashboard restart after approximately 10, 30, 65 and 100 seconds offline. In Enforce, when activity, app limits and required companion are enabled, two minutes without its signal requests a return to sign-in. A parent can issue a short recovery exception. A missing companion prevents foreground minimization and reliable attribution while it is absent.
 
 Web controls write per-user policies for managed Chrome and Edge. Specific exceptions can override broader rules. [Microsoft’s Edge policy reference](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/urlblocklist) documents limitations including Microsoft-signed-in profiles. Allowlisting a site includes subdomains over HTTPS. Already-loaded pages, background processes, other apps and other browsers need separate consideration.
 
 ## Native controls and requests
 
-The Start menu entry **Family PC Admin** opens the native Windows dashboard after an administrator elevation prompt. Its local controls work without the phone. It reads the same protected settings as the dashboard and uses an exclusive write lock plus a revision check to avoid overwriting a phone edit. A machine-wide installed-program list and a link to Windows settings let an administrator review and remove software. The inventory does not detect every portable or per-user program.
+The Start menu entry **Family PC Admin** opens the native Windows dashboard after an administrator elevation prompt. Its local controls work without the phone. It reads the same protected settings as the dashboard and uses an exclusive write lock plus a revision check to avoid overwriting a phone edit. The **Programs** tab and phone inventory distinguish installed products, observed executables and locally reviewed names. The optional scan checks Windows uninstall listings and available package records at roughly 15-minute intervals, with refresh on catalog changes. Signed-out profiles may be partial. Use Windows Settings as the administrator to remove software. Portable and per-user programs can be missing.
 
-For enrolled children, **My time** shows time left, scheduled hours, websites, app limits, removable-storage rules and requests. Closing the window leaves the visible tray icon available. The companion communicates with the worker over a local pipe restricted to that child's SID. It cannot select a different child's profile. A child can ask for extra time, a website, removal of a foreground app limit, 15 minutes of removable storage, or help installing a program.
+For enrolled children, **My time** shows time left, scheduled hours, websites, app limits, removable-storage rules and requests. Closing the window leaves the visible tray icon available. The companion communicates with the worker over a local pipe restricted to that child's SID. It cannot select a different child's profile. A child can ask for extra time, a website, a temporary app exception, internet for an app, 15 minutes of removable storage, or help installing a program.
 
-The parent can approve or decline on Windows or on the phone. The dashboard polls while open. A reminder updates the request after 15 minutes. It does not send a text or cloud notification. A child can have eight distinct pending requests. Installation approval means a parent agreed to take care of it. An adult still selects, verifies and runs the actual installer. Approving an app limit does not override a separate AppLocker denial.
+The parent can approve or decline on Windows or on the phone. The dashboard polls while open. After 15 minutes, a reminder moves the request back up the inbox. Subscribed parents can receive a Web Push alert. The child can review the reply, pending items and their earlier requests. A duplicate request opens the pending one. A child can have eight distinct pending requests. Installation approval means a parent agreed to take care of it. An adult still selects, verifies and runs the actual installer. Approving an app limit does not override a separate AppLocker denial.
 
 ## Windows application control
 
-The standard installer does not modify AppLocker. Use the separate policy tool only on a supported standalone PC. Review the effective policy, preserve recovery access, inspect user-writable locations and test normal school software. This step is independent of the time-limit preview switch.
+The standard installer does not modify AppLocker. Use the separate policy tool only on a supported standalone PC. Review the effective policy, preserve recovery access, inspect user-writable locations and test normal school software. See [Microsoft’s AppLocker requirements](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/requirements-to-use-applocker). Manual AppLocker policy is independent of the time-limit preview switch. A reviewed `-FollowSettings` template uses the Family PC mode and each child’s program-control switch.
 
 ```powershell
 .\Application-Control.ps1 -Computer $computer -Action Plan
@@ -196,6 +234,23 @@ Plan writes a proposed local policy, its checksum and the current local and effe
 For a clean PC, review the XML and supply the printed digest as ReviewedSHA256 to the Audit action first. Review the resulting AppLocker logs. Generate and review a fresh Plan before selecting Enforce. The generator refuses to downgrade existing controls to audit or to enable unrelated audit rules. Existing rules that prevent audit require separate review in a test environment. Validate both chosen child accounts and the unrestricted recovery administrator. Keep the original policy backup. The Restore action refuses to overwrite independent changes. It leaves the Application Identity service running.
 
 [Microsoft AppLocker rule behavior](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/understanding-applocker-rule-behavior) explains why explicit denials take precedence. Verify actual launches after policy refresh and reboot.
+
+For an administrator-reviewed template, use **Programs → Local Windows setup → Windows launch policy**. The equivalent CLI sequence for a previously reviewed plan is below. Use the second plan only after verifying the first audit. Substitute each reviewed digest yourself.
+
+```powershell
+.\Application-Control.ps1 -Computer $computer -Action Audit -ReviewedSHA256 $auditDigest
+.\Application-Control.ps1 -Computer $computer -Action Plan
+.\Application-Control.ps1 -Computer $computer -Action Enforce -FollowSettings -ReviewedSHA256 $enforcementDigest
+```
+
+The worker can select only reviewed child accounts and local executable paths. Turning off the last controlled child restores the previous template baseline in follow mode. The standalone `Enforce` action without `-FollowSettings` remains manual until explicitly restored. Review policy drift, application paths, roster or service errors locally. Foreground limits can minimize existing windows. AppLocker affects subsequent launches. A time grant cannot remove an unrelated Windows denial.
+
+## Approve internet programs separately
+
+1. As administrator open **Programs → Local Windows setup → Approved executables**. Select the actual adult-installed executables under Program Files. Save only paths you trust. Check helpers and multiple versions sharing an executable name. The catalog is kept on this PC. A phone cannot authorize an arbitrary path.
+2. Review the proposed number of approved paths for each child. Set the approved internet names in the family rules. Turn on local network authorization only after verifying those mappings. **An empty list blocks new connections for that child when enabled.** A program can remain usable offline.
+3. In Enforce, `internetControl` installs per-account Windows Filtering Platform rules at the IPv4 and IPv6 connect layers. Family PC permits reviewed paths in its own sublayer and otherwise blocks connection attempts attributed to that child. App limits can temporarily remove a network approval. These filters can affect LAN connections as well as the internet. Other firewall rules still apply. See [Windows filter arbitration](https://learn.microsoft.com/en-us/windows/win32/fwp/filter-arbitration).
+4. Confirm the displayed policy, both address families, actual child access and unaffected administrator connectivity. A registration check compares filter identifiers, layers, enabled state, action and condition count. It cannot prove traffic behavior. Existing connections, services acting for another user and already-open pages need device tests. Network rules can persist if the worker stops. Use the [recovery checklist](pilot.md) before enabling them.
 
 ## Storage, sleep and administrative access
 

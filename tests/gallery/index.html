@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#153f3b">
+  <link rel="icon" href="icon.svg">
+  <title>Family PC · Screen gallery</title>
+  <link rel="stylesheet" href="gallery.css">
+  <script src="gallery.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><a href="./index.html"><img src="icon.svg" width="40" height="40" alt="">Family PC</a>
+      <a class="download" href="Family-PC-screens.zip" download>Download all <span aria-hidden="true">↓</span></a>
+    </header>
+    <section class="feature">
+      <div>
+        <p class="eyebrow">PREVIEW &nbsp; / &nbsp; 0.5.0</p>
+        <h1>Family PC in pictures</h1>
+        <p>Explore <!--count--> screens from a fictional household. Choose a picture to see it at full size.</p>
+      </div>
+      <img src="hill.svg" alt="">
+    </section>
+    <section aria-label="Find a screen" id="select">
+      <nav aria-label="Interfaces">
+        <button type="button" data-filter="all" aria-pressed="true">All screens</button>
+        <!--filters-->
+      </nav>
+      <input type="search" id="find" placeholder="Find a screen" aria-label="Search screenshots">
+    </section>
+    <p aria-live="polite" id="summary">All screens</p>
+    <div id="grid"><!--grid--></div>
+    <footer>The phone screens show the Home Screen web app in WebKit. Windows views come from native desktop tests. Chrome examples use a simulated connection. No family activity is included.</footer>
+  </main>
+  <dialog id="detail" aria-labelledby="name">
+    <div class="top"><h2 id="name"></h2><button id="close" type="button" aria-label="Close picture">×</button></div>
+    <div id="stage"><img id="full" alt=""></div>
+    <div class="bar">
+      <button id="prev" aria-label="Previous picture">←</button>
+      <span id="position" aria-live="polite"></span>
+      <button id="next" aria-label="Next picture">→</button>
+      <a id="open" target="_blank" rel="noopener">Open PNG ↗</a>
+    </div>
+  </dialog>
+</body>
+</html>

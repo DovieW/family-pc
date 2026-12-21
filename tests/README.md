@@ -1,0 +1,48 @@
+# Reproduce Family PC checks and previews
+
+Run from the checkout after the [release build and baseline checks](../README.md#set-up-and-verify). Keep all tests on fictional accounts, loopback or disposable fixtures. The desktop workflow uses a temporary registry subtree, local SQLite databases and synthetic windows. Service installation and real device policy are outside that workflow.
+
+## Time, recovery and memory
+
+```sh
+dotnet run --project tests/Checks -c Release --no-build -- --endurance 24
+dotnet run --project tests/Checks -c Release --no-build -- --endurance 744
+python3 -B tests/Mutations/audit.py
+```
+
+The first two commands simulate a day and 31 days respectively. They advance a test clock in five-second steps, persist real SQLite samples, read reports and check retained history. Results include simulated hours, measured wall time, CPU, handles and memory. For the historical mutation audit use a trusted checkout with complete Git history and restored packages. See the [counting rules](../docs/mutation-testing.md).
+
+On Windows use `dotnet run --project tests/DesktopChecks -c Release --no-build`. It exercises the native dashboards, renders synthetic frames and saves PNGs under `screens/`. The optional `-- --soak-minutes 1440` runs the desktop exercise for a real day on an available test machine. This is distinct from an accelerated simulation. For a separate Linux latency check, use `python3 -B tests/measure.py <demo-process-id>` against a dedicated local demo or showcase. It reads 6,000 synthetic dashboard responses and reports median and p95 latency, resident memory and descriptor counts.
+
+## Browser behavior
+
+Start `dotnet run --project src/FamilyPC -c Release --no-build -- demo 5094` in a separate console. Use an isolated Playwright CLI profile with installed browsers. Run the following in a POSIX shell.
+
+```sh
+playwright-cli -s=family-demo open http://127.0.0.1:5094 --browser=chromium
+for suite in controls browser pwa viewer health
+do
+    playwright-cli -s=family-demo run-code --filename="tests/$suite.js"
+done
+playwright-cli -s=family-demo close
+```
+
+Review each result for an error. The fixtures exercise actual interface controls with fictional data. For the request popup and packaged bridge, follow the [Chrome fixture instructions](../docs/chrome.md#test-the-popup-without-installing-it). Neither registers a real extension or uses a real Windows account.
+
+## Assemble the screenshot gallery
+
+1. Use the synthetic Windows `screens/` output or extract `synthetic-views` from a successful desktop workflow into its own directory. The [Chrome popup fixture](../docs/chrome.md#test-the-popup-without-installing-it) supplies the twelve popup PNGs.
+2. Capture the extra phone screens using the plain demo above. Use a completely fresh `showcase` process for each `dashboard.js` run because the test edits the sample rules. For example, start `dotnet run --project src/FamilyPC -c Release --no-build -- showcase 5092` and use the following separate terminal.
+
+```sh
+playwright-cli -s=family-phone open http://127.0.0.1:5094 --browser=webkit --device="iPhone 15"
+playwright-cli -s=family-phone run-code --filename=tests/preview.js
+playwright-cli -s=family-phone goto http://127.0.0.1:5092
+playwright-cli -s=family-phone run-code --filename=tests/dashboard.js
+playwright-cli -s=family-phone close
+python3 -B tests/gallery/build.py screens
+```
+
+3. The builder accepts only the named PNGs. It writes a searchable gallery and a self-contained ZIP under `artifacts/screenshots/gallery`. To exercise search, rendering, navigation and responsive layouts, serve that folder alone with `python3 -m http.server 5096 --bind 127.0.0.1 --directory artifacts/screenshots/gallery`. In another terminal, open that URL in the isolated browser and run `playwright-cli -s=family-gallery run-code --filename=tests/gallery/check.js` with the same session name. Verify the returned count and close the browser. Stop the temporary servers with Ctrl+C.
+
+For Chromium, repeat the dashboard exercise with a fresh showcase. WebKit writes to `artifacts/screenshots/v2-wk` and Chromium writes to `artifacts/screenshots/v2`. The extra views use `artifacts/screenshots/extras`. Use a physical phone for certificate trust, actual installation, notifications and LAN behavior. Keep genuine household screenshots and deployment data outside this gallery.

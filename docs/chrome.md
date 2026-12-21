@@ -1,83 +1,87 @@
 # Family PC in Chrome
 
-Family PC uses browser policy for website rules. The optional **Ask a parent** popup lets a child ask for a website or 15 more minutes, review replies and send a reminder. Both the Windows dashboard and the iPhone see the same inbox.
+Windows writes website rules for enrolled children. The Chrome extension adds **Requests and activity**. A child can see their time, ask for a site or more time and read a parent’s reply. Parents can independently enable active-site reporting, URL and title history, playback detection and reminders. Website rules continue to work without the popup or any DNS subscription.
 
-## How a website rule takes effect
+## Where a website rule takes effect
 
-1. A parent saves a change in the dashboard. The child’s rule lives in the protected local policy file. Approving a website adds its domain to the allowed list and removes a matching block. The approval lasts until a parent changes it.
-2. Every five seconds the worker reads the last valid rules. During enforcement it writes numbered strings under `HKEY_USERS\<enrolled SID>\Software\Policies\Google\Chrome` and `...\Microsoft\Edge`. A signed-out user with an unloaded registry hive stays pending. Preview mode leaves existing website policies in place.
-3. Chrome and Edge apply their effective rules on browser policy refresh. The Windows poll interval is separate from the browser refresh interval. Some profiles or other management policies can override or ignore the values.
+1. A parent saves a rule in either dashboard. A website request normally gives **30 minutes**. Parents can set another duration, choose the rest of today, approve permanently, or revoke the timer early. The saved rule returns when a temporary approval ends.
+2. On a five-second cycle the worker derives today’s rules, site budgets and temporary exceptions. With enforcement on, it writes `URLBlocklist` and `URLAllowlist` under `HKEY_USERS\<enrolled SID>\Software\Policies\Google\Chrome` and `...\Microsoft\Edge`. An unloaded Windows profile stays pending. Preview leaves browser values alone.
+3. Chrome and Edge reload policy on their own schedules. Check the effective values in `chrome://policy` and `edge://policy` and try real navigations. The dashboard distinguishes the Windows write from independent browser confirmation.
 
 | Family setting | URLBlocklist | URLAllowlist |
 | --- | --- | --- |
-| Only approved websites | `*` plus explicit blocked domains | One `https://domain` per approval |
-| All except blocked websites | Only explicit blocked domains | HTTPS exceptions for approved domains |
+| Only approved websites | `*` plus blocked domains | One `https://domain` per approval |
+| All except blocked websites | Blocked domains | HTTPS exceptions for approved domains |
 
-For example, approving `school.example` includes `https://math.school.example`. A more specific `games.school.example` block can exclude that branch. A plain domain block covers subdomains. The popup shows saved rule hints. Chrome’s actual decision also depends on the URL, scheme, more specific matches and effective policy. See [Chrome’s URL format and matching rules](https://support.google.com/chrome/a/answer/9942583?hl=en) and [Edge URLBlocklist](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/urlblocklist).
+For example, an approval for `school.example` includes `https://math.school.example`. A more specific `games.school.example` block can exclude that branch. Scheme, subdomain and policy priority matter. See [Chrome URL matching](https://support.google.com/chrome/a/answer/9942583?hl=en) and [Edge URLBlocklist](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/urlblocklist).
 
-Chrome Incognito uses the separate `IncognitoModeAvailability` policy set to `1` for enrolled children in enforcement mode. Website filtering and Incognito restrictions work without the popup or a DNS service. They do not cover every application, every profile or every in-page change. A page already loaded may remain visible. Test Guest mode, other browsers, embedded content and direct links. Use the [Windows guide](windows.md) to verify application restrictions separately.
+Daily website limits aggregate active seconds on the domain and its subdomains. When a budget runs out, the worker blocks the domain and removes its ordinary approvals for the day. A timed parent exception can reopen it. Measuring these seconds needs the reporting extension, activity and website history. The same effective lists go to Edge, but Chrome supplies the meter. Budget exhaustion changes future navigation. An already loaded page, background traffic and embedded apps need separate checks. Restrict network access to reviewed programs if policy must cover other browsers.
 
-## Turn controls off independently
+**Chrome Incognito** uses `IncognitoModeAvailability=1` by default during enforcement. The separate **Block Chrome Guest** switch requests `BrowserGuestModeEnabled=0`. A corresponding Windows write can still be reported when URL filtering is off. Verify actual behavior including exceptions and existing profiles. See [Incognito policy](https://chromeenterprise.google/policies/incognito-mode-availability/) and [Guest policy](https://chromeenterprise.google/intl/en_uk/policies/browser-guest-mode-enabled/).
 
-In [Child controls](settings.md), **Filter websites**, **Block Chrome Incognito** and **Chrome popup** have independent switches. During enforcement the worker removes the URL entries it owns when filtering is turned off. It compares current entries with its last saved lists and leaves edited or added values for review. Older policies with only an ownership marker treat numbered values in those lists as managed. A disabled Incognito restriction removes only a marked DWORD still set to 1. Preview leaves browser values untouched. Check the effective policies after changing either setting.
+Turning off website filtering during enforcement releases matching entries owned by Family PC. Later administrator edits on a managed list are preserved for review. Legacy policies with just a list marker treat numbered entries as owned. Turning off a privacy switch removes only the matching managed DWORD. Back up unfamiliar local policy before starting. Use [Child controls](settings.md) to change these switches separately.
 
-Turning off the popup leaves its registration in place. Version 1.1 displays an off message and skips the active tab lookup. Turning off **Allow requests** also turns off the popup. With only one kind of request enabled, the popup offers that action. A parent can separately turn off reminders. The worker checks these settings before writing any request.
+## What the extension records
 
-## Choose how to distribute the popup
+Version 2.0.0 uses a Manifest V3 service worker. The popup, the Windows child dashboard and the sign-in notice describe activity collection. The extension remains visible under Extensions. Its action shows `ON` for website history and `!` for a failed connection. Family PC leaves toolbar pinning to Chrome.
 
-On a standalone Windows PC the supported everyday route is a Chrome Web Store build, which can be listed as unlisted. Anyone with an unlisted link may find the listing. A self-hosted CRX requires a supported managed environment on Windows. The Linux self-hosting option does not carry over automatically. See [Chrome distribution](https://developer.chrome.com/docs/extensions/how-to/distribute) and [Windows extension policies](https://support.google.com/chrome/a/answer/7532015?hl=en).
+| Choice | What reaches Windows |
+| --- | --- |
+| Activity or website history off | No URL or title. A version heartbeat and a playback signal if enabled. Submitted requests remain in the inbox. |
+| Website history on | Active domain and time, plus observed top-level policy blocks. |
+| URLs and page titles on | Ordinary HTTP(S) addresses including paths, queries, fragments and page titles. Sensitive fields are filtered on the PC and in the extension. |
+| Activity plus playback | An audible, unmuted foreground tab can keep time running without input. No audio samples are transmitted. |
 
-The upload package and Windows release are separate. From the source checkout, use Python 3.9+ and a current Node.js release.
+Chrome supplies active tab, focus, navigation and audible state through `tabs` and `webNavigation`. `alarms` requests a heartbeat every 30 seconds. `nativeMessaging` carries reports and replies through a signed-in user’s local Windows process and named pipe. The enrollment identity comes from Windows. The worker also checks for an unlocked console and a recent foreground Chrome report before recording a visit. A popup cannot approve changes or enable screen sharing.
+
+Only submitted domains enter site **requests**. The independent **activity history** uses ordinary page URLs and titles when enabled. The two filters drop user information, known credential parameters and suspicious opaque fields. Private paths fall back to the domain. Filters cannot recognize all private information in a page address or title. Use domain-only mode if detailed history is inappropriate. No form reading, keystrokes, page content scripts, browsing-history import or external tracking service. History, decisions and reminders stay in SQLite on this PC indefinitely. The reporting signal is best effort. Fast navigations can coalesce.
+
+Turning off `chromeRequests` or `requests` disables requests in the popup. The other reporting settings still apply. A current extension report is valid for 75 seconds. With `requireChrome`, `internetControl` and `websites` on, an open Chrome window without current reports for two minutes triggers a request to suspend Chrome’s network access in Enforce mode. This depends on authorized local Windows network rules. Check **Protection status** for both the browser and the network result. A closed browser and a locked or switched session do not trigger this action. A parent can grant a recovery exception of up to an hour while repairing the connection.
+
+## Prepare managed distribution
+
+Family PC has its own extension ID, signing key and update location. Keep them separate from any other extension. Windows Pro by itself does not establish management. Google permits forced off-store installation on Windows joined to Active Directory or Microsoft Entra ID, or enrolled in Chrome Enterprise Core. Review the [Chromium installation policy](https://raw.githubusercontent.com/chromium/chromium/main/components/policy/resources/templates/policy_definitions/Extensions/ExtensionInstallForcelist.yaml) and [Windows extension settings](https://support.google.com/chrome/a/answer/7532015?hl=en). Verify the effective scope on a real child profile and confirm adult profiles are unaffected before relying on Required mode.
+
+From the checkout, run a local preview with a fictional ID. No publication, key generation or browser enrollment occurs.
 
 ```sh
-node --test tests/chrome/domain.test.mjs
+node --test tests/chrome/*.test.mjs
 python3 ops/Build-Chrome.py
+python3 ops/Stage-Chrome.py --origin https://extensions.example.org --id aaaaaaaaaaaaaaaabbbbbbbbbbbbbbbb
 ```
 
-The build prints the versioned ZIP and SHA-256 digest under `artifacts/extension`. It includes ten extension files at the archive root. It does not create a store listing or a signed CRX. Use the ID assigned to the verified Family PC item in the [Chrome Web Store dashboard](https://developer.chrome.com/docs/webstore/publish/). Chrome handles store updates. The Windows updater handles the native host.
+The builder checks the manifest, assets and script syntax and prints the ZIP location and SHA-256. The staging preview prints update XML. To stage a real package separately, use a reviewed HTTPS origin, the corresponding 32-letter ID, `--key` pointing to a dedicated private RSA PEM outside Git and `--previous first` or the last published version. This needs local Chrome and OpenSSL. The staging command verifies the key identity, version increase, CRX3 structure and packaged manifest. It writes a Cloudflare static-assets project to `artifacts/extension/cloudflare-<version>`. Publish only the reviewed public assets in a separate deployment. Keep signing material and review records private. Confirm that the public XML and versioned CRX agree before connecting any PC. Chrome handles extension updates. The Windows updater refreshes the native host.
 
-For a development test without store publication, use Chrome’s [Load unpacked](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) on a test profile with the reviewed `extension` directory. Use the ID Chrome shows in `chrome://extensions` and register in Manual mode. An unpacked build can be changed, disabled or removed, and its ID can change when moved. Avoid developer mode for everyday child accounts. The native Windows child dashboard works on its own.
+For a store distribution, upload the ZIP to the [Chrome Web Store dashboard](https://developer.chrome.com/docs/webstore/publish/) and use the issued ID. For a development-only profile, follow [Load unpacked](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) and register the displayed ID in Manual mode. An unpacked extension can be changed or removed. The child dashboard remains usable without Chrome.
 
-## Connect one child
+## Connect a child after local approval
 
-Use the scripts from a matching Windows package, version 0.4.0 or later for the feature switches. Sign the enrolled standard user into Windows, then switch to the separate administrator while leaving the child signed in. In elevated 64-bit Windows PowerShell, supply the expected PC name, the exact enrolled ID and the verified extension ID. Run the first command to preview the target. Run the second only when ready to register.
+Use a matching 0.5.0 or newer Windows package for reporting. Keep the enrolled child signed in, switch to the separate administrator, then use elevated 64-bit Windows PowerShell. Review the target and the extension ID. This example only previews the intended change.
 
 ```powershell
 $computer = Read-Host 'Expected Windows computer name'
 $child = Read-Host 'Enrolled child ID'
-$extension = Read-Host 'Verified Family PC Chrome extension ID'
-.\Set-ChromeExtension.ps1 -Computer $computer -ChildId $child -ExtensionId $extension -Mode Manual -WhatIf
-.\Set-ChromeExtension.ps1 -Computer $computer -ChildId $child -ExtensionId $extension -Mode Manual
+$extension = Read-Host 'Verified Family PC extension ID'
+.\Set-ChromeExtension.ps1 -Computer $computer -ChildId $child -ExtensionId $extension `
+    -Mode Required -EnterpriseManaged -UpdateUrl https://extensions.example.org/family-pc/updates.xml -WhatIf
 ```
 
-| Mode | What the administrator requests |
+Use the actual URL. Omit `-WhatIf` only for an authorized registration. `-EnterpriseManaged` is an operator declaration, with no enrollment action. A successful script returns `browserVerified=false` until you check Chrome separately.
+
+| Mode | Windows action |
 | --- | --- |
-| Manual (default) | Register the local native messaging host. Add the verified extension separately. |
+| Manual | Register only the local native messaging host. Add the verified extension separately. |
 | Recommended | Request `normal_installed` from the Chrome Web Store. The user can disable it. |
-| Required | Request `force_installed` from the Chrome Web Store. This requires Chrome to accept management for the profile. |
+| Required | Request `force_installed` from the store, or supply both managed-feed options for a self-hosted build. |
 
-Use Recommended or Required only with the published store ID. Setup leaves toolbar pinning at Chrome’s default. The popup is available in the Extensions menu and identifiable in `chrome://extensions`. Registration is per Windows user and may apply to multiple Chrome profiles under that user. The administrator and other users need no extension.
-
-The command refuses to replace unrelated `ExtensionSettings` or native host registrations. Changing the trusted extension ID requires removal first. It matches the active release and roster under the same lock used for updates. The host manifest under `Program Files\FamilyPC\chrome` names a single [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) origin. Updates and rollbacks refresh its executable path. A rollback to a Windows version before 0.3.0 leaves the popup unavailable.
+Registration targets one Windows user. It can affect multiple Chrome profiles under that account. The tool preserves unrelated `ExtensionSettings` and existing host registrations. A change of ID requires removal first. The manifest under `Program Files\FamilyPC\chrome` names a single [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) origin. Updating and rolling back the Windows release refreshes its executable path.
 
 ## Verify and remove
 
-1. Under the child account open `chrome://policy`, reload policies and check the scope, values and status of URL lists, Incognito and any requested `ExtensionSettings`. Test navigation in the intended profile and repeat the website checks in `edge://policy`. Verify the administrator separately.
-2. Check **PC health**. Host registration confirms the Windows connection is configured. Open **Extensions → Family PC** to verify the extension and check the name and time. If policy installation is unavailable, use Manual with the verified store listing.
-3. Ask for a test domain, confirm the parent inbox shows the right child and respond. Refresh the popup, then check navigation after policy refresh. Try a reminder after 15 minutes. If Chrome withholds the tab URL on an error page, enter a domain manually.
-4. To disconnect, run the following command with the same child signed in. Remove any manually installed extension through Chrome. Review the effective policies again. Removal preserves unrelated settings, family rules and the permanent local history.
-
-```powershell
-.\Set-ChromeExtension.ps1 -Computer $computer -ChildId $child -Remove
-```
-
-## Privacy and permissions
-
-**activeTab** allows a local domain suggestion only when someone opens the popup. The full tab URL stays inside the popup. Only the submitted domain is included in a website request. No path, query, fragment, page text or background browsing history is sent. Restricted tabs support manual entry.
-
-**nativeMessaging** lets Chrome start a short-lived Windows process as the current user. It sends status, website, time or reminder requests over that child’s local pipe. The popup cannot select an account, approve changes, start screen sharing or replace the desktop activity signal. It has no background script, page injection, remote requests or persistent browser storage.
-
-Family PC keeps submitted requests, decisions and reminders on the Windows PC indefinitely. Authorized parents can see them in the local dashboard. The Windows companion separately measures time and foreground app names. If the extension cannot confirm delivery, check the inbox before retrying.
+1. In the child profile inspect `chrome://management`, `chrome://extensions` and `chrome://policy`. Reload and check the status and scope of each relevant policy. Confirm version 2 or later and verify **Protection status** while the child is signed in. Registration by itself proves only configuration.
+2. Ask for a test domain. Verify the named child, timed approval, parent reply, reminder after 15 minutes, expiry and revocation. Use a harmless example page to test the two history levels and off. Recheck the independent administrator.
+3. If reporting cannot be confirmed, keep the existing filter in place. Use the [pilot checks](pilot.md) for browser recovery, network and rollback testing.
+4. To disconnect, disable mandatory reporting for that child first. Run `.\Set-ChromeExtension.ps1 -Computer $computer -ChildId $child -Remove` with the same child signed in. Remove a manual extension through Chrome. Recheck the effective policies. Removing an extension leaves saved family rules and history intact.
 
 ## Test the popup without installing it
 
@@ -92,7 +96,7 @@ playwright-cli -s=family-popup close
 To exercise the packaged popup and parent web app together, build the extension ZIP, then start the optional integration fixture in a new terminal. It uses an isolated loopback port, native message framing, a fresh named pipe, the application request handler and temporary SQLite history. Chromium's extension API and the Windows process launcher are simulated. No real account or Chrome installation is involved. Start each run with a fresh fixture.
 
 ```sh
-dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-1.1.0.zip
+dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-2.0.0.zip
 ```
 
 From a second terminal, run the following. Stop the fixture with Ctrl+C when finished.

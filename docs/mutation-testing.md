@@ -48,6 +48,7 @@ The runner checks the original build and a clean recompilation of each target. I
 | First pass with child, computer and repository controls | 317 | 3 | 15 | 0 |
 | Expanded settings and popup checks | 331 | 1 | 15 | 0 |
 | Version 2 settings, recovery, upgrades and four defect replays (Dec 21 UTC) | 422 | 2 | 20 | 0 |
+| Disk space checks for backup and recovery | 427 | 2 | 20 | 0 |
 
 The latest run includes upgrades, storage, recovery deadlines, browser reporting, alerts, schedule exceptions, the request ledger, timers and policy settings. Twenty edits could not compile. Both surviving changes produced equivalent decisions.
 
