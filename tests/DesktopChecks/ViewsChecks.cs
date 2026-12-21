@@ -1,0 +1,136 @@
+using FamilyCompanion;
+using FamilyPC;
+using WindowControl=System.Windows.Forms.Control;
+
+internal static class ViewsChecks
+{
+    private static IEnumerable<T> Find<T>(WindowControl root) where T:WindowControl =>
+        root.Controls.Cast<WindowControl>().SelectMany(c=>new[]{c}.Concat(Find<WindowControl>(c))).OfType<T>();
+
+    private static void Expect(bool value,string name)
+    {
+        if(!value)throw new InvalidOperationException(name);
+    }
+    private static void Show(Form form)
+    {
+        form.Show();Application.DoEvents();
+    }
+    private static void Hit(Form form,string starts)
+    {
+        var button=Find<Button>(form).First(b=>b.Visible && b.Text.StartsWith(starts,StringComparison.Ordinal));
+        Expect(button.Enabled,starts+" disabled");
+        button.PerformClick();
+        Application.DoEvents();
+    }
+
+    public static void Run(Files root,Action<Form,string> capture)
+    {
+        var files=new Files(Directory.CreateDirectory(root.PathOf("sample")).FullName);
+        Demo.Create(files,true);
+        var device=files.LoadDevice();
+        var policy=files.LoadPolicy(device);
+        var child=device.Children[0];
+        var rule=policy.Rules[child.Id];
+        var now=DateTimeOffset.UtcNow;
+        var today=DateOnly.FromDateTime(now.DateTime);
+        var usage=files.LoadUsage() with {Updated=now};
+        files.History.Save(usage,[],today);
+        using(var parent=new AdminPanel(files))
+        {
+            Show(parent);
+            var tabs=Find<Sections>(parent).Single();
+            string[] names=["today","requests","websites","apps","history","programs","health"];
+            for(int i=0;i<names.Length;i++)
+            {
+                tabs.SelectedIndex=i;
+                Application.DoEvents();
+                capture(parent,"admin-"+names[i]);
+                if(i==5)Expect(Find<ListView>(parent).Any(v=>v.Visible && v.Items.Count>=5),"program inventory");
+            }
+            tabs.SelectedIndex=0;
+            parent.Size=parent.MinimumSize;
+            Application.DoEvents();
+            capture(parent,"admin-compact");
+        }
+        using(var calendar=new CalendarEditor(child.Name,rule,1,today))
+        {
+            Show(calendar);
+            Find<ComboBox>(calendar).Single(c=>c.AccessibleName=="Day").SelectedIndex=5;
+            Application.DoEvents();
+            capture(calendar,"weekly-hours");
+            Hit(calendar,"Save day");
+            Expect(calendar.Result is {Key:"Saturday",Day.Windows.Length:2},"split schedule round trip");
+        }
+        using(var reply=new PermissionEditor(child.Name,2,new Wish("1","site","space.example",now,now,0,"pending")))
+        {
+            Show(reply);
+            Expect(reply.Read(2).Minutes==30,"default site duration");
+            Find<ComboBox>(reply).Single(c=>c.AccessibleName=="Allow for").SelectedIndex=3;
+            Find<NumericUpDown>(reply).Single().Value=45;
+            Find<TextBox>(reply).Single(t=>t.AccessibleName=="Parent reply").Text="Enjoy the space exhibit";
+            Application.DoEvents();
+            capture(reply,"reply");
+            Expect(reply.Read(2) is {Action:"approve",Minutes:45,Duration:"minutes",Note:"Enjoy the space exhibit"},"custom approval and note");
+        }
+        using(var grant=new PermissionEditor(child.Name,2,preset:"chromeRecovery"))
+        {
+            Show(grant);
+            capture(grant,"recovery");
+            Expect(grant.Read(2) is {Action:"grant",Mode:"chromeRecovery",Minutes:30},"recovery override");
+            Expect(Find<ComboBox>(grant).Single(c=>c.AccessibleName=="Allow for").Items.Count==4,"recovery offers no permanent choice");
+        }
+        using(var policyReview=new PolicyReview(device,policy,policy with {Computer=new(HardwareStatus:true,OpenSsh:false)}))
+        {
+            Show(policyReview);capture(policyReview,"policy-review");
+        }
+        using(var review=new ProgramReview(files))
+        {
+            Show(review);capture(review,"local-programs");
+            Find<Sections>(review).Single().SelectedIndex=1;Application.DoEvents();
+            Expect(!Find<Button>(review).Single(b=>b.Text=="Generate plan").Enabled,"no system action from fixture");
+            capture(review,"launch-review");
+        }
+        using(var report=new ActivityExplorer(files,device,child,today))
+        {
+            Show(report);
+            string[] names=["compare","visits","replies","events","pc-events"];
+            for(int i=0;i<names.Length;i++)
+            {
+                Find<ComboBox>(report).Single().SelectedIndex=i;
+                var deadline=DateTime.UtcNow.AddSeconds(4);
+                var list=Find<ListView>(report).Single();
+                while(list.Items.Count==0 && DateTime.UtcNow<deadline){Application.DoEvents();Thread.Yield();}
+                Expect(list.Items.Count>0,names[i]+" report");
+                list.Items[0].Selected=true;
+                Application.DoEvents();capture(report,"report-"+names[i]);
+            }
+        }
+        using var kids=new ChildPanel(true);
+        kids.SetSharing("signin");
+        var requests=new Wish[]{new("time","time","",now,now,0,"pending"),
+            new("site","site","library.example",now,now,0,"approved","Enjoy the space exhibit")};
+        var view=new ChildView(child.Name,false,"available",2700,"07:00","19:30",rule.WebMode,rule.Sites,[],rule.Apps!,
+            true,["blocks"],requests,90,rule.Controls,Grants:[new("site","library.example",now.AddMinutes(23))],
+            InternetApps:rule.Network,SiteLimits:rule.DomainLimits,AppSeconds:new(){{"mspaint",300}},SiteSeconds:new(){{"typing.com",900}});
+        Show(kids);
+        kids.Display(view);
+        Application.DoEvents();capture(kids,"my-time");
+        Hit(kids,"Internet for an app");
+        capture(kids,"ask-internet");
+        string? sent=null;
+        kids.Send+=(kind,_)=>sent=kind;
+        Find<TextBox>(kids).Single(t=>t.AccessibleName=="Site or program name").Text="learn";
+        Hit(kids,"Send request");
+        Expect(sent=="internet","child can request network permission without installing");
+        capture(kids,"my-requests");
+        Hit(kids,"History");
+        Expect(kids.Before==long.MaxValue,"initial page cursor");
+        kids.Display(view with {Archive=new([new(60,child.Id,"approved","site","library.example",now,"Enjoy the space exhibit")],60)});
+        Application.DoEvents();capture(kids,"my-history");
+        Hit(kids,"Older");Expect(kids.Before==60,"older history cursor");
+        Hit(kids,"Newer");Expect(kids.Before==long.MaxValue,"newer history cursor");
+        Hit(kids,"My access");
+        Expect(kids.Before==null,"close archive without losing the live dashboard");
+        Console.WriteLine("PASS calendar, parent replies, timed recovery, inventory, five reports and child history");
+    }
+}

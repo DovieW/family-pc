@@ -2,7 +2,7 @@ using FamilyPC;
 
 namespace FamilyCompanion;
 
-internal sealed class ChildPanel : Form
+internal sealed partial class ChildPanel : Form
 {
     private readonly TimeBanner banner = new();
     private readonly ChildList access = new("My access"), wishes = new("My requests");
@@ -14,10 +14,10 @@ internal sealed class ChildPanel : Form
     private readonly SoftButton accessTab = Tile("My access","check",true), requestsTab = Tile("My requests","message",true);
     private readonly SoftButton ask = new() { Primary=true, Text="Send request", Glyph="send", AutoSize=false, Dock=DockStyle.Fill };
     private readonly SoftButton remind = Tile("Remind a parent","message");
-    private readonly string[] kinds = ["time","site","app","install","usb"];
+    private readonly string[] kinds = ["time","site","app","install","usb","internet"];
     private readonly SoftButton[] choices = [
         Tile("15 more minutes","time"), Tile("Website","site"), Tile("App","app"),
-        Tile("Install","install"), Tile("USB drive","usb") ];
+        Tile("Install","install"), Tile("USB drive","usb"),Tile("Internet for an app","internet") ];
     private readonly Screen[] displays = Screen.AllScreens;
     private readonly ComboBox screenChoice = new() { DropDownStyle=ComboBoxStyle.DropDownList,Width=150,AccessibleName="Display to share" };
     private readonly Button share;
@@ -72,7 +72,9 @@ internal sealed class ChildPanel : Form
 
         var lists=Grid(1,46,0,43);
         left.Controls.Add(lists);
-        var tabs=Grid(2,0);
+        var tabs=Grid(3,0);
+        tabs.ColumnStyles[0].Width=33;tabs.ColumnStyles[1].Width=40;tabs.ColumnStyles[2].Width=27;
+        tabs.Controls.Add(archiveTab,2,0);
         tabs.Controls.Add(accessTab,0,0);
         tabs.Controls.Add(requestsTab,1,0);
         accessTab.Click+=(_,_)=>ShowRequests(false);
@@ -90,6 +92,7 @@ internal sealed class ChildPanel : Form
         reminder.Name="ReminderRow";
         footer.Controls.AddRange([note,reminder]);
         lists.Controls.Add(footer,0,2);
+        SetupArchive(footer,body);
         foreach(var label in new[]{note,hint,feedback,privacy,reminderNote})
         {
             label.ForeColor=Ui.Muted;
@@ -108,7 +111,7 @@ internal sealed class ChildPanel : Form
             else Feedback("Choose a pending request first.");
         };
 
-        var composer=Grid(2,39,45,45,45,45,49,0);
+        var composer=Grid(2,36,39,39,39,39,41,45,0);
         right.Controls.Add(composer);
         void Wide(System.Windows.Forms.Control control,int row)
         {
@@ -117,20 +120,21 @@ internal sealed class ChildPanel : Form
         }
         Wide(Ui.Text("Ask a parent",14,true),0);
         Wide(choices[0],1);
+        Wide(choices[5],4);
         for(int i=0;i<choices.Length;i++)
         {
             int index=i;
             choices[i].Click+=(_,_)=>Choose(index,true);
-            if(i>0) composer.Controls.Add(choices[i],(i-1)%2,2+(i-1)/2);
+            if(i is >0 and <5) composer.Controls.Add(choices[i],(i-1)%2,2+(i-1)/2);
         }
         var entry=new Panel{Dock=DockStyle.Fill,Margin=Padding.Empty};
         entry.Controls.AddRange([target,hint]);
         target.Dock=DockStyle.None;
         target.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         target.Bounds=new(4,9,entry.Width-8,28);
-        Wide(entry,4);
-        Wide(ask,5);
-        Wide(feedback,6);
+        Wide(entry,5);
+        Wide(ask,6);
+        Wide(feedback,7);
         ask.Click+=(_,_)=>Submit();
         target.KeyDown+=(_,e)=>{ if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Submit();} };
 
@@ -162,6 +166,8 @@ internal sealed class ChildPanel : Form
 
     private void ShowRequests(bool open)
     {
+        Before=null;pages.Clear();
+        archive.Visible=archiveTab.Active=older.Parent!.Visible=false;
         showingRequests=open;
         access.Visible=accessTab.Active=note.Visible=!open;
         wishes.Visible=requestsTab.Active=open;
@@ -200,12 +206,12 @@ internal sealed class ChildPanel : Form
         if (kind!=index) target.Clear();
         kind=index;
         for(int i=0;i<choices.Length;i++) choices[i].Active=i==kind && choices[i].Enabled;
-        bool typed=kind is 1 or 2 or 3 && choices[kind].Enabled;
+        bool typed=kind is 1 or 2 or 3 or 5 && choices[kind].Enabled;
         target.Visible=typed;
         hint.Visible=!typed;
         ask.Enabled=choices[kind].Enabled;
-        target.MaxLength=kind switch { 1=>253,2=>75,_=>60 };
-        target.PlaceholderText=kind switch {1=>"Website, like example.org",2=>"App name, like mspaint",_=>"Program name"};
+        target.MaxLength=kind switch { 1=>253,2 or 5=>75,_=>60 };
+        target.PlaceholderText=kind switch {1=>"Website, like example.org",2=>"App name, like mspaint",5=>"App name, like chrome",_=>"Program name"};
         hint.Text = !ready ? "Connecting to the PC…" : !ask.Enabled ? "New requests are off." :
             kind==0 ? "Add 15 minutes to today’s time." : "Use a removable drive for 15 minutes.";
         if (focus)
@@ -234,7 +240,10 @@ internal sealed class ChildPanel : Form
             : options.CanAsk("site") && options.CanAsk("app") ? "Double-click a site or app to ask about it."
             : "Choose an available request on the right.";
         privacy.Text=options.Activity
-            ? "Your family can see time and app names. History stays on this PC. Live View never records."
+            ? options.WebHistory
+                ? options.FullHistory?"Your family can see time, apps, websites, URLs and page titles. History stays on this PC."
+                    :"Your family can see time, apps and active websites. History stays on this PC."
+                : "Your family can see time and app names. History stays on this PC. Live View never records."
             : "Activity tracking is off. Previous history stays on this PC. Live View never records.";
         UpdateReminder();
     }
@@ -314,6 +323,8 @@ internal sealed class ChildPanel : Form
             _=>!limited ? "No daily limit" : minutes>=60 ? $"{minutes/60}h {minutes%60:00}m left" : $"{minutes} min left"
         };
         string hours=options.Hours ? TimeOfDay(view.Start)+" – "+TimeOfDay(view.End) : "No set hours";
+        if(options.Hours && !string.IsNullOrEmpty(view.HoursToday))hours=view.HoursToday;
+        if(view.Reason=="schedule" && view.NextHours!=null)hours="Next opening · "+view.NextHours;
         string detail=hours+(limited ? $"    ·    {view.Budget} min today" : "")+
             (options.IdleLockMinutes>0 ? $"    ·    Locks after {options.IdleLockMinutes} min away" : "");
         banner.Set("Hi, "+view.Name+"!",title,detail,view.Enforce ? "Family rules on" : "Preview only",
@@ -325,22 +336,50 @@ internal sealed class ChildPanel : Form
                 options.Websites ? "Filtered" : "Off"),
             new("storage","usb","USB drives","Removable storage",view.StorageBlocked ? "Blocked" : "Allowed",view.StorageBlocked)
         ];
+        var now=DateTimeOffset.UtcNow;
+        string Left(DateTimeOffset until)=>Ui.Minutes(Math.Max(0,(int)(until-now).TotalSeconds))+" left";
+        foreach(var grant in (view.Grants??[]).Where(g=>g.Until>now).OrderBy(g=>g.Until))
+        {
+            string permission=grant.Kind switch
+            {
+                "site"=>grant.Target,"app"=>Ui.AppName(grant.Target),"internet"=>"Internet · "+Ui.AppName(grant.Target),
+                "hours"=>"Outside hours","chromeRecovery"=>"Chrome recovery",_=>"Dashboard recovery"
+            };
+            rows.Add(new(grant.Kind+":"+grant.Target,grant.Kind,permission,"Until "+grant.Until.LocalDateTime.ToString("t"),Left(grant.Until)));
+        }
+        if(view.StorageUntil>now)rows.Add(new("usb","usb","USB access","Until "+view.StorageUntil.Value.LocalDateTime.ToString("t"),Left(view.StorageUntil.Value)));
+        if(options.InternetControl)
+        {
+            rows.Add(new("network","internet","Internet access","Only approved programs can go online","Limited"));
+            foreach(string name in view.InternetApps??[])
+                rows.Add(new("internet:"+name,"internet",Ui.AppName(name),"Internet list","Listed"));
+        }
         if (options.Activity && options.AppLimits)
             foreach (var (app,limit) in view.Apps)
             {
                 bool blocked=view.Restricted.Contains(app) || limit==0;
-                rows.Add(new("app:"+app,"app",Ui.AppName(app),"App",blocked ? "Unavailable" : limit+" min daily",blocked));
+                int left=Math.Max(0,limit*60-(view.AppSeconds?.GetValueOrDefault(app)??0));
+                rows.Add(new("app:"+app,"app",Ui.AppName(app),"App · "+limit+" min daily",blocked||left==0 ? "Unavailable" : Ui.Minutes(left)+" left",blocked||left==0));
             }
         if (options.Websites)
         {
+            if(options.Activity && options.WebHistory && options.SiteLimits)
+                foreach(var (site,limit) in view.SiteLimits??[])
+                {
+                    long used=view.SiteSeconds?.Where(x=>Rule.MatchesDomain(x.Key,site)).Sum(x=>(long)x.Value)??0;
+                    int left=(int)Math.Max(0,limit*60-used);
+                    rows.Add(new("limit:"+site,"site",site,"Website · "+limit+" min daily",Ui.Minutes(left)+" left",left==0));
+                }
             rows.AddRange(view.Approved.Select(s=>new ChildRow("site:"+s,"site",s,"Website","Allowed")));
             rows.AddRange(view.Blocked.Select(s=>new ChildRow("site:"+s,"site",s,"Website","Blocked",true)));
         }
+        if (options.BlockGuest)rows.Add(new("guest","lock","Guest mode","Chrome guest profiles","Blocked",true));
         if (options.BlockIncognito) rows.Add(new("private","lock","Incognito","Private windows in Chrome","Blocked",true));
         access.ShowRows(rows);
+        ShowArchive(view.Archive);
 
         var requests=view.Requests.Select(w=>new ChildRow(w.Id,w.Kind,w.Description(),
-            w.Updated.LocalDateTime.ToString("g")+(w.Reminders>0 ? "  ·  "+w.Reminders+(w.Reminders==1 ? " reminder" : " reminders") : ""),
+            !string.IsNullOrEmpty(w.Note)?"Reply · "+w.Note:w.Updated.LocalDateTime.ToString("g")+(w.Reminders>0 ? "  ·  "+w.Reminders+(w.Reminders==1 ? " reminder" : " reminders") : ""),
             w.Status switch {"approved"=>"Approved","pending"=>"Pending","declined"=>"Declined",_=>"Adult needed"},
             w.Status!="approved",w.Updated.AddMinutes(15))).ToList();
         if (requests.Count==0) requests.Add(new("empty","message","No requests yet","Your replies will appear here.",""));

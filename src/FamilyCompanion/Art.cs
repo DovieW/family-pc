@@ -47,7 +47,7 @@ internal static class Art
         }
         switch (kind)
         {
-            case "site": case "web":
+            case "internet": case "site": case "web":
                 g.DrawEllipse(p,2,2,20,20); g.DrawEllipse(p,8,2,8,20); g.DrawLine(p,2,12,22,12); break;
             case "app":
                 Box(3,3,7,7); Box(14,3,7,7); Box(3,14,7,7); Box(14,14,7,7); break;

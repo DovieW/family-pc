@@ -1,11 +1,10 @@
 using FamilyPC;
-using Microsoft.Win32;
 using System.Diagnostics;
 using Controller = FamilyPC.Control;
 
 namespace FamilyCompanion;
 
-internal sealed class AdminPanel : Form
+internal sealed partial class AdminPanel : Form
 {
     private readonly Files files;
     private readonly Device device;
@@ -21,10 +20,13 @@ internal sealed class AdminPanel : Form
     private readonly Label appStatus = Ui.Text("",9);
     private readonly ListView requests = Ui.List(("Child",115),("Request",300),("Status",120),("Updated",165),("Reminders",95));
     private readonly ListView current = Ui.List(("Account",160),("State",120),("App",175),("Used",100),("Left",100),("Access",115),("Requests",90));
-    private readonly ListView sites = Ui.List(("Website",380),("Access",180));
-    private readonly ListView apps = Ui.List(("Program",360),("Limit",160),("Active today",180));
+    private readonly ListView sites = Ui.List(("Website",320),("Access",172),("Daily limit",150),("Today",140));
+    private readonly ListView apps = Ui.List(("Program",290),("Limit",155),("Active today",150),("Internet list",160));
     private readonly ListView history = Ui.List(("Application",330),("Time",140));
-    private readonly ListView programs = Ui.List(("Installed program",350),("Publisher",270),("Version",180));
+    private readonly ListView programs = Ui.List(("Program",260),("Publisher or file",260),("Version or time",152),("Source",142));
+    private readonly TextBox programSearch=new(){Width=220,AccessibleName="Find programs",PlaceholderText="Program or publisher"};
+    private readonly Label inventoryStatus=Ui.Text("",9);
+    private readonly NumericUpDown siteMinutes=new(){Minimum=1,Maximum=1440,Value=30,Width=76,AccessibleName="Daily website minutes"};
     private readonly ListView health = Ui.List(("Check",215),("Result",600));
     private readonly DateTimePicker day = new() { Format=DateTimePickerFormat.Short, Width=155, AccessibleName="Activity date" };
     private readonly TextBox domain = new() { Width=235, PlaceholderText="example.org", AccessibleName="Domain" };
@@ -59,7 +61,8 @@ internal sealed class AdminPanel : Form
         extra30=Ui.Button("+30 min",()=>Apply("bonus",30));
         var live = Ui.Stack(1,allowance,current, Ui.Row(pause,extra15,extra30,
             Ui.Button("Reset extra time",()=>Apply("resetBonus")),
-            Ui.Button("Edit schedule",EditHours)),Ui.Row(usb,Ui.Button("Allow storage for 15 min",()=>Apply("usb",15)),sharing),
+            Ui.Button("Default hours",EditHours),Ui.Button("Weekly hours & dates",ScheduleDays)),Ui.Row(usb,sharing,
+            Ui.Button("Give access",()=>Permission()),Ui.Button("Temporary access",ActivePermissions),Ui.Button("Protection",Protection)),
             Ui.Text("These actions apply to the selected child. Reconnect a drive after changing USB access.",9));
         current.SelectedIndexChanged += (_,_) =>
         {
@@ -67,25 +70,33 @@ internal sealed class AdminPanel : Form
                 people.SelectedIndex=Array.FindIndex(device.Children,c=>c.Id==id);
         };
         var wishes = Ui.Stack(0,requests,Ui.Row(Ui.Button("Approve",()=>Decide(true),true),
-            Ui.Button("Decline",()=>Decide(false))),Ui.Text("Requests from all children. An approved installation still requires an adult to install the program.",9));
+            Ui.Button("Decline",()=>Decide(false)),Ui.Button("Request history",()=>Explore(2))),Ui.Text("Requests from all children. An approved installation still requires an adult to install the program.",9));
         var browsing = Ui.Stack(1,Ui.Row(web,webStatus),sites,Ui.Row(domain,Ui.Button("Approve",()=>Apply("addSite",site:domain.Text),true),
             Ui.Button("Block",()=>Apply("blockSite",site:domain.Text)),Ui.Button("Remove rule",()=>
             {
                 if (Ui.Selected(sites) is { } site) Apply(selected!.Sites.Contains(site) ? "removeSite":"unblockSite",site:site);
-            })));
-        sites.SelectedIndexChanged+=(_,_)=>{ if (Ui.Selected(sites) is { } site) domain.Text=site; };
+            })),Ui.Row(siteMinutes,Ui.Text("min"),Ui.Button("Set daily limit",()=>Apply("siteLimit",(int)siteMinutes.Value,site:domain.Text)),
+                Ui.Button("Remove limit",()=>Apply("siteLimit",site:domain.Text)),Ui.Button("Allow for a while",()=>Permission("site",domain.Text))));
+        sites.SelectedIndexChanged+=(_,_)=>{ if (Ui.Selected(sites) is { } site) {domain.Text=site;siteMinutes.Value=selected?.DomainLimits.GetValueOrDefault(site,30)??30;} };
         var limits = Ui.Stack(0,apps,Ui.Row(app,minutes,Ui.Text("min"),Ui.Button("Limit",()=>Apply("app",(int)minutes.Value,program:app.Text)),
             Ui.Button("Block",()=>Apply("app",0,program:app.Text)),Ui.Button("Allow",()=>Apply("app",program:app.Text))),
-            appStatus);
+            Ui.Row(Ui.Button("Approve internet",()=>Internet(true)),Ui.Button("Remove internet",()=>Internet(false)),
+                Ui.Button("Timed internet",()=>Permission("internet",app.Text)),Ui.Button("Timed app access",()=>Permission("app",app.Text))),appStatus);
         apps.SelectedIndexChanged+=(_,_)=>{ if (Ui.Selected(apps) is { } name) app.Text=name; };
-        var days = Ui.Stack(1,Ui.Row(day,Ui.Button("Show activity",RefreshData)),history);
-        var inventory = Ui.Stack(0,programs, Ui.Row(Ui.Button("Refresh inventory",Inventory),
-            Ui.Button("Windows installed apps",()=>Start("ms-settings:appsfeatures")),
-            Ui.Button("Application control",()=>Start("secpol.msc"))),
-            Ui.Text("Machine-wide uninstall registrations only. Per-user apps and portable programs may be absent.",9));
+        var days = Ui.Stack(1,Ui.Row(day,Ui.Button("Compare dates",()=>Explore(0)),Ui.Button("Visited pages",()=>Explore(1)),
+            Ui.Button("All events",()=>Explore(3))),history);
+        var inventory = Ui.Stack(1,Ui.Row(programSearch,Ui.Button("Refresh",Inventory),Ui.Button("Edit limits",()=>
+            {
+                var choice=Ui.Selected(programs);
+                if(choice?.StartsWith("app:",StringComparison.Ordinal)!=true){feedback.Text="Select an executable name first.";return;}
+                tabs.SelectedIndex=3;app.Text=choice[4..];
+            })),programs, Ui.Row(Ui.Button("Local Windows setup",()=>Dialog(()=>new ProgramReview(files)),true),
+                Ui.Button("Windows installed apps",()=>Start("ms-settings:appsfeatures")),
+                Ui.Button("Application control",()=>Start("secpol.msc"))),inventoryStatus);
+        programSearch.TextChanged+=(_,_)=>Inventory();
         var diagnostics = Ui.Stack(0,health,Ui.Row(Ui.Button("Refresh",RefreshData),
             Ui.Button("Pair a phone",Pair),Ui.Button("Windows services",()=>Start("services.msc")),
-            Ui.Button("Event log",()=>Start("eventvwr.msc"))),
+            Ui.Button("Event log",()=>Start("eventvwr.msc")),Ui.Button("Health history",()=>Explore(4))),
             Ui.Row(Ui.Button("Export settings",()=>SettingsFile(true)),Ui.Button("Review settings file",()=>SettingsFile(false)),
                 Ui.Text("Private JSON for all profiles. No activity or pairing data.",9)));
         tabs.AddPages([Ui.Page("Today",live),Ui.Page("Requests",wishes),Ui.Page("Websites",browsing),
@@ -111,7 +122,7 @@ internal sealed class AdminPanel : Form
         var window=Ui.Stack(2,heading,state,tabs,feedback);
         window.Padding=new Padding(22,10,22,6);
         Controls.Add(window);
-        people.SelectedIndexChanged+=(_,_)=>{ domain.Clear(); app.Clear(); RefreshData(); };
+        people.SelectedIndexChanged+=(_,_)=>{ domain.Clear(); app.Clear(); RefreshData();if(tabs.SelectedIndex==5)Inventory(); };
         tabs.SelectedIndexChanged+=(_,_)=>{ if (tabs.SelectedIndex==5) Inventory(); RefreshData(); };
         day.ValueChanged+=(_,_)=>RefreshData();
         refresh.Tick+=(_,_)=>RefreshData();
@@ -201,8 +212,7 @@ internal sealed class AdminPanel : Form
         people.SelectedIndex=who;
         var wish = files.History.Requests(Id,selected?.Answers).FirstOrDefault(w=>w.Id==pieces[1] && w.Status=="pending");
         if (wish == null) { feedback.Text="Already answered."; return; }
-        if (Confirm((allow ? "Approve" : "Decline")+" this request?\n"+wish.Description()))
-            Apply(allow?"approve":"decline",request:wish.Id);
+        Dialog(()=>new PermissionEditor(people.Text,revision,wish,allow),f=>((PermissionEditor)f).Result);
     }
 
     private void Apply(string action, int? amount=null, bool? paused=null,string? site=null,string? program=null,
@@ -244,27 +254,6 @@ internal sealed class AdminPanel : Form
         finally { refresh.Start(); }
     }
 
-    private void Inventory()
-    {
-        var rows = new List<(string,string[])>();
-        foreach (var key in new[]{@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"})
-        {
-            using var root = Registry.LocalMachine.OpenSubKey(key);
-            if (root==null) continue;
-            foreach (string name in root.GetSubKeyNames())
-            {
-                try
-                {
-                    using var entry = root.OpenSubKey(name);
-                    if (entry?.GetValue("DisplayName") is not string title || entry.GetValue("SystemComponent") is 1) continue;
-                    rows.Add((key+name,[title,entry.GetValue("Publisher") as string ?? "",entry.GetValue("DisplayVersion") as string ?? ""]));
-                }
-                catch (UnauthorizedAccessException) { }
-            }
-        }
-        Ui.Rows(programs,rows.OrderBy(r=>r.Item2[0]));
-    }
-
     private void RefreshData()
     {
         try
@@ -292,7 +281,7 @@ internal sealed class AdminPanel : Form
             tabs.Pages[1].Text=$"Requests ({total})";
             Ui.Rows(requests,inbox.Select(x=>(x.Child.Id+":"+x.Wish.Id,new[]{x.Child.Name,x.Wish.Description(),char.ToUpperInvariant(x.Wish.Status[0])+x.Wish.Status[1..],
                 x.Wish.Updated.LocalDateTime.ToString("g"),x.Wish.Reminders.ToString()})));
-            var time = selected.At(local,usage.Seconds(Id,today));
+            var time = selected.At(local,usage.Seconds(Id,today),now);
             var options=selected.Controls;
             webStatus.Text=options.Websites ? "Chrome and Edge  ·  " +
                 (options.BlockIncognito ? "Chrome Incognito blocked" : "Incognito restriction off")
@@ -304,7 +293,7 @@ internal sealed class AdminPanel : Form
             extra15.Enabled=extra30.Enabled=limited;
             var activeApp=fresh && options.Activity && !string.IsNullOrEmpty(active?.App) ? "  ·  "+Ui.AppName(active.App) : "";
             var summary=options.Activity ? Ui.Minutes(usage.Seconds(Id,today))+" used today" : "Recording is off";
-            var hours=options.Hours ? time.Plan.Start+" – "+time.Plan.End : "Schedule off";
+            var hours=options.Hours ? selected.Day(today).Describe() : "Schedule off";
             var left=limited ? Ui.Minutes(time.Remaining)+" left" : "No daily limit";
             allowance.Set(people.Text + activeApp,left,summary+"   ·   "+hours,Reason(time.Reason),
                 limited ? Math.Clamp(100*time.Remaining/Math.Max(1,time.Budget*60),0,100) : -1);
@@ -317,7 +306,7 @@ internal sealed class AdminPanel : Form
                 Ui.Rows(current,device.Children.Select(c=>
                 {
                     int used=usage.Seconds(c.Id,today);
-                    var decision=policy.Rules[c.Id].At(local,used);
+                    var decision=policy.Rules[c.Id].At(local,used,now);
                     var live=fresh?usage.Now.GetValueOrDefault(c.Id):null;
                     var settings=policy.Rules[c.Id].Controls;
                     string status=live?.State switch { "active"=>"Active","idle"=>"Idle","away"=>"Away","locked"=>"Locked",_=>"Unknown" };
@@ -326,13 +315,19 @@ internal sealed class AdminPanel : Form
                         inbox.Count(x=>x.Child.Id==c.Id && x.Wish.Status=="pending").ToString()});
                 }));
             if (tabs.SelectedIndex==2)
-                Ui.Rows(sites,selected.Sites.Select(s=>(s,new[]{s,"Approved"})).Concat((selected.BlockedSites??[]).Select(s=>(s,new[]{s,"Blocked"}))));
+            {
+                var measured=files.History.WebsiteSeconds(Id,today);
+                Ui.Rows(sites,selected.Sites.Union(selected.BlockedSites??[]).Union(selected.DomainLimits.Keys).Union(measured.Keys)
+                    .Order().Select(s=>(s,new[]{s,selected.Sites.Contains(s)?"Approved":selected.BlockedSites?.Contains(s)==true?"Blocked":"Default",
+                        selected.DomainLimits.TryGetValue(s,out var cap)?cap+" min":"—",
+                        Ui.Minutes(measured.Where(p=>Rule.MatchesDomain(p.Key,s)).Sum(p=>p.Value))})));
+            }
             if (tabs.SelectedIndex==3)
             {
                 var activity=files.History.Day(Id,today).Apps.ToDictionary(a=>a.App,a=>a.Seconds);
                 var limits=selected.Apps??[];
-                Ui.Rows(apps,limits.Keys.Union(activity.Keys).Where(a=>a!="").Order().Select(a=>
-                    (a,new[]{a,limits.TryGetValue(a,out int n)?n==0?"Blocked":n+" min":"Allowed",Ui.Minutes(activity.GetValueOrDefault(a))})));
+                Ui.Rows(apps,limits.Keys.Union(activity.Keys).Union(selected.Network).Where(a=>a!="").Order().Select(a=>
+                    (a,new[]{a,limits.TryGetValue(a,out int n)?n==0?"Blocked":n+" min":"Allowed",Ui.Minutes(activity.GetValueOrDefault(a)),selected.Network.Contains(a)?"Listed":"—"})));
             }
             if (tabs.SelectedIndex==4)
                 Ui.Rows(history,files.History.Day(Id,DateOnly.FromDateTime(day.Value)).Apps.Select(a=>
@@ -350,6 +345,12 @@ internal sealed class AdminPanel : Form
                 Add("Storage policy",fresh ? active?.Storage ?? "Unknown":"Stale");
                 Add("App companion",!options.Activity ? "Activity tracking off" :
                     fresh && active?.Companion==true ? "Reporting":"No current connection");
+                if(fresh && active?.Coverage is {} coverage)
+                {
+                    Add("Launch controls",coverage.Launch.State+" · "+coverage.Launch.Detail);
+                    Add("Internet controls",coverage.Internet.State+" · "+coverage.Internet.Detail);
+                    Add("Chrome activity",coverage.Chrome.State+" · "+coverage.Chrome.Detail);
+                }
                 Add("Last issue",active?.Warning??"None reported");
                 Add("Database",files.PathOf("reports/family.db"));
                 Add("Activity retention","Permanent on this PC");

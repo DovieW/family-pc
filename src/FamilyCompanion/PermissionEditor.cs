@@ -1,0 +1,108 @@
+using FamilyPC;
+
+namespace FamilyCompanion;
+
+internal sealed class PermissionEditor : Form
+{
+    private readonly ComboBox kind=Pick("Permission",245),duration=Pick("Allow for",195);
+    private readonly TextBox target=new(){AccessibleName="Website or program",Width=264,MaxLength=253};
+    private readonly TextBox note=new(){AccessibleName="Parent reply",PlaceholderText="Optional reply to this request",MaxLength=200,Dock=DockStyle.Top};
+    private readonly NumericUpDown minutes=new(){Minimum=1,Maximum=1440,Value=45,Width=85,AccessibleName="Custom minutes"};
+    private readonly Label explanation=Ui.Text("",10),why=Ui.Text("",9);
+    private readonly string[] keys;
+    private readonly Wish? request;
+    private readonly bool accept;
+    private readonly List<string> choices=[];
+    internal Change? Result {get;private set;}
+
+    private static ComboBox Pick(string name,int width)=>new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=width,AccessibleName=name};
+    internal static string Caption(string mode)=>mode switch
+    {
+        "site"=>"Website","app"=>"App access","internet"=>"Internet for a program","time"=>"Extra time",
+        "hours"=>"Outside scheduled hours","usb"=>"USB drives","chromeRecovery"=>"Chrome recovery",
+        "companionRecovery"=>"Dashboard recovery","install"=>"Program installation",_=>mode
+    };
+
+    public PermissionEditor(string name,int revision,Wish? wish=null,bool approve=true,string? preset=null,string value="")
+    {
+        request=wish;
+        accept=approve;
+        Ui.Window(this,"Family PC · Permission",new(670,390));
+        MinimumSize=new(625,400);
+        string heading=wish==null?"Give access to "+name:(approve?"Approve for ":"Decline for ")+name;
+        keys=wish==null?["site","app","internet","hours","usb","chromeRecovery","companionRecovery"]:[wish.Kind];
+        kind.Items.AddRange(keys.Select(Caption).ToArray());
+        kind.Enabled=wish==null;
+        kind.SelectedIndexChanged+=(_,_)=>{target.Clear();Render();};
+        duration.SelectedIndexChanged+=(_,_)=>minutes.Visible=duration.SelectedIndex>=0 && choices[duration.SelectedIndex]=="custom";
+        kind.SelectedIndex=Math.Max(0,Array.IndexOf(keys,preset));
+        target.Text=wish?.Target??value;
+        note.Visible=wish!=null;
+        explanation.MaximumSize=new(590,0);
+        why.MaximumSize=new(590,0);
+        why.ForeColor=Ui.Muted;
+        var cancel=Ui.Button("Cancel",()=>DialogResult=DialogResult.Cancel);
+        var save=Ui.Button(wish==null?"Save access":approve?"Approve request":"Decline request",()=>
+        {
+            try {Result=Read(revision);DialogResult=DialogResult.OK;}
+            catch(InvalidDataException error){why.ForeColor=Ui.Rust;why.Text=error.Message;}
+        },true);
+        CancelButton=cancel;AcceptButton=save;
+        var body=Ui.Stack(6,Ui.Text(heading,17,true),explanation,Ui.Row(kind,target),Ui.Row(duration,minutes),
+            note,why,new Panel(),Ui.Row(save,cancel));
+        body.Padding=new(22);
+        Controls.Add(body);
+    }
+
+    private void Render()
+    {
+        string mode=keys[kind.SelectedIndex];
+        bool recovery=mode.EndsWith("Recovery",StringComparison.Ordinal);
+        target.Visible=request==null && mode is "site" or "app" or "internet";
+        target.PlaceholderText=mode=="site"?"Website, like example.org":"Program name, like chrome";
+        choices.Clear();duration.Items.Clear();
+        void Add(string value,string title){choices.Add(value);duration.Items.Add(title);}
+        Add("15","15 minutes");Add("30","30 minutes");Add("60","1 hour");
+        if(mode!="time")
+        {
+            Add("custom","Custom minutes");
+            if(!recovery)Add("today","Until midnight");
+            if(mode is "site" or "app" or "internet" or "usb")Add("permanent","Always allow");
+        }
+        minutes.Maximum=recovery?60:1440;
+        duration.SelectedIndex=mode is "time" or "usb"?0:1;
+        duration.Visible=accept && mode!="install";
+        explanation.Text=request?.Description()??"Choose one exception. Timed permissions expire automatically.";
+        why.Text=!accept?"Your reply will appear in My requests.":mode switch
+        {
+            "install"=>"An adult must still review and run the installer on the PC.",
+            "internet"=>"Only a locally reviewed executable can receive internet access.",
+            "app"=>"Internet access is a separate decision.",
+            "hours"=>"Daily limits and manual pauses still apply.",
+            "site"=>"Enter a domain. Saved website rules return after a temporary approval.",
+            "usb"=>"Windows may require reconnecting the drive.",
+            "time"=>"Extra time expires at midnight on the PC.",
+            _=>"Use only while repairing the connection. The usual check returns within an hour."
+        };
+    }
+
+    internal Change Read(int revision)
+    {
+        string selection=choices[duration.SelectedIndex];
+        string mode=keys[kind.SelectedIndex];
+        int? length=selection=="custom"?(int)minutes.Value:int.TryParse(selection,out var n)?n:null;
+        string? period=length==null?selection:"minutes";
+        if(request!=null)
+            return new(revision,accept?"approve":"decline",RequestId:request.Id,
+                Minutes:accept?length:null,Duration:accept?period:null,Note:note.Text.Trim() is ""?null:note.Text.Trim());
+        if(mode=="usb")return period=="permanent"?new(revision,"usb",Paused:false):new(revision,"usb",Minutes:length,Duration:period);
+        string key=Grant.Normalize(mode,mode is "app" or "internet" or "site"?target.Text:"");
+        if(period=="permanent")return mode switch
+        {
+            "site"=>new(revision,"addSite",Site:key),
+            "app"=>new(revision,"app",App:key),
+            _=>new(revision,"internet",Paused:false,App:key)
+        };
+        return new(revision,"grant",Minutes:length,Mode:mode,Key:key,Duration:period);
+    }
+}

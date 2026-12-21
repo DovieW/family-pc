@@ -46,6 +46,7 @@ internal static class Screens
                 Render(options,computer?"pc-options-small":"child-options-small");
             }
             ControlsChecks.Run(view,files);
+            ViewsChecks.Run(files,Render);
             Render(parent,"parent");
             Render(kids,"child");
             using var visit=new CancellationTokenSource();

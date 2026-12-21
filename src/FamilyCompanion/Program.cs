@@ -62,6 +62,7 @@ internal sealed class Companion : ApplicationContext
         var manifest = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             "FamilyPC", "chrome", sid + ".json");
         dashboard = new ChildPanel(File.Exists(manifest));
+        dashboard.PageChanged += async ()=>await Poll();
         dashboard.Send += async (kind,value) => await Poll(kind,value);
         icon = new NotifyIcon { Icon = Ui.Logo, Text = "Family PC · Connecting", Visible = true };
         icon.Click += async (_,_) => { dashboard.Show(); dashboard.Activate(); await Poll(); };
@@ -129,7 +130,7 @@ internal sealed class Companion : ApplicationContext
             timeout.CancelAfter(TimeSpan.FromSeconds(4));
             await using var link = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
             await link.ConnectAsync(1500,timeout.Token);
-            var request = new ChildMessage(label, kind, value, dashboard.Visible, dashboard.ShareReady,playing,ChromeOpen:chromeOpen);
+            var request = new ChildMessage(label, kind, value, dashboard.Visible, dashboard.ShareReady,playing,Before:dashboard.Before,ChromeOpen:chromeOpen);
             await link.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request)+"\n"),timeout.Token);
             using var reader = new StreamReader(link);
             string raw = await reader.ReadLineAsync(timeout.Token) ?? throw new IOException();
@@ -140,7 +141,7 @@ internal sealed class Companion : ApplicationContext
             icon.Text = "Family PC · " + (!tracking ? "Tracking off" : !reply.Limited ? "No daily limit" :
                 (int)Math.Ceiling(reply.Remaining/60.0) + " minutes left today");
             dashboard.SetSharing(reply.ShareMode);
-            if (reply.Panel != null) dashboard.Display(reply.Panel);
+            if (reply.Panel != null) dashboard.Display(request.Before==dashboard.Before?reply.Panel:reply.Panel with {Archive=null});
             if (reply.Feedback != null) dashboard.Feedback(reply.Feedback);
             if (reply.Feedback == History.RequestSent) dashboard.Sent(kind,value);
             if (kind == null) RefreshRelease();
