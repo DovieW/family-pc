@@ -9,6 +9,12 @@ if(args is ["--wfp-rehearsal"])
     return;
 }
 
+if (args is ["--shared-clocks"])
+{
+    SharedClocks.Run();
+    return;
+}
+
 if (args is ["--endurance",var hours])
 {
     Endurance.Run(int.Parse(hours,System.Globalization.CultureInfo.InvariantCulture));
@@ -234,6 +240,7 @@ try
     FamilyChecks.Run(dir.FullName,Check);
     FamilyBoundaryChecks.Run(dir.FullName,Check);
     FamilyTimingChecks.Run(dir.FullName,Check);
+    if(!mutant)SharedClocks.Run();
     EdgeChecks.Run(dir.FullName,Check);
     BrowserActivityChecks.Run(dir.FullName,Check);
     BrowserBudgetChecks.Run(dir.FullName,Check);
