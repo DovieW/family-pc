@@ -1,6 +1,6 @@
 # Only the test subtree and a disposable directory are modified.
 $ErrorActionPreference = 'Stop'
-foreach ($file in 'Application-Control.ps1','Policy.ps1','Chrome.ps1','Common.ps1','Set-ChromeExtension.ps1','Restore-Browsers.ps1','Inspect-PC.ps1') {
+foreach ($file in 'Backup.ps1','Application-Control.ps1','Policy.ps1','Chrome.ps1','Common.ps1','Set-ChromeExtension.ps1','Restore-Browsers.ps1','Inspect-PC.ps1') {
     $parseErrors = $null
     [void][Management.Automation.Language.Parser]::ParseFile(
         (Resolve-Path "$PSScriptRoot/../ops/$file").Path, [ref]$null, [ref]$parseErrors)

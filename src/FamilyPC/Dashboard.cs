@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Cryptography.X509Certificates;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 namespace FamilyPC;
@@ -35,6 +34,7 @@ public static class Dashboard
                 l.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
             });
         });
+        var certificates=demo?null:new DashboardCertificate(files,device.Host);
         builder.WebHost.ConfigureKestrel(k =>
         {
             k.AddServerHeader = false;
@@ -42,14 +42,12 @@ public static class Dashboard
             if (demo) k.Listen(IPAddress.Loopback, port);
             else
             {
-                var cert = X509CertificateLoader.LoadPkcs12FromFile(files.PathOf("server.pfx"), null,
-                    OperatingSystem.IsWindows() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet);
-                Guard.That(cert.HasPrivateKey && cert.MatchesHostname(device.Host) &&
-                    cert.NotAfter > DateTime.Now && cert.NotBefore <= DateTime.Now, "Check the LAN certificate and name.");
-                k.Listen(address, port, endpoint => endpoint.UseHttps(cert));
+                k.Listen(address,port,endpoint=>endpoint.UseHttps(tls=>
+                    tls.ServerCertificateSelector=(_,_)=>certificates!.Select(DateTimeOffset.UtcNow)));
             }
         });
         var app = builder.Build();
+        if(certificates!=null)app.Lifetime.ApplicationStopped.Register(certificates.Dispose);
         string origin = demo ? $"http://127.0.0.1:{port}" : $"https://{device.Host}:{port}";
         const string CookieName = "__Host-family-pc";
         long lastActivity = 0;

@@ -74,6 +74,8 @@ internal static class Health
             return "Separate administrator selected";
         });
         Read("Family PC",()=> "v"+typeof(Health).Assembly.GetName().Version!.ToString(3));
+        if(options.Backups)Read("Local backup",()=>Backups.Summary(files,DateTimeOffset.UtcNow));
+        Read("Local HTTPS",()=>LocalCertificate.Health(files,DateTimeOffset.UtcNow));
         Read("Family PC dashboard",()=>Service("FamilyPC"));
         Read("Family PC worker",()=>Service("FamilyPCWorker"));
         Read("Child dashboard",ReadOnlyChecks.CompanionStartup);

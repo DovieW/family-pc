@@ -4,6 +4,11 @@ using FamilyPC;
 var action = args.FirstOrDefault();
 if (action?.StartsWith("chrome-extension://", StringComparison.Ordinal) == true)
     return await ChromeHost.MainAsync(args);
+if (action=="backup")
+{
+    if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
+    return LocalCare.Command(args);
+}
 if (action is "export-settings" or "check-settings" or "apply-settings")
     return SettingsCommand.Run(args, Console.Out, Console.Error);
 if (args is ["release-key",var folder,var repository])
@@ -56,6 +61,8 @@ if (action == "health")
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(Health.Inspect(files)));
     return 0;
 }
+if(action=="worker" && OperatingSystem.IsWindows() && File.Exists(files.PathOf("private/restore.json")))
+    new Backups(files,LocalVault.Open(files)).Resume();
 var device = files.LoadDevice();
 _ = files.LoadPolicy(device);
 if (action == "quiet")
@@ -93,11 +100,13 @@ if (action == "worker")
     host.Services.AddWindowsService(o => o.ServiceName = "FamilyPCWorker");
     host.Services.AddSingleton(files);
     host.Services.AddSingleton(device);
+    host.Services.AddSingleton(LocalVault.Open(files));
     host.Services.AddSingleton<CompanionLink>();
     host.Services.AddHostedService(sp => OperatingSystem.IsWindows() ? sp.GetRequiredService<CompanionLink>() : throw new PlatformNotSupportedException());
     host.Services.AddSingleton<AccessEngine>();
     host.Services.AddHostedService(sp=>OperatingSystem.IsWindows()?sp.GetRequiredService<AccessEngine>():throw new PlatformNotSupportedException());
     host.Services.AddHostedService<Worker>();
+    host.Services.AddHostedService<LocalCare>();
     host.Services.AddHostedService<RefreshSupervisor>();
     await host.Build().RunAsync();
     return 0;
