@@ -8,13 +8,14 @@ namespace FamilyPC;
 internal sealed record BackupInfo(string Id,DateTimeOffset At,long Bytes,int Revision);
 internal sealed record BackupStatus(BackupInfo? Verified,DateTimeOffset Attempt,string State,int Count);
 internal sealed record SnapshotHeader(BackupInfo Info,FamilySettings Settings,Dictionary<string,string> Accounts);
-internal sealed class Backups(Files files,LocalVault vault)
+internal sealed class Backups(Files files,LocalVault vault,Func<long>? freeBytes=null)
 {
     private const int Chunk=1024*1024;
     private const string Stamp="yyyyMMdd-HHmmss";
     private string Folder=>vault.PathOf("backups");
     private string Database=>files.PathOf("reports/family.db");
     private string Status=>files.PathOf("backup-status.json");
+    private long Available=>freeBytes?.Invoke()??HistorySpace.Available(Database);
 
     private string PathFor(string id)
     {
@@ -39,6 +40,7 @@ internal sealed class Backups(Files files,LocalVault vault)
             device.Children.All(c=>header.Accounts.GetValueOrDefault(c.Id)==c.Sid),"Snapshot enrollment differs from this PC.");
         _=header.Settings.Merge(Blank(device),device);
         if(destination==null)return header;
+        HistorySpace.Ensure(Available,header.Info.Bytes,1);
         using(var output=new FileStream(destination,FileMode.CreateNew,FileAccess.Write,FileShare.None))
         {
             long left=header.Info.Bytes;
@@ -84,6 +86,8 @@ internal sealed class Backups(Files files,LocalVault vault)
 
     public BackupInfo Create(DateTimeOffset now,bool rotate=true)
     {
+        // The source copy and encrypted output coexist. Verification reuses the copy's space.
+        HistorySpace.Ensure(Available,HistorySpace.Size(Database),2);
         Directory.CreateDirectory(Folder);
         var id=IdAt(now);
         var path=PathFor(id);
@@ -139,7 +143,10 @@ internal sealed class Backups(Files files,LocalVault vault)
     internal string? Restore(string id,bool settings,DateTimeOffset now)
     {
         Guard.That(!File.Exists(Journal),"Finish the pending restore first.");
-        _=Verify(id);
+        var restore=Verify(id);
+        // A safety copy (or damaged original), decoded database and replacement
+        // must fit before creating the restartable restore journal.
+        HistorySpace.Ensure(Available-HistorySpace.Size(Database),restore.Bytes,2);
         Guard.That(!File.Exists(Database+"-wal") && !File.Exists(Database+"-journal"),"Finish SQLite recovery before restoring.");
         BackupInfo? safety=null;
         var healthy=false;
@@ -147,6 +154,7 @@ internal sealed class Backups(Files files,LocalVault vault)
         catch(Exception e) when(e is InvalidDataException or Microsoft.Data.Sqlite.SqliteException or FileNotFoundException or JsonException){}
         if(healthy)safety=Create(now,false);
         if(!settings)_=files.LoadPolicy(files.LoadDevice());
+        if(safety!=null)HistorySpace.Ensure(Available,restore.Bytes,2);
         Files.Write(Journal,new RestorePlan(id,settings,safety!=null),false);
         Resume();
         return safety?.Id;
@@ -162,6 +170,7 @@ internal sealed class Backups(Files files,LocalVault vault)
         try
         {
             var header=Decode(PathFor(job.Id),job.Id,tmp);
+            HistorySpace.Ensure(Available,header.Info.Bytes,1);
             var device=files.LoadDevice();
             Policy? updated=null;
             if(job.RestoreSettings)

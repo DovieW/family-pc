@@ -49,6 +49,21 @@ internal static class UpgradeChecks
         check(backups.Verify(copy.Id).Revision==policy.Revision && Run("PRAGMA user_version")=="0" &&
             Run("SELECT COUNT(*) FROM sqlite_master WHERE name='timeline'")=="0","verify legacy backup by migrating the copy only");
 
+        const long MiB=1024*1024;
+        var low=new Backups(files,vault,()=>200*MiB);
+        check(Reject(()=>low.Create(now)) && Reject(()=>low.Restore(copy.Id,true,now)) &&
+            backups.Verify(copy.Id)==copy && backups.List().SequenceEqual([copy.Id]) &&
+            !File.Exists(vault.PathOf("restore.json")) && Run("PRAGMA user_version")=="0",
+            "low disk space preserves the original database and last good copy without starting recovery");
+        var limited=new Backups(files,vault,()=>576*MiB+copy.Bytes);
+        check(limited.Verify(copy.Id)==copy && Reject(()=>limited.Restore(copy.Id,false,now)) &&
+            !File.Exists(vault.PathOf("restore.json")),"a restore requires space for both staging and replacement");
+        check(HistorySpace.Status(2048*MiB,MiB,true).StartsWith("2") &&
+            HistorySpace.Status(2048*MiB-1,MiB,true).StartsWith("Check · Low space") &&
+            HistorySpace.Status(4096*MiB,2048*MiB,true).StartsWith("Check · Free space") &&
+            !HistorySpace.Status(4096*MiB,2048*MiB,false).StartsWith("Check ·"),
+            "warn before disk exhaustion and when automated snapshots no longer fit");
+
         var path=files.PathOf("activation.json");
         Files.Write(path,new{previous="older",next="candidate"});
         var control=new Control(device,files,new TestTime(now),false);

@@ -97,7 +97,10 @@ internal static class Health
         if (options.ApplicationControl) Read("Application Identity",()=>Service("AppIDSvc"));
         if (options.HardwareStatus) Read("Sign-in hardware",SignInHardware.Summary);
         if (options.ApplicationControl) Read("AppLocker",ApplicationPolicy);
-        Read("Free disk space",()=>new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!).AvailableFreeSpace / 1073741824 + " GB");
+        Read("Free disk space",()=>{
+            var db=files.PathOf("reports/family.db");
+            return HistorySpace.Status(HistorySpace.Available(db),HistorySpace.Size(db),options.Backups);
+        });
         return report;
     }
 }
