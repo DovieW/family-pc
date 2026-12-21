@@ -164,6 +164,8 @@ public sealed partial class Control(Device device, Files files, TimeProvider clo
             Rule Permission()
             {
                 string kind=change.Mode ?? "";
+                if(change.Action=="revoke" && kind=="usb")
+                    return rule with {AllowStorageUntil=null};
                 string target=Grant.Normalize(kind,change.Key ?? "");
                 if(change.Action=="revoke")return rule.Without(kind,target);
                 if (kind is "chromeRecovery" or "companionRecovery")
@@ -176,7 +178,9 @@ public sealed partial class Control(Device device, Files files, TimeProvider clo
                 // A shorter approval cannot retract an existing grant. The parent
                 // can explicitly block storage to clear it immediately.
                 if(rule.AllowStorageUntil>=until)return rule;
-                return !rule.BlockStorage ? rule : rule with { AllowStorageUntil=until };
+                // A profile can block storage even when Everyday allows it.
+                // Grant only a timer, leaving both saved choices untouched.
+                return !rule.BlockStorage && !policy.Plan.For(id).RestrictsStorage ? rule : rule with { AllowStorageUntil=until };
             }
             Rule Internet()
             {
@@ -310,7 +314,9 @@ public sealed partial class Control(Device device, Files files, TimeProvider clo
                         schedule=rule.Calendar, nextHours=rule.NextHours(local.DateTime,decision.Remaining), grants=rule.Active(now),
                         internetApps=rule.Network, siteLimits=rule.DomainLimits, rule.ShareMode, options = rule.Controls,
                         requests = files.History.Requests(c.Id, rule.Answers,now,zone).Select(w=>w.ForDisplay(policy.Plan.For(c.Id),device)).ToArray(),
-                        storageBlocked = rule.StorageBlocked(now), rule.AllowStorageUntil,
+                        storageBlocked=evaluation.Effective.StorageBlocked(now),storageDefault=rule.BlockStorage,
+                        storageProfile=evaluation.Current.Profile?.BlockStorage,
+                        allowStorageUntil=rule.AllowStorageUntil>now?rule.AllowStorageUntil:null,
                         used, decision, time=evaluation.View, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],
                         firstDay = files.History.FirstDay(c.Id, today), apps = rule.Apps ?? [], activity = files.History.Day(c.Id, today).Apps,
                         days = Enumerable.Range(-6, 7).Select(i => new

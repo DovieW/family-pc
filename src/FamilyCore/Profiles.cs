@@ -24,6 +24,7 @@ public record Features(bool Profiles=false,bool Schedule=false,bool Vacation=fal
 
 public record ChildPlan(Features Features,Profile[] Profiles,Assignment[] Schedule,Category[] Categories)
 {
+    internal bool RestrictsStorage => Features.Profiles && Profiles.Any(p=>p.BlockStorage==true);
     public static ChildPlan Empty => new(new(),[],[],[]);
     public static readonly string[] Requests=["site","app","internet","time","install","usb","profile","category","together"];
     public static void CheckId(string value) =>

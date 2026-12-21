@@ -206,6 +206,9 @@ public sealed partial class Control
         var live=policy.Live;
         var next=policy with {Family=plan};
         plan.Validate(next);
+        foreach(var (child,rule) in next.Rules)
+            if(rule.AllowStorageUntil!=null && !rule.BlockStorage && !plan.For(child).RestrictsStorage)
+                next.Rules[child]=rule with {AllowStorageUntil=null};
         if(live==null)return next;
         foreach(var (id,active) in live.Manual.ToArray())
             if(!plan.For(id).Features.Profiles || !plan.For(id).Profiles.Any(p=>p.Id==active.Profile))live.Manual.Remove(id);

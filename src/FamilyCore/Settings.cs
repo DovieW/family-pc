@@ -65,7 +65,7 @@ public sealed record ProfileSettings(Plan School, Plan Weekend, string[] Sites, 
         School = School, Weekend = Weekend, Sites = Sites, WebMode = WebMode, BlockedSites = BlockedSites,
         Apps = Apps, BlockStorage = BlockStorage, ShareMode = ShareMode, Options = Options,
         Schedule = Schedule, InternetApps = InternetApps, SiteLimits = SiteLimits,
-        AllowStorageUntil = BlockStorage && current.BlockStorage ? current.AllowStorageUntil : null
+        AllowStorageUntil = BlockStorage == current.BlockStorage ? current.AllowStorageUntil : null
     };
 }
 

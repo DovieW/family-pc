@@ -27,9 +27,13 @@ export function permissions(ui) {
     for(const [value,label] of options)pick.append(new Option(label,value));
     pick.value=['time','usb'].includes(kind)?'15':'30';
     const minutes=custom.querySelector('input');
-    pick.onchange=()=>{minutes.disabled=custom.hidden=pick.value!=='custom';};
+    const scope=info('This edits Everyday. An explicit profile rule still applies. Use a timer for a temporary exception.');
+    pick.onchange=()=>{
+      minutes.disabled=custom.hidden=pick.value!=='custom';
+      scope.hidden=pick.value!=='permanent';
+    };
     pick.onchange();
-    const nodes=[el('label','','Allow for',pick),custom];
+    const nodes=[el('label','','Allow for',pick),custom,scope];
     if(kind==='site')nodes.push(info('Choose a timer to give extra website time. Approved sites still have daily limits.'));
     return {nodes,read:()=>
       ['today','permanent'].includes(pick.value)?{duration:pick.value}:
@@ -122,7 +126,7 @@ export function permissions(ui) {
       const time=Math.ceil((new Date(until)-now)/60000);
       list.append(row('clock',description,duration(Math.max(0,time))+' left · '+dateTime(until),
         ()=>confirm('End access?',description+' will return to its saved rule.','End now',()=>
-          update(kind==='usb'?{action:'usb',paused:true}:{action:'revoke',mode:kind,key:target},'Temporary access ended'))));
+          update({action:'revoke',mode:kind,key:target},'Temporary access ended'))));
     }
     return {list,count:temporary.length};
   }

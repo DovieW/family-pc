@@ -79,17 +79,21 @@ public sealed partial class History
         Append(cmd,child,action,kind,target,at,note);
     }
 
-    public void ObservePermissions(Policy policy,DateTimeOffset now)
+    public void ObservePermissions(Policy policy,DateTimeOffset now,TimeZoneInfo? zone=null)
     {
         using var db=Open(true);
         using var tx=db.BeginTransaction();
         using var cmd=db.CreateCommand();
         cmd.Transaction=tx;
         var changes=new Dictionary<(string Child,string Kind,string Target),long>();
-        foreach(var (id,rule) in policy.Rules)
+        // Compare an exception against what the saved profile would allow
+        // without it, including when a timer ends at a schedule change.
+        var rules=policy.Family==null?policy.Rules:policy.Rules.Keys.ToDictionary(
+            id=>id,id=>policy.Resolve(id,now,zone??TimeZoneInfo.Utc).Rule);
+        foreach(var (id,rule) in rules)
         {
             foreach(var g in rule.Active(now)) changes[(id,g.Kind,g.Target)]=g.Until.ToUnixTimeSeconds();
-            if (rule.BlockStorage && rule.AllowStorageUntil is {} at && at>now)
+            if (rule.AllowStorageUntil is {} at && at>now)
                 changes[(id,"usb","")]=at.ToUnixTimeSeconds();
         }
         // A daily site budget can be temporarily lifted for an already
@@ -109,7 +113,7 @@ public sealed partial class History
         cmd.ExecuteNonQuery();
         foreach(var (key,until) in changes)
         {
-            if(!policy.Rules[key.Child].StandingAccess(key.Kind,key.Target))continue;
+            if(!rules[key.Child].StandingAccess(key.Kind,key.Target))continue;
             cmd.Parameters.Clear();
             cmd.CommandText="INSERT INTO permission_overlay VALUES ($c,$k,$t,$u)";
             cmd.Parameters.AddWithValue("$c",key.Child);
@@ -136,12 +140,12 @@ public sealed partial class History
                 cmd.ExecuteNonQuery();
                 continue;
             }
-            bool allowed=policy.Rules.TryGetValue(key.Child,out var rule) && rule.StandingAccess(key.Kind,key.Target);
+            bool allowed=rules.TryGetValue(key.Child,out var rule) && rule.StandingAccess(key.Kind,key.Target);
             bool permanent=!overlay && allowed;
             // An extra timer on an unrestricted app or approved site can
             // end without changing access. A real time-limit override still
             // ends, including a cap inherited from the parent domain.
-            bool unchanged=overlay && allowed && !(key.Kind=="site" &&
+            bool unchanged=(overlay || expired) && allowed && !(key.Kind=="site" &&
                 rule!.DomainLimits.Keys.Any(domain=>Rule.MatchesDomain(key.Target,domain)));
             Append(cmd,key.Child,unchanged?"timer ended":expired?"expired":permanent?"made permanent":"revoked",
                 key.Kind,key.Target,expired?DateTimeOffset.FromUnixTimeSeconds(until):now,

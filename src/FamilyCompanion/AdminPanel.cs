@@ -14,6 +14,7 @@ internal sealed partial class AdminPanel : Form
     private readonly Label state = Ui.Text("Checking Windows…");
     private readonly TimeBanner allowance = new() { MinimumSize=new Size(120,135), Margin=new Padding(0,0,0,10) };
     private readonly Button extra15,extra30;
+    private StorageContext? storageContext;
     private ComputerOptions checks=ComputerOptions.Defaults;
     private readonly Label feedback = Ui.Text("");
     private readonly Label webStatus = Ui.Text("",9);
@@ -55,7 +56,12 @@ internal sealed partial class AdminPanel : Form
             if (Confirm(mode=="blocked" ? "Allow the web except for blocked sites?" : "Restrict browsing to approved sites?"))
                 Apply("webMode",mode:mode);
         });
-        usb=Ui.Button("Storage",()=>Apply("usb",paused:!selected!.StorageBlocked(DateTimeOffset.UtcNow)));
+        usb=Ui.Button("Storage",()=>
+        {
+            if(storageContext is {} scope)
+                Dialog(()=>new PermissionEditor(people.Text,revision,storage:scope),f=>((PermissionEditor)f).Result);
+            else Apply("usb",paused:!selected!.StorageBlocked(DateTimeOffset.UtcNow));
+        });
         sharing=Ui.Button("Live View",EditSharing);
         extra15=Ui.Button("+15 min",()=>Apply("bonus",15));
         extra30=Ui.Button("+30 min",()=>Apply("bonus",30));
@@ -280,7 +286,6 @@ internal sealed partial class AdminPanel : Form
             tabs.Pages[6].Text = warnings>0 ? $"PC health ({warnings})" : "PC health";
             if (warnings>0) state.Text += $"   ·   {warnings} health {(warnings==1 ? "alert" : "alerts")}";
             pause.Text=selected.Paused ? "Resume":"Pause";
-            usb.Text = selected.StorageBlocked(now) ? "Allow removable storage":"Block removable storage";
             web.Text = selected.WebMode=="approved" ? "Approved sites only · change":"Allow except blocked · change";
             sharing.Text = "Live View · " + (selected.ShareMode switch { "ask"=>"Ask each time", "off"=>"Off", _=>"Per sign-in" });
             var inbox = device.Children.SelectMany(c => files.History.Requests(c.Id,policy.Rules[c.Id].Answers,now,device.Zone())
@@ -296,6 +301,13 @@ internal sealed partial class AdminPanel : Form
             var evaluation=activeRules[Id];
             evaluation=evaluation.Offline(active?.App,fresh && usage.Revision==policy.Revision &&
                 active?.Coverage?.Launch==FamilyPC.Protection.OfflineOnly);
+            storageContext=evaluation.Current.Profile?.BlockStorage!=null || evaluation.View.Session!=null ||
+                !selected.BlockStorage && selected.AllowStorageUntil>now?
+                new(evaluation.View.Profile,evaluation.Current.Profile?.BlockStorage,selected.BlockStorage,
+                    evaluation.View.Session!=null,selected.AllowStorageUntil>now):null;
+            usb.Text=storageContext!=null
+                ?(evaluation.Effective.StorageBlocked(now)?"USB blocked · edit":"USB allowed · edit")
+                :(selected.StorageBlocked(now)?"Allow removable storage":"Block removable storage");
             var time=evaluation.Decision;
             var options=selected.Controls;
             webStatus.Text=options.Websites ? "Chrome and Edge  ·  " +

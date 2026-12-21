@@ -42,7 +42,7 @@ Review each result for an error. The fixtures exercise actual interface controls
 
 ## Assemble the screenshot gallery
 
-1. Use the synthetic Windows `screens/` output or extract `synthetic-views` from a successful desktop workflow into its own directory. The [Chrome popup fixture](../docs/chrome.md#test-the-popup-without-installing-it) supplies the twelve popup and two site cutoff PNGs.
+1. Use the synthetic Windows `screens/` output or extract `synthetic-views` from a successful desktop workflow into its own directory. The [Chrome popup fixture](../docs/chrome.md#test-the-popup-without-installing-it) supplies the 16 popup and site cutoff PNGs.
 2. Capture the extra phone screens using the plain demo above. Use a completely fresh `showcase` process for each `dashboard.js` run because the test edits the sample rules. For example, start `dotnet run --project src/FamilyPC -c Release --no-build -- showcase 5092` and use the following separate terminal.
 
 ```sh
@@ -56,12 +56,17 @@ playwright-cli -s=family-phone run-code --filename=tests/family.js
 # Use a separate fresh showcase for independent switch checks.
 playwright-cli -s=family-phone goto http://127.0.0.1:5095
 playwright-cli -s=family-phone run-code --filename=tests/family-switches.js
+# Use a fresh showcase on 5097 for the profile storage exception.
+playwright-cli -s=family-phone goto http://127.0.0.1:5097
+playwright-cli -s=family-phone run-code --filename=tests/profile-access.js
 playwright-cli -s=family-phone close
 python3 -B tests/gallery/build.py screens
 ```
 
-3. The builder accepts only the 145 named PNGs. It also creates per-interface Markdown pages for browsing the pictures in GitHub. It writes a searchable gallery and a self-contained ZIP under `artifacts/screenshots/gallery`. To exercise search, rendering, navigation and responsive layouts, serve that folder alone with `python3 -m http.server 5096 --bind 127.0.0.1 --directory artifacts/screenshots/gallery`. In another terminal, open that URL in the isolated browser and run `playwright-cli -s=family-gallery run-code --filename=tests/gallery/check.js` with the same session name. Verify the returned count and close the browser. Stop the temporary servers with Ctrl+C.
+3. The builder accepts only the 147 named PNGs. It also creates per-interface Markdown pages for browsing the pictures in GitHub. It writes a searchable gallery and a self-contained ZIP under `artifacts/screenshots/gallery`. To exercise search, rendering, navigation and responsive layouts, serve that folder alone with `python3 -m http.server 5096 --bind 127.0.0.1 --directory artifacts/screenshots/gallery`. In another terminal, open that URL in the isolated browser and run `playwright-cli -s=family-gallery run-code --filename=tests/gallery/check.js` with the same session name. Verify the returned count and close the browser. Stop the temporary servers with Ctrl+C.
 
 The [family switch test](family-switches.js) and Windows desktop checks save 21 combinations. They start with everything off, turn off each of the 18 child features and household restore independently, then turn everything back on. Both compare the whole plan after each save, including the other child's definitions.
+
+The [USB test](profile-access.js) saves a profile with its own storage restriction. It grants and revokes timers from both parent controls, verifies inheritance and checks the other child’s settings.
 
 For Chromium, repeat the dashboard exercises with a fresh showcase per suite. The family workflow records 21 screens in `artifacts/screenshots/family` and tests profiles, schedules, budgets, both Together charging choices, messages, notifications and selective restore. Use `?skipShots=1` to rerun the family interaction checks without screenshot styling. WebKit writes to `artifacts/screenshots/v2-wk` and Chromium writes to `artifacts/screenshots/v2`. The extra views use `artifacts/screenshots/extras`. Use a physical phone for certificate trust, actual installation, notifications and LAN behavior. Keep genuine household screenshots and deployment data outside this gallery.

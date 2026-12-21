@@ -239,6 +239,26 @@ internal static class ViewsChecks
             capture(reply,"reply");
             Expect(reply.Read(2) is {Action:"approve",Minutes:45,Duration:"minutes",Note:"Enjoy the space exhibit"},"custom approval and note");
         }
+        using(var storage=new PermissionEditor(child.Name,2,storage:new("Homework",true,false,true,true)))
+        {
+            Show(storage);
+            var choice=Find<ComboBox>(storage).Single(c=>c.AccessibleName=="Allow for");
+            Expect(Find<Label>(storage).Any(l=>l.Text.Contains("Homework blocks storage.") && l.Text.Contains("Together")) &&
+                storage.Read(2) is {Action:"usb",Minutes:15},"USB clearly separates profile rules and group restrictions");
+            choice.SelectedItem="End temporary access";
+            Application.DoEvents();
+            capture(storage,"profile-storage");
+            Expect(storage.Read(2) is {Action:"revoke",Mode:"usb",Paused:null},"ending an exception leaves Everyday unchanged");
+            choice.SelectedItem="Block on Everyday";
+            Expect(storage.Read(2) is {Action:"usb",Paused:true},"changing Everyday is a distinct USB action");
+        }
+        using(var storage=new PermissionEditor(child.Name,2,storage:new("Reading",false,true,false,false)))
+        {
+            Show(storage);
+            Expect(storage.Read(2) is {Action:"usb",Paused:false} &&
+                Find<ComboBox>(storage).Single(c=>c.AccessibleName=="Allow for").Items.Count==1,
+                "an explicit profile allowance needs no timer and can still edit Everyday");
+        }
         using(var grant=new PermissionEditor(child.Name,2,preset:"chromeRecovery"))
         {
             Show(grant);

@@ -6,7 +6,7 @@ async page=>{
   const click=async label=>{await page.getByRole('button',{name:label,exact:true}).click({timeout:3500});await snapshots()};
   await click('All screens');
   const count=await visible.count();
-  assert(count===145,'missing screen');
+  assert(count===147,'missing screen');
   await page.locator('.shot img').evaluateAll(items=>Promise.all(items.map(async img=>{img.loading='eager';await img.decode()})));
   for(const width of [320,375,393,430,768,1024,1440]){
     await page.setViewportSize({width,height:852});
@@ -18,7 +18,7 @@ async page=>{
   await click('My time');
   assert(await visible.count()===13,'missing child views');
   await click('Chrome');assert(await visible.count()===16,'missing browser views');
-  await click('Administrator');
+  await click('Administrator');assert(await visible.count()===51,'missing administrator views');
   await page.getByRole('searchbox').fill('page title');
   assert(await visible.count()===1,'search');
   await visible.first().click();
@@ -29,7 +29,7 @@ async page=>{
   await page.getByRole('searchbox').fill('');
   assert(await page.getByRole('searchbox').inputValue()==='','search could not be cleared');
   await click('Parent on Wi-Fi');
-  assert(await visible.count()===66,'missing phone views');
+  assert(await visible.count()===67,'missing phone views');
   await visible.first().click();
   await click('Next picture');
   assert((await page.locator('#position').textContent()).startsWith('2 /'),'navigation');

@@ -455,8 +455,9 @@ function rules() {
   for (const [app,limit] of Object.entries(child.apps)) apps.append(row('apps',appName(app),
     limit ? duration(limit) + ' per day' : 'Blocked',() => appLimit(app)));
   if (!Object.keys(child.apps).length) apps.append(info('No app limits. Pick an app in History or add one by name.'));
-  const usb = el('section','card rows',row('devices','Removable storage',child.storageBlocked ? 'Blocked in rules' :
-    child.allowStorageUntil ? 'Allowed until '+ dateTime(child.allowStorageUntil) : 'Allowed in rules', storageDialog));
+  const source=child.time?.session?'Together':child.storageProfile!=null?child.time.profile:'rules';
+  const usb = el('section','card rows',row('devices','Removable storage',child.storageBlocked ? 'Blocked in '+source :
+    child.allowStorageUntil ? 'Allowed until '+ dateTime(child.allowStorageUntil) : 'Allowed in '+source, storageDialog));
   const modes = {signin:'Once per sign-in',ask:'Ask every time',off:'Off'};
   const sharingOptions = () => {
     const list = el('div','stack',info('Once per sign-in lets '+child.name+' share from the PC dashboard. You can view without repeat prompts until they stop or lock the PC. A visible bar shows when you’re watching.'));
@@ -748,10 +749,22 @@ function historyPage() {
 
 function storageDialog() {
   const stack = el('div','stack',info('This controls removable storage for ' + child.name + ' only. Windows may require reconnecting the drive or signing in again.'));
-  if (child.storageBlocked) {
+  const defaultBlocked=child.storageDefault??child.storageBlocked;
+  const scoped=child.storageProfile!=null||child.time?.session||(!defaultBlocked&&child.allowStorageUntil);
+  if(scoped) {
+    stack.append(info('Everyday '+(defaultBlocked?'blocks':'allows')+' storage. Changing Everyday ends any USB timer and keeps profile overrides.'));
+    if(child.storageProfile!=null)stack.append(info(child.time.profile+' '+(child.storageProfile?'blocks':'allows')+' storage. Edit this in Family tools → Profiles.'));
+    if(child.time?.session)stack.append(info('In Together, everyone must have access. A timer only applies to '+child.name+'.'));
+  }
+  if((child.storageProfile??defaultBlocked)&&!child.allowStorageUntil) {
     stack.append(button('primary',()=>update({action:'usb',minutes:15},'15 minutes of storage access saved'),'Allow for 15 minutes'),
-      button('secondary',()=>update({action:'usb',paused:false},'Storage access allowed'),'Allow until blocked'));
-  } else stack.append(button('primary',()=>update({action:'usb',paused:true},'Storage blocked in rules'),'Block storage'));
-  if(child.storageBlocked)stack.append(button('secondary',()=>access.grant('usb'),'Choose another duration'));
+      button('secondary',()=>access.grant('usb'),'Choose another duration'));
+  }
+  if(scoped) {
+    if(child.allowStorageUntil)stack.append(button('primary',()=>update({action:'revoke',mode:'usb'},'Temporary access ended'),'End temporary access'));
+    stack.append(button('secondary',()=>update({action:'usb',paused:!defaultBlocked},'Everyday storage saved'),
+      defaultBlocked?'Allow on Everyday':'Block on Everyday'));
+  } else if(child.storageBlocked)stack.append(button('secondary',()=>update({action:'usb',paused:false},'Storage access allowed'),'Allow until blocked'));
+  else stack.append(button('primary',()=>update({action:'usb',paused:true},'Storage blocked in rules'),'Block storage'));
   modal('Removable storage',stack);
 }

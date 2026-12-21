@@ -239,6 +239,7 @@ try
     CalendarChecks.Run(dir.FullName,Check);
     FamilyChecks.Run(dir.FullName,Check);
     FamilyBoundaryChecks.Run(dir.FullName,Check);
+    ProfileAccessChecks.Run(dir.FullName,Check);
     FamilyTimingChecks.Run(dir.FullName,Check);
     if(!mutant)SharedClocks.Run();
     EdgeChecks.Run(dir.FullName,Check);

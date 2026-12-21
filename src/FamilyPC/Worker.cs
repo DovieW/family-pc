@@ -64,7 +64,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
             }
             if (policy.Revision!=answeredRevision || nextExpiration<=now)
             {
-                files.History.ObservePermissions(policy,now);
+                files.History.ObservePermissions(policy,now,zone);
                 nextExpiration=policy.Rules.Values.SelectMany(r=>r.Active(now).Select(g=>(DateTimeOffset?)g.Until)
                     .Append(r.AllowStorageUntil)).Where(t=>t>now).Min();
             }

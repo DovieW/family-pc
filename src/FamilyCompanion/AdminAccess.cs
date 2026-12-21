@@ -48,8 +48,7 @@ internal sealed partial class AdminPanel
                 {
                     if(!int.TryParse(Ui.Selected(list),out var i))return;
                     var item=items[i];
-                    choice=item.Kind=="usb"?new(revision,"usb",Paused:true):
-                        new(revision,"revoke",Mode:item.Kind,Key:item.Target);
+                    choice=new(revision,"revoke",Mode:item.Kind,Key:item.Target);
                     form.DialogResult=DialogResult.OK;
                 },true),cancel)));
             return form;

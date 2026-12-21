@@ -25,6 +25,8 @@ A child signs into their own standard Windows account. Everyday is the ordinary 
 
 **Warnings.** The existing warning switch and lead time apply to impending limits, closing hours and profile changes. The worker checks about every five seconds. Warnings can rearm after a top-up. There is no extra grace time, banking or automatic reward.
 
+**Temporary access.** A timed USB approval can open storage during Homework even when Everyday already allows it. Ending the timer restores the rule for the active profile. A permanent approval edits Everyday and leaves explicit profile overrides in place. The storage control shows the active rule and lets you edit Everyday separately. During Together, every participant must have permission. A timer for the host alone cannot lift another child's restriction. Check the Windows protection report before relying on a device change.
+
 ## Use the PC together
 
 Create a group under **Shared screen time** or **Shared time** and enable the matching switch for each child. One child can belong to one enabled cap or extra group and one enabled Together group.

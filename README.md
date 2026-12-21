@@ -2,7 +2,7 @@
 
 Set rules for each child on a shared Windows PC. Parents can use the native Windows dashboard or an iPhone Home Screen app over home Wi-Fi. Children get **My time** and **My day** to check their access and ask for changes. The PC hosts the app, stores history in SQLite and applies the rules while the phone is offline.
 
-[Browse all 145 screens](https://github.com/DovieW/family-pc/tree/preview/screens-0.7) · [Download the offline gallery](https://github.com/DovieW/family-pc/archive/refs/heads/preview/screens-0.7.zip) · [Try a fictional household](#try-it-without-installing)
+[Browse all 147 screens](https://github.com/DovieW/family-pc/tree/preview/screens-0.7) · [Download the offline gallery](https://github.com/DovieW/family-pc/archive/refs/heads/preview/screens-0.7.zip) · [Try a fictional household](#try-it-without-installing)
 
 <p>
   <img src="docs/preview/today.png" width="31%" alt="Time left and parent controls">
@@ -25,7 +25,7 @@ The [family guide](docs/family.md) walks through setup on both parent dashboards
 
 ## See the interfaces
 
-The [gallery](https://github.com/DovieW/family-pc/tree/preview/screens-0.7) includes 66 phone screens, 50 Windows administrator screens, 13 child screens and 16 Chrome views. To search offline, unzip the [gallery download](https://github.com/DovieW/family-pc/archive/refs/heads/preview/screens-0.7.zip) and open `index.html`.
+The [gallery](https://github.com/DovieW/family-pc/tree/preview/screens-0.7) includes 67 phone screens, 51 Windows administrator screens, 13 child screens and 16 Chrome views. To search offline, unzip the [gallery download](https://github.com/DovieW/family-pc/archive/refs/heads/preview/screens-0.7.zip) and open `index.html`.
 
 | Interface | Examples with fictional data |
 | --- | --- |
