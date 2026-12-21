@@ -35,7 +35,6 @@ if ($Action -eq 'Sync') {
     if ((Get-Service AppIDSvc).Status -ne 'Running') { throw 'Check Application Identity.' }
     $requestFile="$root\program-requests.json"
     $stamp=(Get-FileHash $requestFile).Hash + ':' + $device.enforce
-    if ($stamp -ceq $consent.applied) { return }
     $rows=@()
     if ($device.enforce) {
         $submitted=Get-Content $requestFile -Encoding UTF8 -Raw | ConvertFrom-Json
@@ -46,15 +45,22 @@ if ($Action -eq 'Sync') {
     $original=[xml](Get-Content $baseline -Raw -Encoding UTF8)
     $reviewed=[xml](Get-Content $template -Raw -Encoding UTF8)
     $desired=Select-FamilyPCPolicy -Template $reviewed -Original $original -Roster $roster -Rows $rows -Catalog $catalog
-    if ($PSCmdlet.ShouldProcess($Computer,'Apply the reviewed account policy subset')) {
+    if ($stamp -cne $consent.applied) {
+        if (-not $PSCmdlet.ShouldProcess($Computer,'Apply the reviewed account policy subset')) { return }
         if ($local.OuterXml -cne $desired.OuterXml) {
             $desired.Save("$root\applocker-sync.xml")
             Set-AppLockerPolicy -XmlPolicy "$root\applocker-sync.xml"
-            ([xml](Get-AppLockerPolicy -Local -Xml)).Save($receipt)
+            [xml]$local=Get-AppLockerPolicy -Local -Xml
+            $local.Save($receipt)
         }
+        if (-not (Test-FamilyPCPolicyMatch $desired $local)) { throw 'Windows did not retain the reviewed child rules.' }
         $consent.applied=$stamp
         Save-FamilyPCText $follow ($consent | ConvertTo-Json -Depth 4)
     }
+    # A matching local receipt and an unchanged request are not proof of
+    # effective policy. Recheck without rewriting an unchanged selection.
+    [xml]$effective=Get-AppLockerPolicy -Effective -Xml
+    if (-not (Test-FamilyPCPolicyMatch $desired $effective)) { throw 'Effective AppLocker rules do not match the reviewed selection.' }
     return
 }
 if ($Action -in 'Audit','Enforce' -and (Test-Path $follow)) { throw 'Restore before changing an active reviewed template.' }

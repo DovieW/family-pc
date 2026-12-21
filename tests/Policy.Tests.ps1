@@ -29,3 +29,28 @@ if ((Select-FamilyPCPolicy $doc $blank $sids).OuterXml -cne $blank.OuterXml) { t
 try { Select-FamilyPCPolicy $doc $blank $sids $rows; throw 'Unreviewed path' } catch { if ($_.Exception.Message -notlike 'A program needs*') { throw } }
 try { Select-FamilyPCPolicy $doc $blank @($sids[1]) $rows @($editor); throw 'Unexpected account' } catch { if ($_.Exception.Message -notlike 'Unreviewed or duplicate*') { throw } }
 Write-Host 'PASS reviewed dynamic denies, account isolation, original restore and local catalog gate'
+
+
+# Readback must compare meaning, even if Windows reorders rules and the
+# freshly generated dynamic limit has a different identifier.
+$again=Select-FamilyPCPolicy $doc $blank $sids $rows @($editor)
+$exe=$again.SelectSingleNode("//RuleCollection[@Type='Exe']")
+[void]$exe.AppendChild($exe.FirstChild)
+$exe.SelectSingleNode("FilePathRule[@Name='Family PC - Current application limit']/Conditions/FilePathCondition").SetAttribute('Path',$editor.ToUpperInvariant())
+if (!(Test-FamilyPCPolicyMatch $scoped $again)) { throw 'Equivalent local readback was rejected' }
+if (!(Test-FamilyPCPolicyMatch $blank $prior)) { throw 'Existing unrelated rules are outside the comparison' }
+if ((Test-FamilyPCPolicyMatch $scoped $blank) -or (Test-FamilyPCPolicyMatch $blank $scoped)) { throw 'Missing or retained rules ignored' }
+if (Test-FamilyPCPolicyMatch $scoped $one) { throw 'A missing sibling went unnoticed' }
+foreach ($test in @(
+    @("//RuleCollection[@Type='Script']","EnforcementMode","AuditOnly"),
+    @("//FilePathRule[@Action='Deny']","UserOrGroupSid","S-1-1-0"),
+    @("//FilePathRule[@Action='Deny']","Action","Allow"),
+    @("//Exceptions/FilePathCondition","Path","*"),
+    @("//FilePathRule[@Name='Family PC - Current application limit']/Conditions/FilePathCondition","Path","C:\unexpected.exe"),
+    @("//FilePublisherRule[@Action='Deny']/Conditions/FilePublisherCondition","ProductName","Different")
+)) {
+    [xml]$changed=$scoped.OuterXml
+    $changed.SelectSingleNode($test[0]).SetAttribute($test[1],$test[2])
+    if (Test-FamilyPCPolicyMatch $scoped $changed) { throw "Unverified change to $($test[1]) accepted" }
+}
+Write-Host 'PASS AppLocker local and effective readback equality, scope, missing controls and policy drift'

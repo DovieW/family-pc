@@ -39,9 +39,10 @@ internal static class Health
         using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe");
         using var installer = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2\Msi");
         using var apps = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2\Appx");
+        using var scripts = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2\Script");
         if (key?.GetValue("EnforcementMode") is 1 && installer?.GetValue("EnforcementMode") is 1 &&
-            apps?.GetValue("EnforcementMode") is 1)
-            return "EXE, MSI and packaged app rules enabled. Check actual account coverage.";
+            apps?.GetValue("EnforcementMode") is 1 && scripts?.GetValue("EnforcementMode") is 1)
+            return "EXE, MSI, script and package rules enabled. Check actual account coverage.";
         return "Check · Installer restrictions unverified. Review AppLocker.";
     }
 

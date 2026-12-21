@@ -125,3 +125,33 @@ function Select-FamilyPCPolicy {
     }
     return $doc
 }
+
+
+# Compare the Family PC rules only. Windows may reorder collections, rules
+# and exceptions, normalize case, and assign new GUIDs to reviewed limits.
+# Keep the action, SID, enforcement mode, predicates and exceptions intact.
+function Test-FamilyPCPolicyMatch {
+    param([Parameter(Mandatory)][xml]$Expected,[Parameter(Mandatory)][xml]$Observed)
+    function Get-FamilyPCPredicate([System.Xml.XmlElement]$Element) {
+        $fields = @($Element.Attributes | ForEach-Object { $_.LocalName + '=' + $_.Value } | Sort-Object)
+        $children = @($Element.SelectNodes('*') | ForEach-Object { Get-FamilyPCPredicate $_ } | Sort-Object)
+        # Separator characters below are not valid in XML attributes.
+        return $Element.LocalName + [char]31 + ($fields -join [char]31) + [char]30 + ($children -join [char]29)
+    }
+    function Get-FamilyPCConditions([xml]$Policy) {
+        foreach ($rule in $Policy.SelectNodes("/AppLockerPolicy/RuleCollection/*[starts-with(@Name,'Family PC - ')]")) {
+            $collection=$rule.ParentNode
+            $parts=@($collection.GetAttribute('Type'),$collection.GetAttribute('EnforcementMode'),$rule.LocalName,
+                $rule.GetAttribute('Action'),$rule.GetAttribute('UserOrGroupSid'))
+            $parts+=@($rule.SelectNodes('*') | Where-Object { $_.LocalName -ne 'Exceptions' -or $_.SelectNodes('*').Count } |
+                ForEach-Object { Get-FamilyPCPredicate $_ } | Sort-Object)
+            ($parts -join [char]28).ToUpperInvariant()
+        }
+    }
+    if ($Expected.DocumentElement.LocalName -ne 'AppLockerPolicy' -or $Observed.DocumentElement.LocalName -ne 'AppLockerPolicy') {
+        return $false
+    }
+    $planned=@(Get-FamilyPCConditions $Expected | Sort-Object)
+    $actual=@(Get-FamilyPCConditions $Observed | Sort-Object)
+    return $planned.Count -eq $actual.Count -and ($planned -join [char]27) -ceq ($actual -join [char]27)
+}
