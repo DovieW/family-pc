@@ -164,7 +164,8 @@ internal sealed partial class FamilyDesk
         var pool=Plan.Pool(id,true)??throw new InvalidDataException("Create a together group for this child first.");
         var sheet=new FamilySheet("Start together","Approve session");
         sheet.Hint(NameOf(id)+" hosts. Everyone’s access restrictions apply.",true);
-        var others=pool.Members.Keys.Where(k=>k!=id).ToDictionary(k=>k,k=>sheet.Check(NameOf(k),true));
+        var others=pool.Members.Keys.Where(k=>k!=id && BudgetEngine.CanJoin(policy,id,k)).ToDictionary(k=>k,k=>sheet.Check(NameOf(k),true));
+        if(others.Count==0)sheet.Hint("No eligible siblings. Check activity, group membership and website history.");
         var mins=sheet.Minutes("Duration in minutes",30,1);
         var personal=sheet.Check("Use personal time for each participant");
         sheet.Hint("Leave unchecked to charge only the joint allowance.");

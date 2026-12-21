@@ -168,9 +168,8 @@ public sealed partial class History
         string Together()
         {
             var keys=(input??"").Split(',').Where(k=>k!=child).Distinct().Order().ToArray();
-            var pool=active?.Plan.Pool(child,true);
-            Guard.That(keys.Length>0 && pool!=null && keys.All(k=>pool.Members.ContainsKey(k) &&
-                active!.Plan.For(k).Features.Together),"Choose siblings in your together group.");
+            Guard.That(keys.Length>0 && active!=null && keys.All(k=>BudgetEngine.CanJoin(active,child,k)),
+                "Choose eligible siblings in your together group.");
             return string.Join(",",keys);
         }
         string target = kind switch

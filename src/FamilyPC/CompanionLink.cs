@@ -67,7 +67,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             var features=plan.Features;
             var group=policy.Plan.Pool(child.Id,true);
             Choice[] siblings=features.Together && group!=null?device.Children.Where(c=>c.Id!=child.Id &&
-                group.Members.ContainsKey(c.Id) && policy.Plan.For(c.Id).Features.Together)
+                BudgetEngine.CanJoin(policy,child.Id,c.Id))
                 .Select(c=>new Choice(c.Id,c.Name)).ToArray():[];
             return new(evaluation.View,features,features.Profiles?plan.Profiles.Select(p=>new Choice(p.Id,p.Name)).ToArray():[],
                 siblings,features.Messages?files.History.Letters(child.Id):[],features.Wishlist?files.History.Wishes(child.Id):[],

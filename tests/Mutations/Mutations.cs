@@ -14,6 +14,7 @@ static class Mutations
         ("Profiles.cs","Features.Profiles)return null","Features.Schedule)return null"),
         ("Profiles.cs","Plan.Features.Exemptions &&","false &&"),
         ("Profiles.cs","site.Length>length","site.Length<length"),
+        ("BudgetEngine.cs"," || !policy.Rules[member].Controls.Activity",""),
         ("BudgetEngine.cs","joint.Until<=now","joint.Until<now"),
         ("BudgetEngine.cs","flexible-=Math.Max(spent,reserve)","flexible-=spent"),
         ("BudgetEngine.cs","pool.Remaining<=left","pool.Remaining>left"),

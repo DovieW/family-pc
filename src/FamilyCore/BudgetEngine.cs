@@ -30,15 +30,20 @@ public sealed record Evaluation(Resolved Current,Rule Effective,Decision Decisio
 // The worker, preview, native dashboard and web app supply their own snapshots.
 public static class BudgetEngine
 {
+    public static bool CanJoin(Policy policy,string host,string member)
+    {
+        if(policy.Plan.Pool(host,true) is not {} pool || !pool.Members.ContainsKey(member) ||
+            !policy.Plan.For(host).Features.Together || !policy.Rules[host].Controls.Activity ||
+            !policy.Plan.For(member).Features.Together || !policy.Rules[member].Controls.Activity)return false;
+        // Participants cannot opt a different Windows account into site history.
+        return policy.Rules[host].Controls.WebHistory || !NeedsWebsiteTimes(policy,member);
+    }
+
     public static Joint? Session(Policy policy,string host,DateTimeOffset now)
     {
         if(policy.Live?.Joint is not {} joint || joint.Host!=host || joint.Start>now || joint.Until<=now ||
             joint.Members.Length<2 || joint.Members.Distinct().Count()!=joint.Members.Length || !joint.Members.Contains(host) || policy.Plan.Pool(host,true) is not {} group ||
-            group.Id!=joint.Pool || !joint.Members.All(id=>group.Members.ContainsKey(id) &&
-                policy.Plan.For(id).Features.Together && policy.Rules[id].Controls.Activity))return null;
-        // A guest's website budget cannot silently enable history on another account.
-        var controls=policy.Rules[host].Controls;
-        if(!controls.WebHistory && joint.Members.Any(id=>NeedsWebsiteTimes(policy,id)))return null;
+            group.Id!=joint.Pool || !joint.Members.All(id=>CanJoin(policy,host,id)))return null;
         return joint;
     }
 

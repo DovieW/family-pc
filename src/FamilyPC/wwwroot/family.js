@@ -328,7 +328,8 @@ export function familyTools(ui) {
       save({...family,pools:family.pools.filter(v=>v!==pool)},'Group removed')),'Delete group')]:[]));
   }
   function together(pool) {
-    const others=Object.keys(pool.members).filter(id=>id!==child().id).map(id=>[id,checkbox(true)]);
+    const others=Object.keys(pool.members).filter(id=>child().partners?.includes(id)).map(id=>[id,checkbox(true)]);
+    if(!others.length)return show('Start together',info('No eligible siblings. Check activity, group membership and website history.'),action('Shared screen time',pools));
     const cost=select([['joint','Joint allowance'],['personal','Personal time for each child']]);
     const period=duration();
     show('Start together',form('Approve session',()=>update({action:'joint',members:others.filter(([,v])=>v.checked).map(([id])=>id),

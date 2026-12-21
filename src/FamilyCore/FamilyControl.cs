@@ -131,8 +131,8 @@ public sealed partial class Control
                 Guard.That(live.Joint==null || live.Joint.Until<=now,"End the current session first.");
                 var pool=plan.Pool(id,true)??throw new InvalidDataException("Choose a together group first.");
                 var members=(input.Members??[]).Prepend(id).Distinct().Order().ToArray();
-                Guard.That(members.Length>=2 && members.All(k=>pool.Members.ContainsKey(k) && plan.For(k).Features.Together &&
-                    policy.Rules[k].Controls.Activity),"Select at least two eligible children in the same group.");
+                Guard.That(members.Length>=2 && members.All(k=>BudgetEngine.CanJoin(policy,id,k)),
+                    "Choose members of the same group with activity enabled. Website budgets require history on the host.");
                 var end=Until();
                 var midnight=Grant.Expiration(now,zone,"today",null);
                 var joint=new Joint(Guid.NewGuid().ToString("N"),pool.Id,id,members,input.Personal??false,now,end>midnight?midnight:end);

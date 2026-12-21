@@ -304,6 +304,7 @@ public sealed partial class Control(Device device, Files files, TimeProvider clo
                     return new
                     {
                         issues=reading?.Issues(), session=reading?.SessionStatus(),
+                        partners=device.Children.Where(k=>k.Id!=c.Id && BudgetEngine.CanJoin(policy,c.Id,k.Id)).Select(k=>k.Id).ToArray(),
                         c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
                         schedule=rule.Calendar, nextHours=rule.NextHours(local.DateTime,decision.Remaining), grants=rule.Active(now),
                         internetApps=rule.Network, siteLimits=rule.DomainLimits, rule.ShareMode, options = rule.Controls,
