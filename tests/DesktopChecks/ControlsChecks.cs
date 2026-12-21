@@ -60,7 +60,7 @@ internal static class ControlsChecks
             Check(minutes.Value==12 && minutes.Enabled,"loaded idle minutes");
             boxes["Record activity"].Checked=false;
             boxes["Filter websites"].Checked=false;
-            Check(!boxes["Daily allowance"].Enabled && !boxes["Five-minute reminder"].Enabled &&
+            Check(!boxes["Daily allowance"].Enabled && !boxes["Time warning"].Enabled &&
                 !boxes["App limits"].Enabled && !boxes["Extra time"].Enabled && !boxes["Website access"].Enabled &&
                 !boxes["App access"].Enabled && boxes["Install a program"].Enabled,"time, app and site dependencies");
             boxes["Allow requests"].Checked=false;

@@ -112,6 +112,14 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                     Guard.That(change.Duration is null or "minutes" && (change.Minutes??30)<=60,"Use a recovery override of up to one hour.");
                 return rule.Permit(kind,target,Grant.Expiration(now,zone,change.Duration,change.Minutes),now);
             }
+            Rule TemporaryStorage()
+            {
+                var until=Grant.Expiration(now,zone,change.Duration,change.Minutes);
+                // A shorter approval cannot retract an existing grant. The parent
+                // can explicitly block storage to clear it immediately.
+                if(rule.AllowStorageUntil>=until)return rule;
+                return !rule.BlockStorage ? rule : rule with { AllowStorageUntil=until };
+            }
             Rule Internet()
             {
                 string name=Guard.App(change.App??"");
@@ -151,10 +159,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 "schedule" => rule with { School = change.School ?? throw invalid, Weekend = change.Weekend ?? throw invalid },
                 "app" => rule with { Apps = apps },
                 "manual" when answering => rule,
-                // A temporary request may predate permanent storage access.
-                // Preserve that allowance for direct actions and old approvals.
-                "usb" when change.Minutes is >=1 and <=1440 || change.Duration=="today" =>
-                    !rule.BlockStorage ? rule : rule with { AllowStorageUntil=Grant.Expiration(now,zone,change.Duration,change.Minutes) },
+                "usb" when change.Minutes.HasValue || change.Duration=="today" => TemporaryStorage(),
                 "usb" when change.Paused.HasValue => rule with { BlockStorage=change.Paused.Value, AllowStorageUntil=null },
                 "webMode" => rule with { WebMode = change.Mode ?? throw invalid },
                 "shareMode" => rule with { ShareMode = change.Mode ?? throw invalid },

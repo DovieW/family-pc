@@ -39,7 +39,7 @@ async page => {
   const minutes=page.getByRole('spinbutton',{name:'Minutes away'});
   await minutes.fill('6');
   await flip('Record activity',false);
-  ensure(await toggle('Daily allowance').isDisabled() && await toggle('Five-minute reminder').isDisabled() &&
+  ensure(await toggle('Daily allowance').isDisabled() && await toggle('Time warning').isDisabled() &&
     await toggle('App limits').isDisabled(),'recording dependencies');
   await flip('Filter websites',false);
   ensure(await toggle('Website access').isDisabled() && await toggle('Extra time').isDisabled() &&

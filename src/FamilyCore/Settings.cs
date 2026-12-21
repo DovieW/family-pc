@@ -177,7 +177,7 @@ public static class OptionsCatalog
             new("activity","Record activity","Count active time and app names. Previous history stays on the PC."),
             new("dailyLimit","Daily allowance","Stop computer time when the daily allowance runs out.","activity"),
             new("hours","Scheduled hours","Apply the weekday and weekend start and end times."),
-            new("fiveMinuteWarning","Five-minute reminder","Warn before time runs out. Set the lead time below.","dailyLimit"),
+            new("fiveMinuteWarning","Time warning","Warn before time runs out. Set the lead time below.","dailyLimit"),
             new("weekdays","Weekly schedule","Use custom days instead of the usual weekday and weekend defaults."),
             new("exceptions","Special dates","Apply saved holiday hours and allowances."),
             new("recoverCompanion","Recover child dashboard","Restart the visible app after a lost connection."),

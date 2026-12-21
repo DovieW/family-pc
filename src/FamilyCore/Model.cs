@@ -43,8 +43,6 @@ public sealed record Plan(int Minutes, string Start, string End)
         Guard.That(Minutes is >= 0 and <= 1440 && ToTime(Start) < ToTime(End),
             "Choose 0–1,440 minutes and an end time later than the start.");
     }
-
-    public bool Includes(TimeOnly time) => time >= ToTime(Start) && time < ToTime(End);
 }
 
 public sealed partial record Rule(Plan School, Plan Weekend, string[] Sites, bool Paused = false,

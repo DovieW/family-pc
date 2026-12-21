@@ -18,7 +18,7 @@ public sealed record UpdateSettings(string Repository, string PublicKey, int Sta
         verifier.ImportFromPem(PublicKey);
         Guard.That(verifier.KeySize >= 3072,"Use a release verification key of at least 3072 bits.");
     }
-    public bool InWindow(int hour) => StartHour < EndHour
+    public bool InWindow(int hour) => StartHour == EndHour ? false : StartHour < EndHour
         ? hour >= StartHour && hour < EndHour : hour >= StartHour || hour < EndHour;
 }
 

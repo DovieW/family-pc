@@ -31,7 +31,10 @@ static class Mutations
         ("Timeline.cs","seq<$before","seq<=$before"),
         ("Timeline.cs","at<$to","at<=$to"),
         ("Timeline.cs","until<=now.ToUnixTimeSeconds()","until<now.ToUnixTimeSeconds()"),
-        ("Timeline.cs","request_id IS NOT NULL","request_id IS NULL"),
+        ("Timeline.cs"," AND request_id IS NOT NULL"," AND request_id IS NULL"),
+        ("Timeline.cs","!expired && changes.Remove","false && changes.Remove"),
+        ("Timeline.cs","replacement>until","replacement<until"),
+        ("Control.cs","rule.AllowStorageUntil>=until","rule.AllowStorageUntil<until"),
         ("BrowserActivity.cs","<=75","<75"),
         ("BrowserActivity.cs","mode.Level!=\"off\"","true"),
         ("BrowserActivity.cs","active && signal.Focused","signal.Focused"),
@@ -133,6 +136,9 @@ static class Mutations
         foreach(var token in tree.GetRoot().DescendantTokens())
         {
             if (token.Parent is not {} parent || !Target(file,parent)) continue;
+            // Optional argument defaults are emitted into the *caller's* binary,
+            // which is deliberately not recompiled for each candidate.
+            if (parent.Ancestors().OfType<ParameterSyntax>().Any()) continue;
             string? replace=parent switch
             {
                 BinaryExpressionSyntax or RelationalPatternSyntax or BinaryPatternSyntax=>token.Text switch
