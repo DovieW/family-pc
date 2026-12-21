@@ -117,7 +117,29 @@ async original=>{
  await preference('Filter websites',false);
  await waitText(popup,'New requests are off. You can still check previous replies.');
  verify(!await popup.getByRole('textbox').count(),'disabled website action');
+ await preference('Record activity',true);
+ const headers={'X-Family-PC':'1',Origin:origin};
+ const home=async()=>await (await parent.request.get(origin+'/api/home',{headers})).json();
+ const sample=await (await parent.request.get(origin+'/test-templates',{headers})).json();
+ const first=await home();
+ const enabled=await parent.request.post(origin+'/api/children/mia',{headers,data:{revision:first.revision,action:'family',family:sample}});
+ verify(enabled.ok(),'could not enable the fictional profiles');
+ await popup.reload();
+ await popup.getByLabel('Profiles and time').selectOption('profile:free',{timeout:4500});
+ await popup.getByLabel('Reason (optional)').fill('My homework is finished');
+ await click(popup,'Ask to switch');await waitText(popup,'Request sent.');
+ await parent.goto(origin+'/#today');await parent.reload();
+ await waitText(parent,'My homework is finished');
+ await answer('Free time','Approve');
+ verify((await home()).children[0].time.profile==='Free time','approved profile did not reach the dashboard');
+ await click(popup,'Ask a parent');
+ await popup.getByLabel('Profiles and time').selectOption('category:games',{timeout:4000});
+ await click(popup,'Ask for more time');await waitText(popup,'Request sent.');
+ await parent.reload();await answer('Games','Approve');
+ const today=(await home()).children[0];
+ verify(today.time.categories.find(c=>c.id==='games').minutes===75,'missing thirty minute activity top-up');
+ verify(today.decision.budget===first.children[0].decision.budget,'activity credit extended the regular allowance');
  verify(errors.length===0,errors.join(';'));
- return {start,end,passed:'Packaged worker, tab cutoff, return after approval, popup, native frames, named pipe, temporary SQLite, PWA, approvals, decline and independent controls'};
+ return {start,end,passed:'Packaged worker, tab cutoff, return after approval, popup, native frames, named pipe, temporary SQLite, PWA, profile and category approvals, reasons, decline and independent controls'};
  }finally{await ctx.close()}
 }

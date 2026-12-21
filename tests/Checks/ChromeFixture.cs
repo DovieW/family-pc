@@ -34,6 +34,7 @@ internal static class ChromeFixture
                     app.MapGet("/popup/"+file,()=>Results.Bytes(bytes,type));
                 }
             }
+            app.MapGet("/test-templates",()=>Results.Json(Demo.Examples(),Files.Json));
             var activity=new BrowserActivity();
             app.MapPost("/test-native",async (HttpRequest req)=>{
                 if(req.Headers.Origin!="http://127.0.0.1:5085" || req.ContentType!="application/octet-stream")
@@ -53,7 +54,8 @@ internal static class ChromeFixture
                 var policy=files.LoadPolicy(device);
                 files.History.RecordAnswers(policy);
                 var rule=policy.Rules[child.Id];
-                int used=files.LoadUsage().Seconds(child.Id,DateOnly.FromDateTime(now.Date));
+                var day=DateOnly.FromDateTime(now.Date);
+                var ledger=files.History.Ledger(day,files.LoadUsage());
                 BudgetSnapshot? snapshot=null;
                 var exercise=req.Query.ContainsKey("budget");
                 if(exercise)
@@ -63,8 +65,10 @@ internal static class ChromeFixture
                     rule=rule.ApplyBudgets(now,stopped);
                     snapshot=new(TabBudget.For(rule,stopped,true,true)!,now,DateOnly.FromDateTime(now.Date));
                 }
+                var evaluation=BudgetEngine.Evaluate(policy,child.Id,now,device.Zone(),ledger,id=>files.History.Totals(id,day,ledger));
+                if(!exercise)rule=evaluation.Effective;
                 var answer=ChromeRequests.Handle(wire.AsSpan(1,wire.Length-2),files.History,child,exercise,
-                    rule,rule.At(now.DateTime,used),now,activity,true,device.Zone(),budget:snapshot);
+                    rule,evaluation.Decision,now,activity,true,device.Zone(),()=>files.LoadPolicy(device),snapshot,exercise?null:evaluation);
                 var response=JsonSerializer.SerializeToUtf8Bytes(answer,ChromeRequests.Json);
                 await worker.WriteAsync(response,token);
                 await worker.WriteAsync("\n"u8.ToArray(),token);
