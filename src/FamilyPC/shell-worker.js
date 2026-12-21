@@ -54,7 +54,7 @@ self.addEventListener('fetch', event => {
 });
 
 function noticeRoute(route) {
-  return typeof route==='string' && (/^programs\/[1-9]\d{0,18}$/.test(route) ||
+  return typeof route==='string' && (/^(?:programs|digest)\/[1-9]\d{0,18}$/.test(route) ||
     ['inbox','history','devices'].includes(route)) ? route : 'today';
 }
 

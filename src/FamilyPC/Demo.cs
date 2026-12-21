@@ -61,6 +61,7 @@ public static class Demo
         history.Event("mia","installed","product","Blocks",now.AddDays(-2),"Profile · Sample games · 1.4");
         history.Event("","updated","product","Learn Studio",now.AddHours(-3),"Computer · 64-bit list · Sample publisher · 3.1 → 3.2 · learn.exe");
         history.Event("mia","removed","product","Reading practice",now.AddHours(-1),"Profile · Sample lessons · 2.0");
+        history.Weekly("noah",DateOnly.FromDateTime(now.Date),now);
         history.Event("","alert","computer","Codex CLI",now.AddHours(-2));
         history.Event("mia","granted","site","library.example",now.AddMinutes(-8));
         history.Send("mia","Alex","Dinner is at six. Please finish your project before then.",now.AddMinutes(-10));

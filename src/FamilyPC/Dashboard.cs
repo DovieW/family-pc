@@ -134,6 +134,9 @@ public static class Dashboard
         });
         app.MapGet("/api/program-notice/{id:long}",(long id)=>files.History.ProgramEvent(device,id) is {} item?
             Results.Ok(item):Results.NotFound(new{error="This program change is no longer available."}));
+        app.MapGet("/api/weekly-notice/{id:long}",(long id)=>
+            files.History.WeeklyEvent(device,id) is {} item && files.LoadPolicy(device).Plan.For(item.Child).Features.Digest?
+                Results.Ok(new {item.Child,item.End}):Results.NotFound(new{error="This weekly digest is unavailable."}));
         app.MapGet("/api/programs/{id}", (string id) => ProgramReport.For(files,device,id));
         app.MapGet("/api/family/{id}",(string id)=>control.Detail(id));
         app.MapPost("/api/simulate/{id}",(string id,Scenario input)=>control.Simulate(id,input));

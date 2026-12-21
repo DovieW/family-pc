@@ -25,12 +25,12 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
         bool health=item.Event is "alert" or "recovered";
         string? title=item.Event switch
         {
-            "digest" when Digest=>"Weekly digest ready",
+            "digest" when Digest && item.Kind=="week"=>"Weekly digest ready",
             "cutoff" when Requests=>"Time is up",
             "requested" when Requests=>"New request",
             "reminded" when Reminders=>"Request reminder",
             "approved" or "declined" or "adult needed" when Decisions=>"Request "+item.Event,
-            "expired" or "revoked" when Expirations && item.Kind!="time"=>"Permission "+item.Event,
+            "expired" or "revoked" when Expirations && !Wish.EndsToday(item.Kind)=>"Permission "+item.Event,
             "alert" when Health=>"Check protection",
             "recovered" when Health=>"Protection restored",
             "blocked" when Blocked=>"Access blocked",
@@ -40,7 +40,8 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
         if(title==null)return null;
         string kind=item.Kind switch
         {
-            "time"=>"Extra time","hours"=>"Scheduled hours","usb"=>"USB drive","site"=>"Website",
+            "time"=>"Extra time","category"=>"Activity time","profile"=>"Change profile","together"=>"Use together",
+            "hours"=>"Scheduled hours","usb"=>"USB drive","site"=>"Website",
             "app"=>"Program","internet"=>"Internet access","install"=>"Install a program","chrome"=>"Chrome reporting",
             "session"=>"Session control","companion"=>"Child dashboard","programs"=>"Program controls","storage"=>"USB storage",
             "browser"=>"Browser policy","chromeRecovery"=>"Chrome exception",
@@ -65,7 +66,8 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
         }
         var text=item.Event=="digest"?"Open Family PC to review the week.":Detailed?(item.Child.Length==0?"Shared PC":child)+" · "+kind+(target==""?"":" · "+target):"Open Family PC on your home network.";
         string id=item.Id.ToString(CultureInfo.InvariantCulture);
-        string route=request?"inbox":health?"devices":item.Kind=="product"?"programs/"+id:"history";
+        string route=request?"inbox":health?"devices":item.Kind=="product"?"programs/"+id:
+            item.Event=="digest"?"digest/"+id:"history";
         return new(title,text,route,"family-"+id,count);
     }
 }
@@ -83,6 +85,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
     // 0.5 reads both of the files above with strict JSON. Keep optional
     // extensions outside those records, scoped to a particular subscription.
     private string ProgramFile(string phone)=>files.PathOf("control/program-notices-"+phone+".json");
+    private string DigestFile(string phone)=>files.PathOf("control/digest-notices-"+phone+".json");
     private string RetryFile(string phone)=>files.PathOf("reports/notice-attempt-"+phone+".json");
     private sealed record Attempt(string Id,long Through,int Attempts,DateTimeOffset? Retry,string Tag);
     private static T? Optional<T>(string path) where T:class
@@ -95,15 +98,19 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
     {
         Guard.That(Guid.TryParseExact(id,"N",out _),"Choose a paired phone.");
         var value=Optional<Registration>(AddressFile(id));
-        return value!=null && Optional<string>(ProgramFile(id))==value.Id?
-            value with {Options=value.Options with {Programs=true}}:value;
+        if(value==null)return null;
+        return value with {Options=value.Options with {
+            Programs=Optional<string>(ProgramFile(id))==value.Id,
+            Digest=Optional<string>(DigestFile(id))==value.Id}};
     }
     private void Store(string phone,Registration value)
     {
         // Stop an old opt-in first. A new opt-in takes effect only after
         // its registration and all other preferences are in place.
         if(!value.Options.Programs)File.Delete(ProgramFile(phone));
-        Files.Write(AddressFile(phone),value with {Options=value.Options with {Programs=false}});
+        if(!value.Options.Digest)File.Delete(DigestFile(phone));
+        Files.Write(AddressFile(phone),value with {Options=value.Options with {Programs=false,Digest=false}});
+        if(value.Options.Digest)Files.Write(DigestFile(phone),value.Id);
         if(value.Options.Programs)Files.Write(ProgramFile(phone),value.Id);
     }
     private Delivery State(string phone,Registration registration)
@@ -136,6 +143,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
         {
             File.Delete(AddressFile(phone));
             File.Delete(ProgramFile(phone));
+            File.Delete(DigestFile(phone));
         }
     }
 
@@ -181,7 +189,8 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
     {
         var paired=phones.Active();
         var local=TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,device.Zone()).DateTime);
-        var controls=files.LoadPolicy(device).Checks;
+        var policy=files.LoadPolicy(device);
+        var controls=policy.Checks;
         bool enabled=controls.Notifications;
         foreach(string file in Directory.EnumerateFiles(files.PathOf("control"),"alerts-*.json"))
         {
@@ -247,9 +256,10 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
                 foreach(var item in files.History.After(cursor))
                 {
                     var name=item.Kind is ("computer" or "product") && item.Child.Length==0?device.Name:device.Children.FirstOrDefault(c=>c.Id==item.Child)?.Name;
-                    bool staleTime=item.Kind=="time" && item.Event is ("requested" or "cutoff" or "reminded") &&
+                    bool staleTime=Wish.EndsToday(item.Kind) && item.Event is ("requested" or "cutoff" or "reminded") &&
                         TimeZoneInfo.ConvertTime(item.At,device.Zone()).Date<TimeZoneInfo.ConvertTime(now,device.Zone()).Date;
-                    if(!staleTime && (item.Kind!="product" || controls.Inventory) && item.At>=registration.Since.AddSeconds(-1) && name!=null)
+                    if(!staleTime && (item.Kind!="product" || controls.Inventory) && item.At>=registration.Since.AddSeconds(-1) && name!=null &&
+                        (item.Event!="digest" || policy.Plan.For(item.Child).Features.Digest))
                         notice=opts.Notice(item,name,count,now);
                     if(notice!=null){cursor=item.Id;break;}
                     skipped=item.Id;

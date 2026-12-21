@@ -12,8 +12,8 @@ const sectionNames = {today:'Today', inbox:'Inbox', history:'History', rules:'Ru
 const section = () => Object.hasOwn(sectionNames, location.hash.slice(1)) ? location.hash.slice(1) : 'today';
 let data, child, busy = false, tab = section(), toastTimer, offline = false, pairing = false;
 let phones = [];
-const programRoute=/^programs\/([1-9]\d{0,18})$/;
-let pendingNotice=programRoute.test(location.hash.slice(1)) ? location.hash.slice(1) : null;
+const noticeRoute=/^(programs|digest)\/([1-9]\d{0,18})$/;
+let pendingNotice=noticeRoute.test(location.hash.slice(1)) ? location.hash.slice(1) : null;
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -650,17 +650,19 @@ function openNotice() {
       document.querySelector('dialog[open]'))return;
   const route=pendingNotice;
   pendingNotice=null;
-  const program=programRoute.exec(route);
-  if(!program)return navigate(route);
+  const notice=noticeRoute.exec(route);
+  if(!notice)return navigate(route);
   // Consume the link once, even when starting from a closed Home Screen app.
   const launch=location.hash==='#'+route;
-  if(launch)history.replaceState(null,'','#rules');
-  navigate('rules',!launch);
-  activityLog.programNotice(program[1]);
+  const target=notice[1]==='digest'?'today':'rules';
+  if(launch)history.replaceState(null,'','#'+target);
+  navigate(target,!launch);
+  if(notice[1]==='digest')family.digestNotice(notice[2]);
+  else activityLog.programNotice(notice[2]);
 }
 navigator.serviceWorker?.addEventListener('message',e=>{
   const {action,route}=e.data||{};
-  if(action!=='open' || typeof route!=='string' || !(Object.hasOwn(sectionNames,route) || programRoute.test(route)))return;
+  if(action!=='open' || typeof route!=='string' || !(Object.hasOwn(sectionNames,route) || noticeRoute.test(route)))return;
   pendingNotice=route;
   openNotice();
 });

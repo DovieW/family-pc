@@ -56,6 +56,27 @@ internal static class FamilyBoundaryChecks
             return ChromeRequests.Handle(JsonSerializer.SerializeToUtf8Bytes(request,ChromeRequests.Json),
                 history,child,true,eval.Effective,eval.Decision,now,browser,true,zone,()=>p,snap,eval);
         }
+        var plain=Plan(home with {Features=new()});
+        check(Send(plain,new("status")).Family==null,"hide all family options when disabled");
+        var onlyProfiles=Send(Plan(home with {Features=new(Profiles:true)}),new("status")).Family;
+        var onlyExplanations=Send(Plan(home with {Features=new(Explanations:true)}),new("status")).Family;
+        check(onlyProfiles is {Profile:"Everyday",Categories.Length:0,Explain:false} &&
+            onlyExplanations is {Profile:null,Categories.Length:0,Explain:true},
+            "Chrome profile and explanation controls are independent");
+        var catchAll=Plan(home with {Features=new(Budgets:true),Categories=[..home.Categories,new("other","Other",20,[],[])]});
+        var browserRules=Send(catchAll,new("status")).Family;
+        check(browserRules is {Profile:null,Categories.Length:4} &&
+            browserRules.Categories.Single(c=>c.Fallback).Id=="other" &&
+            browserRules.Categories.Single(c=>c.Id=="games").Sites is ["games.example"] &&
+            browserRules.Categories.Single(c=>c.Id=="school") is {Remaining:null,Sites.Length:2},
+            "Chrome receives exact category domains, unlimited exceptions and the fallback");
+        ChromeCategory[] Restrictions(ChildOptions options)=>Send(catchAll with {Rules=new(catchAll.Rules)
+            {["mia"]=catchAll.Rules["mia"] with {Options=options}}},new("status")).Family!.Categories;
+        var withoutHistory=Restrictions(new(WebHistory:false));
+        var withoutSites=Restrictions(new(WebHistory:true,Websites:false));
+        check(withoutHistory.Length==3 && withoutHistory.All(c=>c.Remaining!=null) &&
+            withoutHistory.Concat(withoutSites).All(c=>c.Sites.Length==0 && !c.Fallback),
+            "Chrome gets no site assignments when history or website controls are off");
         var signal=new BrowserSignal("2.2.0",true,Url:"https://play.games.example/",Blocked:true,
             Source:"12345678123456781234567812345678");
         var report=Send(policy,new("report",Signal:signal));
@@ -77,6 +98,8 @@ internal static class FamilyBoundaryChecks
         check(pending.Length==3 && pending.All(w=>w.IsPastDay(now.AddDays(1),zone)) &&
             pending.Single(w=>w.Kind=="category").ForDisplay(home,device).Label=="Games" &&
             pending.Single(w=>w.Kind=="profile").ForDisplay(home,device).Label=="Free time","all three one-time requests end at local midnight");
+        check(history.Pending(now,zone)==4 && history.Pending(now.AddDays(1),zone)==1,
+            "the notification badge drops expired one-time requests before the next worker check");
         history.ExpireTimeRequests(now.AddDays(1),zone);
         check(history.Requests("mia").All(w=>w.Status=="expired"),"settle group, profile and category requests at midnight");
 
@@ -95,6 +118,9 @@ internal static class FamilyBoundaryChecks
         var manual=Seconds(policy with {Live=run},now);
         check(manual is [{Seconds:3,Segment.Profile:"Free time"},{Seconds:2,Segment.Profile:"Homework"}],
             "a fractional temporary deadline splits billing at the next measured second");
+        var exact=new FamilyLive(new(){{"mia",new("free",now.AddSeconds(2))}},[]);
+        check(Seconds(policy with {Live=exact},now) is [{Seconds:2,Segment.Profile:"Free time"},{Seconds:3,Segment.Profile:"Homework"}],
+            "a billed second exactly at expiry belongs to the next profile with no redundant split");
         var joint=new Joint("film","movie","mia",["mia","noah"],false,now,now.AddMilliseconds(1800));
         var grouped=Seconds(policy with {Live=FamilyLive.Empty with {Joint=joint}},now);
         check(grouped is [{Seconds:2,Segment.Joint:"film"},{Seconds:3,Segment.Joint:null}],
@@ -116,6 +142,31 @@ internal static class FamilyBoundaryChecks
         var off=Plan(home with {Features=home.Features with {Profiles=false}});
         control.Import(FamilySettings.From(off),active.Revision);
         check(files.LoadPolicy(device).Live?.Manual.Count==0,"an import that disables profiles clears the override");
+        var revision=files.LoadPolicy(device).Revision;
+        control.Apply("mia",new(revision,"family",Family:policy.Plan));
+        JsonElement Dashboard(bool demo=false)=>JsonSerializer.SerializeToElement(
+            new Control(device,files,new TestTime(now),demo).Dashboard(),Files.Json).GetProperty("children")[0];
+        check(Dashboard().GetProperty("partners").EnumerateArray().Select(p=>p.GetString()).SequenceEqual(["noah"]),
+            "the dashboard lists eligible siblings and excludes the requesting child");
+        var current=files.LoadPolicy(device);
+        var offline=current.Rules["mia"] with {Options=new(ProgramControl:true,InternetControl:true),
+            InternetApps=[],School=new(1,"08:00","18:00")};
+        current.Rules["mia"]=offline;
+        Files.Write(files.PolicyFile,current);
+        var usage=Usage.Empty() with {Updated=now,Revision=current.Revision};
+        usage.Days["mia"]=new(){{day,60}};
+        bool OfflineView(Protection label,int rev,bool demo=false)
+        {
+            var off=Protection.Off();
+            usage.Now["mia"]=new("active","written",App:"winword",Coverage:new(off,off,label,off,off,off));
+            history.Save(usage with {Revision=rev},[],day);
+            return Dashboard(demo).GetProperty("time").GetProperty("exemptOnly").GetBoolean();
+        }
+        check(OfflineView(Protection.OfflineOnly,current.Revision) &&
+            !OfflineView(Protection.Applied("Launch rules"),current.Revision) &&
+            !OfflineView(Protection.OfflineOnly,current.Revision-1) &&
+            !OfflineView(Protection.OfflineOnly,current.Revision,true),
+            "only a live worker receipt matching this policy can display offline-only access");
         var entry=JsonSerializer.SerializeToNode(FamilySettings.From(policy),Files.Json)!.AsObject();
         entry["family"]!["children"]!["mia"]!["features"]!.AsObject().Remove("exemptions");
         var config=files.PathOf("draft.json");

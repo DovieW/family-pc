@@ -398,6 +398,16 @@ export function familyTools(ui) {
       render(await request('family/'+person.id));
     });
   }
+  function digestNotice(id) {
+    loadPanel('Weekly digest',async box=>{
+      const link=await request('weekly-notice/'+id);
+      if(!link||!box.isConnected)return;
+      const person=data().children.find(c=>c.id===link.child);
+      if(!person)throw Error('This child is no longer listed.');
+      ui.choose(person);
+      digest(link.end);
+    });
+  }
   function digest(end=today()) {
     loadPanel('Weekly digest',async box=>{
       const report=await request('digest/'+child().id+'?end='+end);
@@ -408,7 +418,7 @@ export function familyTools(ui) {
       const next=action('Next week',()=>digest(shiftDay(end,7)));
       next.disabled=shiftDay(end,7)>today();
       box.replaceChildren(el('div','actions',action('Previous week',()=>digest(shiftDay(end,-7))),next),
-        el('div','callout',sub(dayLabel(report.from)+' – '+dayLabel(report.to)),heading(display(report.seconds)+' on screen'),
+        el('div','callout',sub(child().name+' · '+dayLabel(report.from)+' – '+dayLabel(report.to)),heading(display(report.seconds)+' on screen'),
           info(display(report.previous)+' in the previous week'),sub(report.seconds?'Busiest hour · '+String(peak).padStart(2,'0')+':00':'No recorded activity')),
         info(report.requests+' requests · '+report.blocked+' observed blocks'),...report.highlights.map(info),
         ...totals('Favorite programs',report.apps,false),...totals('Top websites',report.sites,true),
@@ -494,5 +504,5 @@ export function familyTools(ui) {
     return [...(f.timeline?[row('activity','Activity timeline','See this day in order',()=>timeline(day))]:[]),
       ...(f.digest?[row('clock','Weekly digest','7 days ending '+dayLabel(day),()=>digest(day))]:[])];
   }
-  return {home,hub,historyRows,assignActivity,simulate,plan};
+  return {home,hub,historyRows,assignActivity,simulate,plan,digestNotice};
 }

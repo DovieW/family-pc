@@ -47,6 +47,13 @@ internal static class AlertChecks
             "quiet hours cross midnight with an exclusive end");
         var start=DateTimeOffset.Parse("2026-12-21T12:00:00Z");
         var sample=new FamilyEvent(25,"mia","requested","site","learn.example",start,"private note");
+        var digest=sample with {Kind="week",Event="digest"};
+        check(opts.Notice(digest,"Mia",0,start)==null &&
+            (opts with {Digest=true}).Notice(digest,"Mia",0,start) is {Route:"digest/25",Body:"Open Family PC to review the week."},
+            "weekly notices are opt-in and expose only a sequence number");
+        check(new[]{"time","category","profile","together"}.All(k=>
+            opts.Notice(sample with {Event="expired",Kind=k},"Mia",0,start)==null),
+            "expired day requests are not permission notices");
         check(opts.Notice(sample,"Mia",2,start) is {Body:"Mia · Website · learn.example",Route:"inbox",Badge:2},
             "detailed push includes a domain, never the parent note");
         check(!opts.Notice(sample with{Target="https://learn.example/path?lesson=4"},"Mia",0,start)!.Body.Contains("path") &&
@@ -84,7 +91,7 @@ internal static class AlertChecks
         receiver.Status=HttpStatusCode.Created;
         await Tick(10);
         check(receiver.Received.Count==1,"retry held until backoff expires");
-        broker.Save(phone.Id,new(address,opts with{Blocked=true,Programs=true}),start.AddSeconds(11));
+        broker.Save(phone.Id,new(address,opts with{Blocked=true,Programs=true,Digest=true}),start.AddSeconds(11));
         broker=new Alerts(files,device,phones);
         var original=Files.Read<Address05>(files.PathOf("control/alerts-"+phone.Id+".json"));
         var waiting=Files.Read<Delivery05>(files.PathOf("reports/alerts-"+phone.Id+".json"));
@@ -92,9 +99,11 @@ internal static class AlertChecks
             waiting.Retry==start.AddSeconds(16),"a rollback can read the paired address, updated settings and retry deadline");
         bool Programs()=>JsonSerializer.SerializeToElement(broker.Status(phone.Id),Files.Json)
             .GetProperty("options").Deserialize<AlertOptions>(Files.Json)!.Programs;
-        check(Programs(),"program alerts survive a restart without changing the older registration format");
+        bool Weekly()=>JsonSerializer.SerializeToElement(broker.Status(phone.Id),Files.Json)
+            .GetProperty("options").Deserialize<AlertOptions>(Files.Json)!.Digest;
+        check(Programs() && Weekly(),"program and weekly alerts survive a restart without changing the older registration format");
         broker.Save(phone.Id,new(address,opts),start.AddSeconds(12));
-        check(!Programs() && !File.Exists(files.PathOf("control/program-notices-"+phone.Id+".json")),
+        check(!Programs() && !Weekly() && !File.Exists(files.PathOf("control/program-notices-"+phone.Id+".json")),
             "turning off program alerts on the same phone clears its opt-in while a different notice is retrying");
         broker.Save(phone.Id,new(address,opts with{Programs=true}),start.AddSeconds(12));
         await Tick(13);

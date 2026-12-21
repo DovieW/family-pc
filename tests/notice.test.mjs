@@ -29,11 +29,11 @@ test('software alert opens a local event or wakes the current parent dashboard',
   await click('programs/42');
   assert.equal(opened,'/#programs/42');
   assert.ok(closed);
-  for(const route of ['devices','inbox','history']) {
+  for(const route of ['devices','inbox','history','digest/2']) {
     await click(route);
     assert.equal(opened,'/#'+route);
   }
-  for(const route of ['programs/0','programs/abc','programs/1?name=sample','https://example.test','programs/5/6',null]) {
+  for(const route of ['digest/Mia','digest/0','digest/1?name=sam','programs/0','programs/abc','programs/1?name=sample','https://example.test','programs/5/6',null]) {
     await click(route);
     assert.equal(opened,'/#today');
   }

@@ -29,7 +29,8 @@ public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset 
         _ => throw new InvalidDataException("Unsupported request.")
     };
 
-    public bool IsPastDay(DateTimeOffset now,TimeZoneInfo zone)=>Kind is "time" or "category" or "together" or "profile" &&
+    public static bool EndsToday(string kind)=>kind is "time" or "category" or "together" or "profile";
+    public bool IsPastDay(DateTimeOffset now,TimeZoneInfo zone)=>EndsToday(Kind) &&
         TimeZoneInfo.ConvertTime(Created,zone).Date<TimeZoneInfo.ConvertTime(now,zone).Date;
 
     public Change Approval(int revision, string? duration=null, int? minutes=null,bool? personal=null) => Kind switch

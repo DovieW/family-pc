@@ -179,9 +179,11 @@ public sealed partial class History
         return (new(key,[..changes]),next.Deserialize<FamilySettings>(Files.Json)!);
     }
 
+    static DateOnly WeekStart(DateOnly date)=>date.AddDays(-((int)date.DayOfWeek+6)%7);
+
     public void Weekly(string id,DateOnly today,DateTimeOffset now)
     {
-        var first=today.AddDays(-((int)today.DayOfWeek+6)%7);
+        var first=WeekStart(today);
         using var db=Open(true);
         using var tx=db.BeginTransaction();
         using var cmd=db.CreateCommand();

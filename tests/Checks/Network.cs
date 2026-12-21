@@ -100,6 +100,12 @@ internal static class Network
             files.History.Event("mia","requested","site","lesson.example",DateTimeOffset.UtcNow);
             check((await client.GetAsync("/api/program-notice/"+files.History.NewestEvent())).StatusCode==HttpStatusCode.NotFound,
                 "a program notification link only returns a software change");
+            var friday=DateTimeOffset.Parse("2026-12-25T16:15:00Z");
+            files.History.Weekly("noah",new(2026,12,25),friday);
+            var weeklyPath="/api/weekly-notice/"+files.History.NewestEvent();
+            check((await client.GetAsync(weeklyPath)).StatusCode==HttpStatusCode.NotFound &&
+                (await client.GetAsync("/api/program-notice/"+files.History.NewestEvent())).StatusCode==HttpStatusCode.NotFound,
+                "weekly links cannot cross event types or bypass the digest switch");
             var edit = new Change(files.LoadPolicy(enrolled).Revision, "pause", false);
             var path = "/api/children/mia";
             check((await client.PostAsJsonAsync(path,edit)).IsSuccessStatusCode,"authenticated change");
@@ -133,6 +139,11 @@ internal static class Network
             var save=await second.PostAsJsonAsync(path,full);
             check(save.IsSuccessStatusCode && files.LoadPolicy(enrolled).Plan.For("mia").Profiles.Length==22 &&
                 files.History.Edits().First().Actor=="Jamie","second parent can save a large family plan through the worker");
+            var weekly=await second.GetAsync(weeklyPath);
+            var week=await weekly.Content.ReadFromJsonAsync<Dictionary<string,string>>();
+            check(weekly.IsSuccessStatusCode && weekly.Headers.CacheControl?.NoStore==true &&
+                week?["child"]=="noah" && week["end"]=="2026-12-20",
+                "a late-week notification selects the right child and last complete week");
             var message=await second.PostAsJsonAsync("/api/message/mia",new MessageInput("Have a good day!"));
             check(message.IsSuccessStatusCode && files.History.Letters("mia").First().Author=="Jamie",
                 "messages use the current parent identity in the worker");
@@ -147,6 +158,8 @@ internal static class Network
             check((await ParentWriter.Send(files,new(phone.Id,"mia",null,"Old session"),default)).Status==403,
                 "worker rejects a request if the phone was revoked before dispatch");
             check((await client.GetAsync("/api/home")).StatusCode == HttpStatusCode.Unauthorized, "revocation takes effect");
+            check((await client.GetAsync(weeklyPath)).StatusCode==HttpStatusCode.Unauthorized,
+                "a revoked phone cannot follow a weekly digest");
             check((await client.GetAsync(noticePath)).StatusCode==HttpStatusCode.Unauthorized,
                 "a revoked phone cannot follow a program alert");
         }

@@ -36,6 +36,10 @@ internal static class UpgradeChecks
         Run("INSERT OR REPLACE INTO live SELECT * FROM live");
         check(history.Snapshot().Now["mia"].Coverage is null,"an old worker write cannot leave stale protection status");
         history.Submit("mia","time",null,now);
+        Run("ALTER TABLE edits RENAME TO future_edits");
+        check(history.Requests("mia").Any(w=>w.Kind=="time" && w.Explanation==null),
+            "the inbox tolerates a database with explanations but no parent attribution table");
+        Run("ALTER TABLE future_edits RENAME TO edits");
         var prior=history.Day("mia",day).Hours.Sum();
         Run("""
             DROP TRIGGER clear_coverage; DROP TRIGGER clear_updated_coverage; DROP TABLE live_coverage;

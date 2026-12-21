@@ -69,6 +69,20 @@ async page => {
     await hub(/^Change history/);await button(/^Demo parent/).first().waitFor({timeout:3000});await shot('history');
     await hit(/^Demo parent · family/);
     await wait('Restore selected settings');await shot('restore');await commit('Restore selected settings');
+    const log=await (await page.request.get(base.origin+'/api/events/noah',{headers:{'X-Family-PC':'1'}})).json();
+    const item=log.items.find(e=>e.event==='digest');
+    if(!item)throw Error('Missing weekly reminder');
+    const route='digest/'+item.id;
+    await hub(/^Messages & wish/);
+    await page.getByLabel('Message to Mia').fill('Still writing');
+    await page.evaluate(route=>navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{action:'open',route}})),route);
+    if(await page.getByLabel('Message to Mia').inputValue()!=='Still writing')throw Error('A weekly link interrupted a draft');
+    await close();await wait('Favorite programs');
+    await modal.getByText(/^Noah · /).first().waitFor({timeout:4000});
+    await close();
+    await page.goto(base.origin+'/#'+route);await page.reload();await wait('Favorite programs');
+    await modal.getByText(/^Noah · /).first().waitFor({timeout:4000});
+    if(page.url().includes('digest/'))throw Error('Weekly reminder was not consumed');
     if(errors.length)throw Error(errors.join(' | '));
     return {engine,result:'PASS',screens:names};
   } finally {page.off('pageerror',capture);}
