@@ -7,7 +7,7 @@ public sealed record CategoryTime(string Id,string Name,int Used,int Minutes,boo
 public sealed record PoolTime(string Id,string Name,string Mode,int Used,int Remaining,int Reserved,int Flexible);
 public sealed record TimeView(string Profile,string Source,Transition? Next,int Regular,int Personal,
     CategoryTime[] Categories,PoolTime? Pool,PoolTime? Together,string? Session,DateTimeOffset? Until,
-    string Explanation,string? Category=null,bool Allowed=true)
+    string Explanation,string? Category=null,bool Allowed=true,bool ExemptOnly=false)
 {
     public bool Limited(ChildOptions options)=>options.Activity &&
         (options.DailyLimit || Pool?.Mode=="cap" || Session!=null);
@@ -16,6 +16,25 @@ public sealed record ActivityTotals(Dictionary<string,int> Apps,Dictionary<strin
 public sealed record Evaluation(Resolved Current,Rule Effective,Decision Decision,TimeView View,
     string[] BlockedApps,string[] Exhausted,bool EndJoint=false)
 {
+    // Ordinary website rules or a list of disallowed applications never establish
+    // a restricted desktop. Only the Windows worker can supply the current proof.
+    public string[] OfflineCandidates()
+    {
+        if(View.Session!=null || EndJoint || Effective.Controls is not
+            {Activity:true,AppLimits:true,ProgramControl:true,InternetControl:true,RequireCompanion:true} ||
+            Effective.Network.Length!=0 || Decision.Reason is "schedule" or "paused" ||
+            !View.Limited(Effective.Controls) || Decision.Remaining>120)return [];
+        return Current.Plan.Categories.Where(c=>View.Categories.Any(t=>t.Id==c.Id && t.Exempt && t.Remaining!=0))
+            .SelectMany(c=>c.Apps).Where(Resolved.DesktopApp).Except(BlockedApps).Order().ToArray();
+    }
+
+    public Evaluation Offline(string? app,bool verified)
+    {
+        if(!verified || Decision.Reason!="limit" || app==null || !OfflineCandidates().Contains(app))return this;
+        return this with {Decision=Decision with {Reason="available"},
+            View=View with {ExemptOnly=true,Allowed=true,Explanation="Regular time is up. Only verified offline activities are available."}};
+    }
+
     public string SiteReason(string host)
     {
         if(View.Session!=null && !Effective.StandingAccess("site",host))return "Together · site restricted by a participant’s rules";

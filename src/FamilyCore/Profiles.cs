@@ -280,7 +280,9 @@ public record Resolved(ChildPlan Plan,Profile? Profile,string Source,Rule Rule)
         }
         return Plan.Categories.FirstOrDefault(c=>c.Apps.Contains(app))??Plan.Categories.FirstOrDefault(c=>c.Id=="other");
     }
+    public static bool DesktopApp(string app)=>app is not ("" or "chrome" or "msedge" or "firefox" or "brave" or "opera" or
+        "vivaldi" or "chromium" or "msedgewebview2" or "iexplore") && !Guard.ProtectedApps.Contains(app);
     public bool Exempt(Category? c,string app,string? host)=>c?.Exempt==true && Plan.Features.Exemptions &&
-        (app!="chrome" || host!=null && Rule.Controls.WebHistory && c.Sites.Any(s=>Rule.MatchesDomain(host,s))) &&
-        app!="msedge";
+        (app=="chrome" ? host!=null && Rule.Controls.WebHistory && c.Sites.Any(s=>Rule.MatchesDomain(host,s)) :
+            DesktopApp(app) && c.Apps.Contains(app));
 }

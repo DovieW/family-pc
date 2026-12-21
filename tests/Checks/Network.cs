@@ -60,6 +60,9 @@ internal static class Network
                 }
             }
         };
+        using var writer=new ParentWriter(sample,files);
+        await writer.StartAsync(default);
+        await writer.Ready.WaitAsync(TimeSpan.FromSeconds(10));
         await using var app = Dashboard.Create(sample, files, IPAddress.Loopback, port, false);
         await app.StartAsync();
         using var client = new HttpClient(handler) { BaseAddress = new(origin) };
@@ -109,11 +112,44 @@ internal static class Network
             check((await client.PostAsJsonAsync(path,policy)).IsSuccessStatusCode &&
                 files.LoadPolicy(enrolled).Rules["mia"].Controls==policy.Options,"phone writes the same settings used by Windows");
             var phone = pairing.Find(handler.CookieContainer.GetCookies(client.BaseAddress)["__Host-family-pc"]?.Value)!;
+            var partner=pairing.CreateParent("Jamie");
+            using var browser=new SocketsHttpHandler
+            {
+                UseProxy=false,SslOptions=new(){CertificateChainPolicy=handler.SslOptions.CertificateChainPolicy!.Clone()}
+            };
+            using var second=new HttpClient(browser){BaseAddress=new(origin)};
+            second.DefaultRequestHeaders.Add("X-Family-PC","1");
+            second.DefaultRequestHeaders.Add("Origin", origin);
+            var pairSecond=await second.PostAsJsonAsync("/api/pair",new PairRequest(pairing.Issue(partner)));
+            check(pairSecond.IsSuccessStatusCode,"second parent pairs separately");
+            check((await second.PostAsJsonAsync("/api/phones/"+phone.Id+"/revoke",new{})).StatusCode==HttpStatusCode.Forbidden &&
+                (await client.GetAsync("/api/home")).IsSuccessStatusCode,"phones cannot remove another parent's device");
+            var plan=Demo.Examples();
+            var child=plan.For("mia");
+            // A realistic multi-profile policy exceeds the small request limit for ordinary API operations.
+            plan.Children["mia"]=child with {Profiles=child.Profiles.Concat(Enumerable.Range(0,19).Select(i=>
+                new Profile("sample-"+i,"Sample "+i,Sites:Enumerable.Range(1,25).Select(n=>$"site{n}.example").ToArray()))).ToArray()};
+            var full=new Change(current+1,"family",Family:plan);
+            var save=await second.PostAsJsonAsync(path,full);
+            check(save.IsSuccessStatusCode && files.LoadPolicy(enrolled).Plan.For("mia").Profiles.Length==22 &&
+                files.History.Edits().First().Actor=="Jamie","second parent can save a large family plan through the worker");
+            var message=await second.PostAsJsonAsync("/api/message/mia",new MessageInput("Have a good day!"));
+            check(message.IsSuccessStatusCode && files.History.Letters("mia").First().Author=="Jamie",
+                "messages use the current parent identity in the worker");
+            var competing=new Change(current+2,"activate",Key:"study",Minutes:15);
+            var responses=await Task.WhenAll(client.PostAsJsonAsync(path,competing),second.PostAsJsonAsync(path,competing));
+            check(responses.Count(r=>r.IsSuccessStatusCode)==1 && responses.Count(r=>r.StatusCode==HttpStatusCode.Conflict)==1,
+                "only one simultaneous parent edit commits at a given revision");
+            pairing.RemoveParent(partner);
+            check((await second.GetAsync("/api/home")).StatusCode==HttpStatusCode.Unauthorized,
+                "Windows administrator removes all devices belonging to one parent");
             check((await client.PostAsJsonAsync("/api/phones/" + phone.Id + "/revoke",new {})).IsSuccessStatusCode,"sign out");
+            check((await ParentWriter.Send(files,new(phone.Id,"mia",null,"Old session"),default)).Status==403,
+                "worker rejects a request if the phone was revoked before dispatch");
             check((await client.GetAsync("/api/home")).StatusCode == HttpStatusCode.Unauthorized, "revocation takes effect");
             check((await client.GetAsync(noticePath)).StatusCode==HttpStatusCode.Unauthorized,
                 "a revoked phone cannot follow a program alert");
         }
-        finally { await app.StopAsync(); }
+        finally { await app.StopAsync(); await writer.StopAsync(default); }
     }
 }

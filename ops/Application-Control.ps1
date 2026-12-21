@@ -2,7 +2,7 @@
 #Requires -RunAsAdministrator
 [CmdletBinding(SupportsShouldProcess)]
 param([Parameter(Mandatory)][string]$Computer,
-      [ValidateSet('Plan','Audit','Enforce','Restore','CheckRoster','Sync')][string]$Action='Plan',
+      [ValidateSet('Plan','Audit','Enforce','Restore','CheckRoster','Sync','InspectWorkspace')][string]$Action='Plan',
       [string[]]$BlockedPrograms=@(),[string]$ReviewedSHA256,[switch]$FollowSettings)
 . "$PSScriptRoot\Common.ps1"
 . "$PSScriptRoot\Policy.ps1"
@@ -23,6 +23,13 @@ if ($Action -notin 'Restore','Plan') {
     }
 }
 if ($Action -eq 'CheckRoster') { return }
+if ($Action -eq 'InspectWorkspace') {
+    # No file output or policy writes. Return effective rules to the worker only.
+    if ((Get-Service AppIDSvc).Status -ne 'Running') { throw 'Check Application Identity.' }
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+    [Console]::Out.Write([string](Get-AppLockerPolicy -Effective -Xml))
+    return
+}
 if ($FollowSettings -and $Action -ne 'Enforce') { throw 'Only the Enforce review can authorize following controls.' }
 $guard=[IO.File]::Open("$root\applocker.lock",'OpenOrCreate','ReadWrite','None')
 try {

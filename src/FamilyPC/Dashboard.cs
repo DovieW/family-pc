@@ -13,7 +13,6 @@ public static class Dashboard
         var phones = new Pairings(files, TimeProvider.System);
         var alerts=new Alerts(files,device,phones,demo);
         static string Current(HttpContext ctx)=>(string?)ctx.Items["phone"]??"";
-        static string Actor(HttpContext ctx)=>(string?)ctx.Items["actor"]??"Demo parent";
         var control = new Control(device, files, demo ? new DemoTime() : TimeProvider.System, demo);
         var live = LiveView.Create(device, files, demo);
 
@@ -91,13 +90,12 @@ public static class Dashboard
                 if (phone is null) { res.StatusCode = 401; return; }
                 ctx.Items["phone"] = phone.Id;
                 var parent=phones.Name(phone);
-                if(parent==null && req.Method!="GET" && !req.Path.Equals("/api/phones/"+phone.Id+"/revoke"))
+                if(parent==null && !req.Path.Equals("/api/phones/"+phone.Id+"/revoke"))
                 {
                     res.StatusCode=403;
                     await res.WriteAsJsonAsync(new {error="Ask the Windows administrator to assign this phone to a parent."});
                     return;
                 }
-                ctx.Items["actor"]=parent;
                 var now=DateTime.UtcNow.Ticks;
                 if (now - Interlocked.Read(ref lastActivity) > 10*TimeSpan.TicksPerSecond)
                 {
@@ -107,6 +105,9 @@ public static class Dashboard
                     catch (IOException) { Interlocked.Exchange(ref lastActivity,0); }
                 }
             }
+            if((req.Path.StartsWithSegments("/api/children") || req.Path.StartsWithSegments("/api/simulate")) &&
+                ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} size)
+                size.MaxRequestBodySize=1024*1024;
             try { await next(); }
             catch (StalePolicyException) { res.StatusCode = 409; }
             catch (Exception e) when (e is InvalidDataException or FormatException or ArgumentException)
@@ -136,10 +137,16 @@ public static class Dashboard
         app.MapGet("/api/programs/{id}", (string id) => ProgramReport.For(files,device,id));
         app.MapGet("/api/family/{id}",(string id)=>control.Detail(id));
         app.MapPost("/api/simulate/{id}",(string id,Scenario input)=>control.Simulate(id,input));
-        app.MapPost("/api/message/{id}",(string id,MessageInput input,HttpContext ctx)=>
+        static IResult Failure(EditReply result)=>Results.Json(new {error=result.Error},statusCode:result.Status);
+        app.MapPost("/api/message/{id}",async (string id,MessageInput input,HttpContext ctx)=>
         {
-            control.Message(id,input.Body,Actor(ctx));
-            return control.Detail(id);
+            if(demo)control.Message(id,input.Body,"Demo parent");
+            else
+            {
+                var response=await ParentWriter.Send(files,new(Current(ctx),id,null,input.Body),ctx.RequestAborted);
+                if(response.Status!=200)return Failure(response);
+            }
+            return Results.Ok(control.Detail(id));
         });
         app.MapGet("/api/revisions",(long? before)=>files.History.Edits(before));
         app.MapGet("/api/revisions/{key:long}",(long key)=>files.History.ReviewEdit(key,files.LoadPolicy(device)).Preview);
@@ -155,17 +162,22 @@ public static class Dashboard
         });
         app.MapGet("/api/home", () => control.Dashboard());
         app.MapGet("/api/options", () => new { child = OptionsCatalog.Child, computer = OptionsCatalog.Computer });
-        app.MapPost("/api/children/{id}", (string id, Change input,HttpContext ctx) =>
+        app.MapPost("/api/children/{id}", async (string id, Change input,HttpContext ctx) =>
         {
-            control.Apply(id, input,Actor(ctx));
-            if(demo)
+            if(!demo)
             {
+                var response=await ParentWriter.Send(files,new(Current(ctx),id,input,null),ctx.RequestAborted);
+                if(response.Status!=200)return Failure(response);
+            }
+            else
+            {
+                control.Apply(id,input,"Demo parent");
                 var rules=files.LoadPolicy(device);
                 files.History.RecordAnswers(rules);
                 files.History.ObservePermissions(rules,new DemoTime().GetUtcNow());
             }
             if (input is {Action: "pause", Paused: true} or {Action: "shareMode"}) live.Pause(id);
-            return control.Dashboard();
+            return Results.Ok(control.Dashboard());
         });
         app.MapPost("/api/pair", (PairRequest request, HttpContext ctx) =>
         {

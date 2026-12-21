@@ -110,6 +110,7 @@ if (action == "worker")
     host.Services.AddHostedService(sp => OperatingSystem.IsWindows() ? sp.GetRequiredService<CompanionLink>() : throw new PlatformNotSupportedException());
     host.Services.AddSingleton<AccessEngine>();
     host.Services.AddHostedService(sp=>OperatingSystem.IsWindows()?sp.GetRequiredService<AccessEngine>():throw new PlatformNotSupportedException());
+    host.Services.AddHostedService<ParentWriter>();
     host.Services.AddHostedService<Worker>();
     host.Services.AddHostedService<LocalCare>();
     host.Services.AddHostedService<AlertWorker>();

@@ -7,6 +7,7 @@ namespace FamilyPC;
 
 public sealed record AccessIntent(Child Child,bool Launch,bool Internet,string[] Restricted,string[] Allowed,bool Suspended)
 {
+    public string[] Offline {get;init;}=[];
     public static AccessIntent For(Child child,Rule effective,AppState limits,bool pause)
         =>new(child,effective.Controls.ProgramControl,effective.Controls.InternetControl,
             [..limits.Restricted.Order()], [..effective.Network.Where(name=>!limits.Restricted.Contains(name) &&
@@ -26,6 +27,7 @@ internal sealed record LaunchRule(string Sid,string[] Blocked);
 internal sealed record AccessPlan(AccessIntent Intent,ProgramNetwork Internet,LaunchRule Launch,string[] UnknownLaunch,string[] UnknownInternet);
 public sealed record AccessReceipt(string Key,Protection Launch,Protection Internet,DateTimeOffset CheckedAt)
 {
+    public OfflineWorkspace? Workspace {get;init;}
     internal static AccessReceipt Current(AccessIntent intent,AccessReceipt? last,DateTimeOffset started,DateTimeOffset now)
     {
         if((now-(last?.CheckedAt??started)).TotalSeconds is < -5 or > 90)
@@ -50,6 +52,7 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
     private readonly DateTimeOffset started=DateTimeOffset.UtcNow;
     private DateTimeOffset nextInventory,nextValidation,nextPolicyCheck,nextNetworkCheck;
     private string? lastCatalog;
+    private (string Key,DateTimeOffset Next,OfflineWorkspace? Proof)? workspace;
     private bool inventoryPaused;
 
     public void Submit(AccessIntent[] intents,bool inventory)=>latest.Writer.TryWrite(new(intents,inventory));
@@ -162,6 +165,36 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
             launchIssue=Protection.Missing("Review AppLocker policy, service and account membership. Prior rules may remain.");
         }
 
+        // Only a locally reviewed, offline-only account within two minutes of
+        // its cutoff needs this extra read. The active console has one owner.
+        var target=plans.SingleOrDefault(p=>device.Enforce && p.Intent.Offline.Length!=0 &&
+            p.Intent.Launch && p.Intent.Internet && p.Intent.Allowed.Length==0 && catalog.Network);
+        if(target==null || internetIssue!=null || launchIssue!=null)workspace=null;
+        else
+        {
+            var paths=catalog.Executables.Where(file=>target.Intent.Offline.Contains(ProgramCatalog.Name(file))).ToArray();
+            var key=target.Intent.Key+JsonSerializer.Serialize(paths);
+            if(paths.Length==0)workspace=null;
+            else if(workspace is not {} last || last.Key!=key || now>=last.Next || last.Next>now.AddSeconds(25))
+            {
+                workspace=null;
+                try
+                {
+                    var xml=await Script("InspectWorkspace",stopping);
+                    var support=OfflineWorkspace.Infrastructure(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                        Path.Combine(AppContext.BaseDirectory,"FamilyCompanion.exe"));
+                    var proof=OfflineWorkspace.Inspect(xml,target.Intent.Child.Sid,paths,now,support);
+                    workspace=(key,now.AddSeconds(25),proof);
+                }
+                catch(Exception e) when(!stopping.IsCancellationRequested)
+                {
+                    workspace=(key,now.AddSeconds(25),null);
+                    log.LogWarning("Cannot verify exempt programs ({Kind})",e.GetType().Name);
+                }
+            }
+            if(workspace?.Proof!=null && !InternetRules.Matches(filters))workspace=null;
+        }
+
         receipts=plans.ToDictionary(p=>p.Intent.Child.Id,p=>
         {
             var launch=launchIssue ?? (prior && !following ? Protection.Missing("Manual AppLocker rules. Review or restore on the PC.") :
@@ -175,24 +208,28 @@ public sealed class AccessEngine(Device device,Files files,ILogger<AccessEngine>
                 !catalog.Network ? Protection.Missing("Authorize per-account network rules on the PC.") :
                 p.UnknownInternet.Length>0 ? Protection.Missing("Blocked until reviewed on the PC · "+string.Join(", ",p.UnknownInternet.Take(5))) :
                 Protection.Applied($"IPv4 and IPv6 · {p.Internet.Allowed.Length} approved paths"+(p.Intent.Suspended?" · Chrome suspended":"")));
-            return new AccessReceipt(p.Intent.Key,launch,internet,DateTimeOffset.UtcNow);
+            var proof=p==target?workspace?.Proof:null;
+            return new AccessReceipt(p.Intent.Key,launch,internet,DateTimeOffset.UtcNow){Workspace=proof};
         });
     }
 
-    internal static async Task Script(string action,CancellationToken stopping)
+    internal static async Task<string> Script(string action,CancellationToken stopping)
     {
-        Guard.That(action is "CheckRoster" or "Sync","Unknown review operation.");
+        Guard.That(action is "CheckRoster" or "Sync" or "InspectWorkspace","Unknown review operation.");
         var file=Path.Combine(AppContext.BaseDirectory,"support","Application-Control.ps1");
         var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"))
         {
-            UseShellExecute=false,CreateNoWindow=true,
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=action=="InspectWorkspace",
             ArgumentList={"-NoProfile","-NonInteractive","-File",file,"-Computer",Environment.MachineName,"-Action",action}
         };
+        if(start.RedirectStandardOutput)start.StandardOutputEncoding=System.Text.Encoding.UTF8;
         using var process=Process.Start(start) ?? throw new IOException("Could not start the policy check.");
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(stopping);
         timeout.CancelAfter(TimeSpan.FromSeconds(35));
+        var result=start.RedirectStandardOutput?process.StandardOutput.ReadToEndAsync(timeout.Token):null;
         try{await process.WaitForExitAsync(timeout.Token);}
         catch(OperationCanceledException){if(!process.HasExited)process.Kill(true);throw;}
         if(process.ExitCode!=0)throw new IOException("Windows policy review failed.");
+        return result==null?"":await result;
     }
 }

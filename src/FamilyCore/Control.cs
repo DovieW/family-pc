@@ -292,8 +292,9 @@ public sealed partial class Control(Device device, Files files, TimeProvider clo
                     var used = usage.Seconds(c.Id, today);
                     var evaluation=BudgetEngine.Evaluate(policy,c.Id,now,zone,ledger,
                         k=>files.History.Totals(k,today,ledger),usage.Now.GetValueOrDefault(c.Id)?.App,usage.Now.GetValueOrDefault(c.Id)?.Coverage?.Domain);
-                    var decision=evaluation.Decision;
                     var reading = fresh ? usage.Now.GetValueOrDefault(c.Id) : null;
+                    evaluation=evaluation.Offline(reading?.App,applied && !demo && reading?.Coverage?.Launch==Protection.OfflineOnly);
+                    var decision=evaluation.Decision;
                     if (demo && decision.Reason != "available") reading = new Reading("locked", "preview");
                     if(reading!=null)reading=reading with
                     {

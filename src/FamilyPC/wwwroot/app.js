@@ -266,7 +266,7 @@ function today() {
   meter.max = Math.max(1, d.budget * 60);
   meter.value = Math.min(child.time?.regular??child.used, meter.max);
   meter.setAttribute('aria-label', 'Daily time used');
-  const label = { paused:'Paused', schedule:'Outside hours', limit:'Limit reached' }[d.reason];
+  const label = child.time?.exemptOnly?'Offline activities only':{ paused:'Paused', schedule:'Outside hours', limit:'Limit reached' }[d.reason];
   const remaining = duration(Math.ceil(d.remaining/60));
   const hero = el('section','hero', live, el('h1','number',usedTime(child.time?.regular??child.used)),
     el('p','', 'of ' + duration(d.budget) + ' used today'), meter,

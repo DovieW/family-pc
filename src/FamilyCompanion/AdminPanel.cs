@@ -293,6 +293,8 @@ internal sealed partial class AdminPanel : Form
             var activeRules=device.Children.ToDictionary(c=>c.Id,c=>BudgetEngine.Evaluate(policy,c.Id,now,device.Zone(),ledger,
                 k=>files.History.Totals(k,today,ledger)));
             var evaluation=activeRules[Id];
+            evaluation=evaluation.Offline(active?.App,fresh && usage.Revision==policy.Revision &&
+                active?.Coverage?.Launch==FamilyPC.Protection.OfflineOnly);
             var time=evaluation.Decision;
             var options=selected.Controls;
             webStatus.Text=options.Websites ? "Chrome and Edge  ·  " +
@@ -308,6 +310,7 @@ internal sealed partial class AdminPanel : Form
             var hours=options.Hours ? evaluation.Current.Rule.Day(today).Describe() : "Schedule off";
             var left=limited ? Ui.Minutes(time.Remaining)+" left" : "No daily limit";
             if(evaluation.View.Session!=null || evaluation.View.Pool?.Mode=="cap")left=Ui.Minutes(time.Remaining)+" left";
+            if(evaluation.View.ExemptOnly)left="Offline activities only";
             if(evaluation.Current.Plan.Features.Profiles)summary=evaluation.View.Profile+"   ·   "+summary;
             if(evaluation.View.Next is {} arrival)state.Text+="   ·   Next is "+arrival.Name+" at "+device.LocalTime(arrival.At).ToString("t");
             allowance.Set(people.Text + activeApp,left,summary+"   ·   "+hours,Reason(time.Reason),

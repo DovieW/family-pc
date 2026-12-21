@@ -89,6 +89,8 @@ public sealed partial class Control
         var reading=usage.Now.GetValueOrDefault(id);
         var result=BudgetEngine.Evaluate(policy,id,now,zone,ledger,k=>history.Totals(k,day,ledger),
             reading?.App,reading?.Coverage?.Domain);
+        result=result.Offline(reading?.App,!demo && usage.Revision==policy.Revision &&
+            (now-usage.Updated).TotalSeconds is >=0 and <=35 && reading?.Coverage?.Launch==Protection.OfflineOnly);
         return new(plan,result.View,plan.Features.Messages?history.Letters(id):[],
             plan.Features.Wishlist?history.Wishes(id):[],history.Edits());
     }

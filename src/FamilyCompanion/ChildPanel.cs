@@ -348,7 +348,7 @@ internal sealed partial class ChildPanel : Form
         }
         bool limited=family?.Time.Limited(options)??(options.Activity && options.DailyLimit);
         int minutes=(int)Math.Ceiling(view.Remaining/60.0);
-        string title=view.Reason switch
+        string title=family?.Time.ExemptOnly==true?"Offline activities only":view.Reason switch
         {
             "paused"=>"Time is paused",
             "schedule"=>"Outside computer hours",

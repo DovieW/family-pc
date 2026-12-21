@@ -5,6 +5,8 @@ public sealed record Protection(string State,string Detail)
     public static Protection Off(string why="Disabled by parent")=>new("disabled",why);
     public static Protection Pending(string why)=>new("configured",why);
     public static Protection Missing(string why)=>new("unavailable",why);
+    // Display marker only. The worker always verifies restrictions independently.
+    public static readonly Protection OfflineOnly=Verified("Exempt activities only · offline desktop verified");
     public static Protection Applied(string why)=>new("applied",why);
     public static Protection Verified(string why)=>new("verified",why);
 }

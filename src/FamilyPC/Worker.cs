@@ -139,10 +139,22 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 BudgetSnapshot? budget=TabBudget.For(rule,eval.Exhausted,device.Enforce,unlocked,profileTabs) is {} limitsForTabs?
                     new(limitsForTabs,now,date,profileTabs):null;
                 var limits=new AppState(decision.Remaining,device.Enforce?eval.BlockedApps.ToHashSet():[]);
-                link.Set(child.Id,limits,rule,decision,unlocked,budget,eval,policy);
-                var intent=AccessIntent.For(child,rule,limits,recovery.PauseChrome);
+                var intent=AccessIntent.For(child,rule,limits,recovery.PauseChrome) with
+                {
+                    Offline=device.Enforce && unlocked && connected && !chromeOpen && !recovery.Lock?
+                        eval.OfflineCandidates():[]
+                };
                 intents.Add(intent);
                 var applied=access.Read(intent);
+                if(decision.Reason=="limit" && app!=null && intent.Offline.Contains(app) &&
+                    applied.Internet.State=="applied" && applied.Workspace is {} proof &&
+                    proof.Active(session!,app,now))
+                {
+                    eval=eval.Offline(app,true);
+                    decision=eval.Decision;
+                    if(eval.View.ExemptOnly)applied=applied with {Launch=Protection.OfflineOnly};
+                }
+                link.Set(child.Id,limits,rule,decision,unlocked,budget,eval,policy);
                 var denied=app!=null && limits.Restricted.Contains(app)?app:null;
                 if(denied!=null && denied!=lastDenied.GetValueOrDefault(child.Id))
                     files.History.Event(child.Id,"blocked","app",denied,now,features.Reasons?eval.View.Explanation:null);
