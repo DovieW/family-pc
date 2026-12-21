@@ -16,6 +16,7 @@ jobs:
       - run: node --test tests/chrome/domain.test.mjs tests/chrome/reporter.test.mjs
       - run: dotnet run --project tests/DesktopChecks -c Release --no-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
         with:
           name: synthetic-views
           path: screens/*.png

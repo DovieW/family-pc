@@ -20,6 +20,7 @@ internal sealed class ActivityExplorer:Form
     private long? cursor,next;
     private int sequence;
     private bool loading;
+    internal bool Ready=>sequence>0 && !loading;
     private static DateTimePicker Picker(string label)=>new(){Format=DateTimePickerFormat.Short,Width=148,ShowCheckBox=true,AccessibleName=label};
 
     public ActivityExplorer(Files files,Device device,Child child,DateOnly selected,int report=0)

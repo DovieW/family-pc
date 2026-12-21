@@ -99,9 +99,12 @@ internal static class ViewsChecks
                 Find<ComboBox>(report).Single().SelectedIndex=i;
                 var deadline=DateTime.UtcNow.AddSeconds(4);
                 var list=Find<ListView>(report).Single();
-                while(list.Items.Count==0 && DateTime.UtcNow<deadline){Application.DoEvents();Thread.Yield();}
-                Expect(list.Items.Count>0,names[i]+" report");
-                list.Items[0].Selected=true;
+                while(!report.Ready && DateTime.UtcNow<deadline){Application.DoEvents();Thread.Yield();}
+                Application.DoEvents();
+                Expect(report.Ready && list.Items.Count>0,names[i]+" report · "+string.Join(" / ",Find<Label>(report).Select(l=>l.Text)));
+                Console.WriteLine("Loaded "+names[i]+" · "+list.Items.Count+" rows");
+                var first=list.Items[0]??throw new Exception("No first entry for "+names[i]);
+                first.Selected=true;
                 Application.DoEvents();capture(report,"report-"+names[i]);
             }
         }

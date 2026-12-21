@@ -10,6 +10,7 @@ internal static class Screens
     static void Main()
     {
         Application.EnableVisualStyles();
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         var dir = Directory.CreateTempSubdirectory();
         Directory.CreateDirectory("screens");
