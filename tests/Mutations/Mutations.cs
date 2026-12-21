@@ -208,6 +208,13 @@ static class Mutations
         };
     }
 
+    private static IEnumerable<PatternSyntax> Alternatives(PatternSyntax pattern)
+    {
+        if(pattern is BinaryPatternSyntax {OperatorToken.Text:"or"} choice)
+            return Alternatives(choice.Left).Concat(Alternatives(choice.Right));
+        return [pattern];
+    }
+
     public static IEnumerable<Mutation> For(SyntaxTree tree)
     {
         string file=Path.GetFileName(tree.FilePath);
@@ -217,6 +224,42 @@ static class Mutations
             // Optional argument defaults are emitted into the *caller's* binary,
             // which is deliberately not recompiled for each candidate.
             if (parent.Ancestors().OfType<ParameterSyntax>().Any()) continue;
+            // Joining disjoint alternatives with "and" often cannot compile.
+            // Drop exactly one choice at a time, including a middle option.
+            if(token.Text=="or" && parent is BinaryPatternSyntax choice)
+            {
+                if(choice.Parent is BinaryPatternSyntax {OperatorToken.Text:"or"})continue;
+                var options=Alternatives(choice).ToArray();
+                for(int i=0;i<options.Length;i++)
+                    yield return new(tree,choice.Span,choice.ToString(),
+                        string.Join(" or ",options.Where((_,n)=>n!=i)));
+                continue;
+            }
+            if(parent is BinaryExpressionSyntax expression)
+            {
+                var left=expression.Left;
+                var right=expression.Right;
+                // Changing a short circuit can leave a pattern variable
+                // unassigned. Remove the dependent condition instead.
+                if(token.Text is "&&" or "||" && left.DescendantNodesAndSelf().OfType<IsPatternExpressionSyntax>()
+                    .Any(e=>e.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any()))
+                {
+                    yield return new(tree,expression.Span,expression.ToString(),left.ToString());
+                    continue;
+                }
+                // Reversing an elapsed interval remains a valid TimeSpan.
+                if(token.Text=="-" && left.ToString()=="now" && right.ToString() is
+                    "usage.Updated" or "sample.Time" or "sample.Unbilled")
+                {
+                    yield return new(tree,expression.Span,expression.ToString(),right+" - "+left);
+                    continue;
+                }
+                if(token.Text=="+" && left.ToString()=="RequestTables" && right.ToString()=="BrowsingSchema")
+                {
+                    foreach(var only in new[]{left,right})yield return new(tree,expression.Span,expression.ToString(),only.ToString());
+                    continue;
+                }
+            }
             string? replace=parent switch
             {
                 BinaryExpressionSyntax or RelationalPatternSyntax or BinaryPatternSyntax=>token.Text switch

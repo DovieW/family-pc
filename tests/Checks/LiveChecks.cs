@@ -103,6 +103,15 @@ internal static class LiveChecks
         id=Ask();
         picture.Pending=Task.FromException<byte[]>(new IOException());
         check(await Frame()==410 && !live.InUse && picture.Closed,"a disconnected local display closes the session immediately");
+        foreach(var fault in new Exception[]{new InvalidDataException(),new UnauthorizedAccessException(),
+            new TimeoutException(),new OperationCanceledException(),new InvalidOperationException()})
+        {
+            clock.Advance(20000);
+            id=Ask();
+            picture.Pending=Task.FromException<byte[]>(fault);
+            check(await Frame()==410 && !live.InUse && picture.Closed,
+                "a display source failure ends the view and disposes the source · "+fault.GetType().Name);
+        }
         byte[] jpeg=[255,216,4,5,6,255,217];
         using var stream=new MemoryStream();
         await Sharing.WriteAsync(stream,jpeg,default);

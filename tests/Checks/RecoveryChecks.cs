@@ -35,6 +35,13 @@ internal static class RecoveryChecks
         rule=rule.Permit("chromeRecovery","",start.AddSeconds(150),start);
         check(Tick(122,false) is {Lock:true,PauseChrome:false} && Tick(150) is {Lock:false,PauseChrome:true},
             "independent timed parent exception expires without changing rules");
+        var missing=new Recovery();
+        var exception=rule.Permit("companionRecovery","",start.AddMinutes(5),start);
+        RecoveryActions Missing(int seconds)=>missing.Check(exception,start.AddSeconds(seconds),true,true,false,true,false);
+        _=Missing(0);
+        check(Missing(149) is {Lock:false,PauseChrome:false} && Missing(150) is {Lock:false,PauseChrome:true} &&
+            Missing(299) is {Lock:false,PauseChrome:true} && Missing(300) is {Lock:true,PauseChrome:true},
+            "independent repair timers resume Chrome suspension and return to sign-in at their own deadlines");
         check(Tick(151,open:false).Extension.State=="configured" && !Tick(360,open:false).PauseChrome,
             "normal browser close never triggers suspension");
         check(!Tick(361).PauseChrome && !Tick(368,chrome:true).PauseChrome && Tick(369,chrome:true).Extension.State=="verified",

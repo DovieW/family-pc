@@ -74,6 +74,18 @@ internal static class EdgeChecks
         db.ObservePermissions(Policy(),clock.Time);
         check(db.Timeline("mia",device.Zone()).Items.Count(e=>e.Event=="expired")==2,
             "observer classifies the exact deadline as expiration");
+        foreach(string kind in new[]{"chromeRecovery","companionRecovery"})
+        {
+            Invalid(()=>Save(new(0,"grant",Mode:kind,Minutes:61,Duration:"minutes")),
+                kind+" cannot exceed one hour");
+            Invalid(()=>Save(new(0,"grant",Mode:kind,Duration:"today")),
+                kind+" cannot run until midnight");
+            Save(new(0,"grant",Mode:kind,Minutes:60,Duration:"minutes"));
+            var until=clock.Time.AddHours(1);
+            check(Rule().Has(kind,"",until.AddTicks(-1)) && !Rule().Has(kind,"",until),
+                kind+" accepts the explicit parent duration and ends exactly on the hour");
+            Save(new(0,"revoke",Mode:kind));
+        }
         foreach(int n in new[]{1,1440})
         {
             Save(new(0,"usb",Minutes:n));
