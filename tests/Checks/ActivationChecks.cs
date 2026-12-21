@@ -34,6 +34,9 @@ internal static class ActivationChecks
         check(Inspect(healthy).Ready && Inspect(healthy with{State="away",
             Coverage=cov with{Websites=waiting,Storage=waiting,Companion=waiting,Chrome=waiting}}).Ready,
             "verified activation tolerates an unloaded Windows profile before sign-in");
+        check(ActivationHealth.Check(device,policy,usage,now.AddSeconds(35)).Ready &&
+            !ActivationHealth.Check(device,policy,usage,now.AddSeconds(35).AddTicks(1)).Ready,
+            "the update supervisor accepts a matching 35-second sample and rejects a stale one");
         foreach(var bad in new[]{cov with {Internet=failed},cov with{Internet=waiting},cov with{Launch=failed},
             cov with{Launch=waiting},cov with {Websites=waiting},cov with{Websites=failed},cov with{Storage=failed},
             cov with{Companion=waiting},cov with{Chrome=failed},cov with{Internet=Protection.Off()}})

@@ -99,6 +99,12 @@ internal static class AlertChecks
         bool Subscribed()=>JsonSerializer.SerializeToElement(broker.Status(phone.Id),Files.Json)
             .GetProperty("subscribed").GetBoolean();
         if(Subscribed())throw new Exception(renewal+" (reported subscribed again after HTTP 410)");
+        // Rotated key material must not reset an expired endpoint either.
+        // Identical keys now keep the existing delivery cursor on edits.
+        var rotated=address with {Auth=WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(16))};
+        try{broker.Save(phone.Id,new(rotated,opts),start.AddSeconds(22));}
+        catch(InvalidDataException){}
+        if(Subscribed())throw new Exception(renewal+" (accepted changed keys for an expired address)");
         check(true,renewal);
         address=address with {Endpoint="https://web.push.apple.com/replacement-subscription"};
         receiver.Status=HttpStatusCode.Created;
@@ -147,6 +153,8 @@ internal static class AlertChecks
         files.History.Event("mia","requested","time","",start.AddHours(11).AddMinutes(59));
         files.History.Event("mia","reminded","time","",start.AddHours(11).AddMinutes(59));
         files.History.Event("mia","cutoff","time","",start.AddHours(11).AddMinutes(59));
+        await Tick(43170);
+        broker.Save(phone.Id,new(address,opts with{QuietStart=null,QuietEnd=null}),start.AddSeconds(43190));
         await Tick(43200);
         check(receiver.Received.Count==5,"yesterday's time requests, reminders and cutoff do not resurface after quiet hours");
         phones.Revoke(phone.Id);

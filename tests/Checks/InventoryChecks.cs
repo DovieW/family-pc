@@ -44,7 +44,7 @@ internal static class InventoryChecks
             db.After(0).Count(i=>i.Kind=="product" && i.Event=="updated")==1,
             "one machine-wide update after a key rotation and one private child profile installation");
         var recent=result.Inventory!;
-        check(ProgramSnapshot.Health(recent,clock,false).EndsWith("current") &&
+        check(ProgramSnapshot.Health(recent,recent.Updated.AddMinutes(12),false).EndsWith("current") &&
             ProgramSnapshot.Health(recent,clock.AddMinutes(15),false).StartsWith("Check") &&
             ProgramSnapshot.Health(recent with {Partial=true,Unavailable=["computer32"]},clock,false).StartsWith("Check") &&
             !ProgramSnapshot.Health(recent with {Partial=true,Unavailable=["profile"]},clock,false).StartsWith("Check") &&

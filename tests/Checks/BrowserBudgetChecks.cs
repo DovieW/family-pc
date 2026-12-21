@@ -83,6 +83,8 @@ internal static class BrowserBudgetChecks
             Last().Reporting(now.AddSeconds(72),false),"the owning blur clears media and cannot certify a focused Chrome tab");
         Accept(focused with {Version="2.0.0",Source=null},73);
         check(!Last().Current,"a legacy single-profile reporter cannot claim verified coverage");
+        Accept(focused with {Version="2.0.0"},74);
+        check(!Last().Current,"version support and an opaque source are both required for current reporting");
         bool invalid=false;
         try {Accept(focused with{Source="a profile name"},74);}
         catch(InvalidDataException){invalid=true;}

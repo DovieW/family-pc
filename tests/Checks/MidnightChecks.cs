@@ -42,6 +42,9 @@ internal static class MidnightChecks
             catch(InvalidDataException) {rejected=true;}
             check(rejected && Latest().Revision==2,"a stale "+action+" cannot change the new day's allowance");
         }
+        var timed=db.Requests("mia").Single(w=>w.Id==old.Id);
+        check(timed.Description()=="15 more minutes today" && (timed with {Status="expired"}).Description()=="15 more minutes",
+            "the child archive never promises extra time today for an old decision");
         var retry=Chrome("time");
         check(retry.Feedback==History.RequestSent && retry.Requests.Count(w=>w.Kind=="time" && w.Status=="pending")==1,
             "a new request gets a fresh pending slot in the first second of a new day");
