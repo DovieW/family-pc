@@ -54,16 +54,28 @@ export function alerts(ui) {
           if(Notification.permission!=='granted' && await Notification.requestPermission()!=='granted')
             throw Error('Notifications are off. Allow them in system settings to continue.');
           const registration=await navigator.serviceWorker.ready;
-          const subscription=await registration.pushManager.getSubscription() ||
-            await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes(state.key)});
+          const applicationServerKey=bytes(state.key);
+          let subscription=await registration.pushManager.getSubscription();
+          const previousKey=subscription?.options?.applicationServerKey;
+          const changed=previousKey && (previousKey.byteLength!==applicationServerKey.length ||
+            new Uint8Array(previousKey).some((value,i)=>value!==applicationServerKey[i]));
+          if(subscription && (state.expired || changed ||
+              (subscription.expirationTime!=null && subscription.expirationTime<=Date.now()))) {
+            const old=subscription.endpoint;
+            await subscription.unsubscribe();
+            subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
+            if(old===subscription.endpoint)throw Error('This subscription expired. Try again from your Home Screen.');
+          }
+          subscription??=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
           const {endpoint,keys}=subscription.toJSON();
           const next={};
           for(const box of flags.querySelectorAll('input[name]'))next[box.name]=box.checked;
           next.quietStart=quiet.checked?form.elements.quietStart.value:null;
           next.quietEnd=quiet.checked?form.elements.quietEnd.value:null;
-          if(await request('alerts',{address:{endpoint,...keys},options:next})) {
-            ui.close();toast('Alerts saved on this phone');
-          }
+          const saved=await request('alerts',{address:{endpoint,...keys},options:next});
+          if(!saved)return;
+          if(!saved.subscribed)throw Error('Couldn’t confirm phone alerts. Reopen Phone alerts and try again.');
+          ui.close();toast('Alerts saved on this phone');
         }catch(e){error(e);}
         finally{save.disabled=false;}
       };

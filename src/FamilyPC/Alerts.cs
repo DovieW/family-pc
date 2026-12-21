@@ -93,7 +93,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
         return new
         {
             available=settings && !demo && File.Exists(path),enabled=settings,demo,
-            subscribed=subscription!=null && state?.Expired!=true,
+            subscribed=subscription!=null && state?.Expired!=true,expired=state?.Expired==true,
             key=!demo && File.Exists(path)?Files.Read<string>(path):null,
             options=subscription?.Options??new AlertOptions(),state=state?.State,at=state?.At
         };
@@ -114,8 +114,14 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
         {
             var active=phones.Active();
             Guard.That(active.Any(p=>p.Id==phone),"The pairing has expired.");
-            foreach(var other in active.Where(p=>p.Id!=phone))
-                if(Read(other.Id)?.Address.Endpoint==choice.Address.Endpoint)Remove(other.Id);
+            foreach(var paired in active)
+            {
+                var prior=Read(paired.Id);
+                if(prior==null || prior.Address.Endpoint!=choice.Address.Endpoint)continue;
+                Guard.That(!State(paired.Id,prior).Expired,
+                    "This notification address expired. Reopen Phone alerts and enable a new subscription.");
+                if(paired.Id!=phone)Remove(paired.Id);
+            }
             Files.Write(AddressFile(phone),new Registration(Guid.NewGuid().ToString("N"),choice.Address,
                 choice.Options,files.History.NewestEvent(),now));
         }
@@ -126,6 +132,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
         {
             var record=Read(phone)??throw new InvalidDataException("Turn on alerts for this phone first.");
             Guard.That(files.LoadPolicy(device).Checks.Notifications,"Phone alerts are off.");
+            Guard.That(!State(phone,record).Expired,"Reopen Phone alerts and enable a new subscription.");
             Files.Write(AddressFile(phone),record with {Test=Guid.NewGuid().ToString("N")});
         }
     }
