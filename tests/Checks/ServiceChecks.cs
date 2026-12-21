@@ -12,6 +12,19 @@ internal static class ServiceChecks
 
     internal static async Task Run(Action<bool,string> check)
     {
+        const string admin="S-1-5-21-1-2-3-5555";
+        check(AdminAccount.Issue(admin,admin,0x0200,true)==null &&
+            AdminAccount.Issue(admin,admin,0x0200,false)?.Contains("Administrators")==true &&
+            AdminAccount.Issue(admin,admin,0x0202,true)?.Contains("disabled")==true &&
+            AdminAccount.Issue(admin,admin,0x0210,true)?.Contains("locked out")==true &&
+            AdminAccount.Issue(admin,admin+"1",0x0200,true)?.Contains("matches")==true,
+            "health distinguishes active local admin, demotion, disabled, locked and replaced account");
+        if(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted")
+        {
+            using var current=System.Security.Principal.WindowsIdentity.GetCurrent();
+            check(current.User!=null && AdminAccount.Check(current.User.Value)==null,
+                "Windows can validate the hosted runner administrator via local read-only APIs");
+        }
         using var shutdown=new CancellationTokenSource();
         using var running=new Loop(t=>Task.Delay(Timeout.Infinite,t));
         var work=running.Execute(shutdown.Token);

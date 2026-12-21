@@ -223,7 +223,7 @@ try
     BrowserActivityChecks.Run(dir.FullName,Check);
     RecoveryChecks.Run(Check);
     AccessChecks.Run(Check);
-    await AlertChecks.Run(dir.FullName,Check,mutant);
+    await AlertChecks.Run(dir.FullName,Check);
     UpgradeChecks.Run(dir.FullName,Check);
     if(!mutant)RecoveryStorageChecks.Run(dir.FullName,Check);
     await ChromeChecks.Run(dir.FullName,Check);

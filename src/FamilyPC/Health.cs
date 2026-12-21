@@ -70,8 +70,9 @@ internal static class Health
         if ((options.AdminStartup || options.Codex) && File.Exists(files.PathOf("checks.json"))) Read("Account checks",()=>{
             var input=Files.Read<CheckSettings>(files.PathOf("checks.json"));
             input.Validate(files.LoadDevice());
+            if(AdminAccount.Check(input.AdminSid) is {} issue)return issue;
             settings=input;
-            return "Separate administrator selected";
+            return "Enabled local administrator verified";
         });
         Read("Family PC",()=> "v"+typeof(Health).Assembly.GetName().Version!.ToString(3));
         if(options.Backups)Read("Local backup",()=>Backups.Summary(files,DateTimeOffset.UtcNow));

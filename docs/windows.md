@@ -270,7 +270,7 @@ For optional ownership and startup checks, place `checks.json` alongside `device
 }
 ```
 
-The worker checks the owner of running Codex processes, configured task identity, boot triggers and last task results. It reports automatic desktop logon separately. The PC health command prints a local JSON snapshot.
+The worker rechecks the selected local SID, disabled and lockout flags, and local administrator membership with [Windows account information](https://learn.microsoft.com/en-us/windows/win32/api/lmaccess/nf-lmaccess-netusergetinfo) and [local group membership](https://learn.microsoft.com/en-us/windows/win32/api/lmaccess/nf-lmaccess-netusergetlocalgroups). It then checks the owner of running Codex processes, configured task identity, boot triggers and last task results. It reports automatic desktop logon separately. The PC health command prints a local JSON snapshot.
 
 ```powershell
 $root = "$env:ProgramData\FamilyPC"

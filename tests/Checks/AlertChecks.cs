@@ -32,7 +32,7 @@ internal static class AlertChecks
         }
     }
 
-    public static async Task Run(string root,Action<bool,string> check,bool mutant)
+    public static async Task Run(string root,Action<bool,string> check)
     {
         var opts=new AlertOptions(QuietStart:"21:00",QuietEnd:"07:00");
         opts.Validate();
@@ -46,7 +46,6 @@ internal static class AlertChecks
             !(opts with{Detailed=false}).Notice(sample,"Mia",2,start)!.Body.Contains("Mia") &&
             (opts with{Requests=false}).Notice(sample,"Mia",0,start)==null &&
             opts.Notice(sample,"Mia",0,start.AddHours(13))==null,"no URLs, opted-out details, disabled categories or old alerts");
-        if(mutant)return;
         var files=new Files(Directory.CreateDirectory(Path.Combine(root,"alerts")).FullName);
         Demo.Create(files);
         var device=files.LoadDevice();
@@ -102,6 +101,8 @@ internal static class AlertChecks
         broker=new Alerts(files,device,phones);
         files.History.Event("mia","requested","site","paused.example",start.AddSeconds(23));
         await broker.Tick(null,http,start.AddSeconds(24),CancellationToken.None);
+        check(JsonSerializer.SerializeToElement(broker.Status(phone.Id),Files.Json).GetProperty("state").GetString()=="Paused",
+            "a restarted worker marks alerts paused without loading the sender key");
         files.History.Event("mia","requested","site","still-paused.example",start.AddSeconds(25));
         Enable(true);
         files.History.Event("mia","requested","site","resumed.example",start.AddSeconds(26));
