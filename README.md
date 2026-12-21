@@ -8,7 +8,7 @@ Manage a shared Windows PC from an iPhone Home Screen app on home Wi-Fi, or use 
   <img src="docs/preview/live.png" width="30%" alt="A synthetic Windows display in Live View">
 </p>
 
-**Preview build.** Start with separate standard accounts and an unrestricted recovery administrator. Test each control on the actual PC before retiring an existing filter. The [pilot checklist](docs/pilot.md) includes recovery steps.
+**Preview build.** See the [0.6.0 test results and package checksums](docs/verification.md). Start with separate standard accounts and an unrestricted recovery administrator. Test each control on the actual PC before retiring an existing filter. The [pilot checklist](docs/pilot.md) includes recovery steps.
 
 ## See the interfaces
 
