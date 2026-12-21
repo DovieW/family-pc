@@ -29,6 +29,8 @@ done
 playwright-cli -s=family-demo close
 ```
 
+To test automatic updates, leave the isolated browser session open and run `python3 -B tests/pwa-restart.py family-demo` in a POSIX shell after a Release build. Supply `--cli /path/to/playwright-cli` if needed. The check restarts two disposable loopback showcases on the same random port, waits for the browser’s normal update check while a rule is being edited, then verifies idle reload, route and cache cleanup. Allow about two minutes.
+
 Review each result for an error. The fixtures exercise actual interface controls with fictional data. The alerts check simulates the browser’s push subscription and the dashboard’s response. It verifies renewal, editing and opt-out without using the network for delivery. For the request popup and packaged bridge, follow the [Chrome fixture instructions](../docs/chrome.md#test-the-popup-without-installing-it). Neither registers a real extension or uses a real Windows account.
 
 ## Assemble the screenshot gallery
