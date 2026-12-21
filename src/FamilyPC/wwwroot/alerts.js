@@ -30,6 +30,7 @@ export function alerts(ui) {
         ['expirations','Ending access','When a permission expires or is revoked.'],
         ['health','Protection and PC health','Reporting failures, service checks and recovery.'],
         ['programs','Program changes','When Windows detects an installation, update or removal.'],
+        ['digest','Weekly digest','A private reminder to check your weekly summary.'],
         ['blocked','Blocked access','When Family PC records a denied website or app.']]) {
         const box=Object.assign(el('input'),{name,type:'checkbox',checked:options[name]});
         box.setAttribute('role','switch');

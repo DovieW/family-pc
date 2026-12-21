@@ -16,6 +16,7 @@ internal sealed class Companion : ApplicationContext
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
 
     private readonly NotifyIcon icon;
+    private long lastMessage;
     private readonly ChildPanel dashboard;
     private readonly string pipe;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
@@ -63,6 +64,7 @@ internal sealed class Companion : ApplicationContext
             "FamilyPC", "chrome", sid + ".json");
         dashboard = new ChildPanel(File.Exists(manifest));
         dashboard.PageChanged += async ()=>await Poll();
+        dashboard.FamilySend += async (kind,value,reason)=>await Poll(kind,value,reason);
         dashboard.Send += async (kind,value) => await Poll(kind,value);
         icon = new NotifyIcon { Icon = Ui.Logo, Text = "Family PC · Connecting", Visible = true };
         icon.Click += async (_,_) => { dashboard.Show(); dashboard.Activate(); await Poll(); };
@@ -95,7 +97,7 @@ internal sealed class Companion : ApplicationContext
         { dashboard.Feedback("The update needs another sign-in to finish."); }
     }
 
-    private async Task Poll(string? kind = null, string? value = null)
+    private async Task Poll(string? kind = null, string? value = null,string? explanation=null)
     {
         if (running || disposed)
         {
@@ -130,7 +132,7 @@ internal sealed class Companion : ApplicationContext
             timeout.CancelAfter(TimeSpan.FromSeconds(4));
             await using var link = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
             await link.ConnectAsync(1500,timeout.Token);
-            var request = new ChildMessage(label, kind, value, dashboard.Visible, dashboard.ShareReady,playing,Before:dashboard.Before,ChromeOpen:chromeOpen);
+            var request = new ChildMessage(label, kind, value, dashboard.Visible, dashboard.ShareReady,playing,Before:dashboard.Before,ChromeOpen:chromeOpen,Explanation:explanation);
             await link.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request)+"\n"),timeout.Token);
             using var reader = new StreamReader(link);
             string raw = await reader.ReadLineAsync(timeout.Token) ?? throw new IOException();
@@ -140,6 +142,11 @@ internal sealed class Companion : ApplicationContext
             media=reply.Media;
             icon.Text = "Family PC · " + (!tracking ? "Tracking off" : !reply.Limited ? "No daily limit" :
                 (int)Math.Ceiling(reply.Remaining/60.0) + " minutes left today");
+            if(reply.Message is {} message && message.Id>lastMessage)
+            {
+                lastMessage=message.Id;
+                icon.ShowBalloonTip(8000,"A note from "+message.Author,"Open My day to read your message.",ToolTipIcon.Info);
+            }
             dashboard.SetSharing(reply.ShareMode);
             if (reply.Panel != null) dashboard.Display(request.Before==dashboard.Before?reply.Panel:reply.Panel with {Archive=null});
             if (reply.Feedback != null) dashboard.Feedback(reply.Feedback);

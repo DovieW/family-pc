@@ -1,0 +1,75 @@
+async page => {
+  const base=new URL(page.url());
+  if(base.hostname!=='127.0.0.1')throw Error('Use the fictional showcase only.');
+  const state=await (await page.request.get(base.origin+'/api/home',{headers:{'X-Family-PC':'1'}})).json();
+  if(!state.demo||!state.family.children.mia?.features?.timeline)throw Error('Use a fresh showcase.');
+  const engine=page.context().browser().browserType().name();
+  const errors=[];
+  const capture=e=>errors.push(e.message);
+  page.on('pageerror',capture);
+  const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
+  const modal=page.locator('#sheet');
+  const snap=()=>page.locator('body').ariaSnapshot();
+  const hit=async name=>{await button(name).first().click({timeout:4000});return snap();};
+  const wait=async text=>{await modal.getByText(text,{exact:true}).first().waitFor({timeout:4000});await snap();};
+  const close=async()=>{if(await modal.isVisible())await hit('Close');};
+  const hub=async name=>{await close();await hit('Manage');if(name)await hit(name);};
+  const commit=async name=>{
+    await hit(name);
+    try{await modal.waitFor({state:'hidden',timeout:4000});}
+    catch{throw Error(name+' failed '+await page.locator('#dialogError').textContent());}
+    await snap();
+  };
+  const names=[];
+  const shot=async name=>{
+    await snap();
+    for(const width of [320,430,393]) {
+      await page.setViewportSize({width,height:852});
+      const bad=await page.evaluate(()=>[document.body,...document.querySelectorAll('dialog[open],dialog[open] .family')].filter(el=>
+        el.scrollWidth>el.clientWidth+3).map(el=>el.tagName+' '+el.className+' '+el.scrollWidth+'/'+el.clientWidth));
+      if(bad.length)throw Error(name+' overflow at '+width+' '+bad.join(', '));
+    }
+    await page.waitForFunction(()=>!document.querySelector('#toast')?.textContent,null,{timeout:5000});
+    if(!new URL(page.url()).searchParams.has('skipShots'))await page.screenshot({path:'artifacts/screenshots/family/'+engine+'-'+name+'.png',caret:'initial'});
+    names.push(name);
+  };
+  try{
+    await page.goto(base.href);
+    await snap();await hit('Mia');
+    await button('Manage').scrollIntoViewIfNeeded();
+    await shot('today');
+    await hub();await shot('hub');
+    await hit(/^Family features/);await shot('features');
+    await hub(/^Profiles & schedule/);await shot('profiles');
+    await hit(/^Homework Active/);await shot('profile');
+    await hit('Test before saving');
+    await page.getByLabel('Program',{exact:true}).fill('blocks');
+    await hit('Test rules');await wait('Restricted');await shot('simulator');
+    await hit('Return to draft');await hit('Duplicate');
+    await page.getByLabel('Profile name').fill('Reading');
+    await commit('Save profile');
+    await hub(/^Profiles & schedule/);
+    await hit('Schedule a profile');await shot('weekly');
+    await hub(/^Profiles & schedule/);await hit('Add vacation');await shot('vacation');
+    await page.getByRole('combobox',{name:'Profile',exact:true}).selectOption('trip');
+    await commit('Save schedule');
+    await hub(/^Profiles & schedule/);
+    await hit(/^Reading Edit/);await commit('Activate saved profile');
+    await page.getByRole('heading',{name:'Reading',exact:true}).waitFor({timeout:3000});
+    await hub(/^Activity budgets/);await shot('categories');
+    await hit('Edit');await shot('category');await commit('Save category');
+    await hub(/^Shared screen time/);await shot('pools');
+    await hit('Edit group');await shot('pool');await commit('Save shared time');
+    await hub(/^Shared screen time/);await hit('Start together');await shot('together');
+    await hub(/^Messages & wish/);await modal.getByText(/Space explorer/).first().waitFor({timeout:4000});await shot('messages');
+    await page.getByLabel('Message to Mia').fill('See you soon');
+    await hit('Send message');await wait('See you soon');
+    await hub(/^Weekly digest/);await wait('Favorite programs');await shot('digest');
+    await hub(/^Activity timeline/);await wait('Search loaded entries');await shot('timeline');
+    await hub(/^Change history/);await button(/^Demo parent/).first().waitFor({timeout:3000});await shot('history');
+    await hit(/^Demo parent · family/);
+    await wait('Restore selected settings');await shot('restore');await commit('Restore selected settings');
+    if(errors.length)throw Error(errors.join(' | '));
+    return {engine,result:'PASS',screens:names};
+  } finally {page.off('pageerror',capture);}
+}

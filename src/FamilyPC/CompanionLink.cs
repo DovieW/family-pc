@@ -31,7 +31,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
     private readonly ConcurrentDictionary<string,bool> chromeOpen=new();
     public bool ChromeOpen(string id)=>chromeOpen.GetValueOrDefault(id);
     private readonly ConcurrentDictionary<string,(DateTimeOffset At, string? App, bool ShareReady, bool Playing)> reports = new();
-    private readonly ConcurrentDictionary<string, (AppState Limits, Rule Rule, Decision Decision,BudgetSnapshot? Budget)> rules = new();
+    private readonly ConcurrentDictionary<string, (AppState Limits, Rule Rule, Decision Decision,BudgetSnapshot? Budget,Evaluation? Evaluation,Policy? Policy,Letter? Message)> rules = new();
 
     public (bool Online, string? App, bool ShareReady) Recent(string id, DateTimeOffset time) =>
         reports.TryGetValue(id, out var result) && (time - result.At).TotalSeconds is >= -1 and <= 8
@@ -39,9 +39,11 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
 
     public bool Playing(string id,DateTimeOffset now)=>reports.TryGetValue(id,out var sample) && sample.Playing &&
         (now-sample.At).TotalSeconds is >=0 and <=6;
-    public void Set(string id, AppState state, Rule rule, Decision decision, bool unlocked=false,BudgetSnapshot? budget=null)
+    public void Set(string id, AppState state, Rule rule, Decision decision, bool unlocked=false,BudgetSnapshot? budget=null,Evaluation? evaluation=null,Policy? policy=null)
     {
-        rules[id]=(state,rule,decision,unlocked?budget:null);
+        var message=unlocked && evaluation?.Current.Plan.Features.Messages==true?
+            files.History.Letters(id).FirstOrDefault(m=>m.Read==null):null;
+        rules[id]=(state,rule,decision,unlocked?budget:null,evaluation,policy,message);
         console[id]=unlocked;
         if(!unlocked)Browser.Clear(id);
     }
@@ -56,7 +58,21 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         }
         var now = DateTimeOffset.UtcNow;
         if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.", Activity:false, Limited:false);
-        var (limits, rule, decision, _) = status;
+        var (limits, rule, decision, _,evaluation,policy,letter) = status;
+        bool CanAsk(string kind)=>evaluation?.Current.CanAsk(kind)??rule.Controls.CanAsk(kind);
+        MyFamily? Family()
+        {
+            if(evaluation==null || policy?.Family==null)return null;
+            var plan=evaluation.Current.Plan;
+            var features=plan.Features;
+            var group=policy.Plan.Pool(child.Id,true);
+            Choice[] siblings=features.Together && group!=null?device.Children.Where(c=>c.Id!=child.Id &&
+                group.Members.ContainsKey(c.Id) && policy.Plan.For(c.Id).Features.Together)
+                .Select(c=>new Choice(c.Id,c.Name)).ToArray():[];
+            return new(evaluation.View,features,features.Profiles?plan.Profiles.Select(p=>new Choice(p.Id,p.Name)).ToArray():[],
+                siblings,features.Messages?files.History.Letters(child.Id):[],features.Wishlist?files.History.Wishes(child.Id):[],
+                ChildPlan.Requests.Where(CanAsk).ToArray());
+        }
         if (!rule.Controls.Activity) app = null;
         chromeOpen[child.Id]=message.ChromeOpen;
         reports[child.Id] = (now, app, message.ShareReady,app!=null && message.Playing);
@@ -66,11 +82,13 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             try
             {
                 if(files.Activating) feedback="Updating Family PC. Please try again in a moment.";
-                else if (!rule.Controls.CanAsk(message.Kind)) feedback = "Your family turned off this kind of request.";
+                else if(message.Kind is "read" or "unwish" or "wish-app" or "wish-game" or "wish-site")
+                    feedback=files.History.ChildAction(child.Id,files.LoadPolicy(device).Plan.For(child.Id).Features,message.Kind,message.Value,now);
+                else if (!CanAsk(message.Kind)) feedback = "Your family turned off this kind of request.";
                 else if (message.Kind == "remind" && !files.History.Requests(child.Id,rule.Answers,now,zone)
-                    .Any(w => w.Id == message.Value && w.Status == "pending" && rule.Controls.CanAsk(w.Kind)))
+                    .Any(w => w.Id == message.Value && w.Status == "pending" && CanAsk(w.Kind)))
                     feedback = "Select a pending request you can remind a parent about.";
-                else feedback = files.History.Submit(child.Id, message.Kind, message.Value, now,zone:zone,latest:()=>files.LoadPolicy(device));
+                else feedback = files.History.Submit(child.Id, message.Kind, message.Value, now,zone:zone,latest:()=>files.LoadPolicy(device),explanation:message.Explanation);
             }
             catch (InvalidDataException e) { feedback = e.Message; }
         }
@@ -83,11 +101,11 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             message.Before!=null?files.History.Timeline(child.Id,zone,before:message.Before,requestsOnly:true,size:25):null,
             rule.Day(day).Describe(),rule.AllowStorageUntil>now?rule.AllowStorageUntil:null,
             rule.Apps?.Count>0?files.History.Day(child.Id,day).Apps.ToDictionary(x=>x.App,x=>x.Seconds):null,
-            rule.DomainLimits.Count>0?files.History.WebsiteSeconds(child.Id,day):null) : null;
+            rule.DomainLimits.Count>0?files.History.WebsiteSeconds(child.Id,day):null,Family()) : null;
         return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel,
             rule.Paused || (device.Enforce && decision.Reason != "available") ? "off" : rule.ShareMode,
-            rule.Controls.Activity, rule.Controls.Activity && rule.Controls.DailyLimit, rule.Controls.CanAsk("app"),
-            rule.Controls.Activity && rule.Controls.Accounting=="playback");
+            rule.Controls.Activity, rule.Controls.Activity && rule.Controls.DailyLimit, CanAsk("app"),
+            rule.Controls.Activity && rule.Controls.Accounting=="playback",letter);
     }
 
     protected override async Task RunLoop(CancellationToken token)

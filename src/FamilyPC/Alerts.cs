@@ -7,7 +7,8 @@ namespace FamilyPC;
 
 public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Reminders=true,bool Decisions=false,
     bool Expirations=true,bool Health=true,bool Blocked=false,string? QuietStart=null,string? QuietEnd=null,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Programs=false)
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Programs=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Digest=false)
 {
     private static TimeOnly Parse(string? value)=>TimeOnly.ParseExact(value??"","HH:mm",CultureInfo.InvariantCulture);
     public void Validate()
@@ -24,6 +25,7 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
         bool health=item.Event is "alert" or "recovered";
         string? title=item.Event switch
         {
+            "digest" when Digest=>"Weekly digest ready",
             "cutoff" when Requests=>"Time is up",
             "requested" when Requests=>"New request",
             "reminded" when Reminders=>"Request reminder",
@@ -61,7 +63,7 @@ public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Rem
             }
             catch(InvalidDataException){}
         }
-        var text=Detailed?(item.Child.Length==0?"Shared PC":child)+" · "+kind+(target==""?"":" · "+target):"Open Family PC on your home network.";
+        var text=item.Event=="digest"?"Open Family PC to review the week.":Detailed?(item.Child.Length==0?"Shared PC":child)+" · "+kind+(target==""?"":" · "+target):"Open Family PC on your home network.";
         string id=item.Id.ToString(CultureInfo.InvariantCulture);
         string route=request?"inbox":health?"devices":item.Kind=="product"?"programs/"+id:"history";
         return new(title,text,route,"family-"+id,count);

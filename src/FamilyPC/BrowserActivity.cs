@@ -21,7 +21,7 @@ public sealed record BrowserSignal(string Version,bool Focused=false,bool Audibl
 // scoped to this child and the active console. No navigation data goes back.
 public sealed record TabBudget(string[] Stopped,string[] Allowed)
 {
-    public static TabBudget? For(Rule effective,string[] exhausted,bool enforce,bool unlocked)
+    public static TabBudget? For(Rule effective,string[] exhausted,bool enforce,bool unlocked,bool categories=false)
     {
         if(!enforce || !unlocked || effective.Controls is not {Websites:true, Activity:true, WebHistory:true, SiteLimits:true}
             || effective.DomainLimits.Count==0)return null;
@@ -33,7 +33,7 @@ public sealed record TabBudget(string[] Stopped,string[] Allowed)
     }
 }
 
-public sealed record BudgetSnapshot(TabBudget Rules,DateTimeOffset At,DateOnly Day)
+public sealed record BudgetSnapshot(TabBudget Rules,DateTimeOffset At,DateOnly Day,bool Categories=false)
 {
     public TabBudget? Read(DateTimeOffset now,TimeZoneInfo zone)=>
         (now-At).TotalSeconds is >=0 and <=12 && Day==DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,zone).Date)

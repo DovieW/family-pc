@@ -1,11 +1,21 @@
 namespace FamilyPC;
 
-public sealed class Meter(Usage usage, TimeZoneInfo zone)
+public sealed class Meter(Usage usage, TimeZoneInfo zone, History? database=null)
 {
-    private readonly record struct SamplePoint(DateTimeOffset Time, DateTimeOffset Unbilled, int Session, string App, PageSample? Page);
+    private readonly record struct SamplePoint(DateTimeOffset Time, DateTimeOffset Unbilled, int Session, string App, PageSample? Page,Policy? Policy);
+    private readonly Dictionary<DateOnly,DayLedger> ledgers=[];
+    public DayLedger Ledger(DateOnly day)
+    {
+        if(!ledgers.TryGetValue(day,out var ledger))
+        {
+            foreach(var key in ledgers.Keys.Where(key=>Math.Abs(key.DayNumber-day.DayNumber)>1).ToArray())ledgers.Remove(key);
+            ledger=ledgers[day]=database?.Ledger(day,usage)??new DayLedger(day);
+        }
+        return ledger;
+    }
     private readonly Dictionary<string,SamplePoint> last = new();
 
-    public int Sample(string id, DateTimeOffset now, int? activeSession, string? app = null, List<Slice>? pending = null, PageSample? page = null)
+    public int Sample(string id, DateTimeOffset now, int? activeSession, string? app = null, List<Slice>? pending = null, PageSample? page = null, Policy? policy=null)
     {
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).Date);
         if (!usage.Days.TryGetValue(id, out var days))
@@ -26,7 +36,7 @@ public sealed class Meter(Usage usage, TimeZoneInfo zone)
                 if (elapsed > 0) Charge(id, days, sample, elapsed, pending);
             }
         }
-        if (activeSession.HasValue) last[id] = new(now, unbilled, activeSession.Value, app ?? "", app=="chrome"?page:null);
+        if (activeSession.HasValue) last[id] = new(now, unbilled, activeSession.Value, app ?? "", app=="chrome"?page:null,policy);
         return days.GetValueOrDefault(date);
     }
 
@@ -40,13 +50,19 @@ public sealed class Meter(Usage usage, TimeZoneInfo zone)
         {
             var day = DateOnly.FromDateTime(local.Date);
             int seconds = end - begin;
-            days[day] = days.GetValueOrDefault(day) + seconds;
-            pending?.Add(new(id,day,local.Hour,sample.App,seconds,sample.Page));
+            int before=days.GetValueOrDefault(day);
+            var slice=new Slice(id,day,local.Hour,sample.App,seconds,sample.Page);
+            if(sample.Policy?.Family!=null)
+                slice=slice with {Segment=Ledger(day).Allocate(slice,before,sample.Policy,sample.Unbilled.AddSeconds(begin),zone)};
+            days[day] = before + seconds;
+            pending?.Add(slice);
         }
         for (int i = 1; i < elapsed; i++)
         {
             var next = TimeZoneInfo.ConvertTime(sample.Unbilled.AddSeconds(i),zone);
-            if (local.Date == next.Date && local.Hour == next.Hour) continue;
+            if (local.Date == next.Date && local.Hour == next.Hour &&
+                (sample.Policy?.Family==null || local.Minute==next.Minute &&
+                    !(sample.Policy.Live?.Manual.GetValueOrDefault(id)?.Until==next || sample.Policy.Live?.Joint?.Until==next)))continue;
             Save(i);
             local = next;
             begin = i;

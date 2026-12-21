@@ -231,6 +231,7 @@ try
     Boundaries.Run(dir.FullName,Check);
     InboxChecks.Run(dir.FullName,Check);
     CalendarChecks.Run(dir.FullName,Check);
+    FamilyChecks.Run(dir.FullName,Check);
     EdgeChecks.Run(dir.FullName,Check);
     BrowserActivityChecks.Run(dir.FullName,Check);
     BrowserBudgetChecks.Run(dir.FullName,Check);

@@ -90,13 +90,13 @@ internal static class CalendarChecks
             db.Submit("mia","time",null,start,day)!=History.RequestSent,"one cutoff per local day");
         var file=files.PathOf("export.json");
         var doc=JsonSerializer.SerializeToNode(FamilySettings.From(Policy()),Files.Json)!;
-        check(doc["schema"]!.GetValue<int>()==2 && !doc.ToJsonString().Contains("gallery.example") &&
-            !doc.ToJsonString().Contains("grants"),"schema 2 excludes runtime exceptions and activity");
+        check(doc["schema"]!.GetValue<int>()==3 && !doc.ToJsonString().Contains("gallery.example") &&
+            !doc.ToJsonString().Contains("grants"),"schema 3 excludes runtime exceptions and activity");
         var missing=doc.DeepClone();
         missing["profiles"]!["mia"]!["options"]!.AsObject().Remove("webHistory");
         File.WriteAllText(file,missing.ToJsonString());
         Invalid(()=>FamilySettings.Read(file),"partial schema 2");
-        doc["schema"]=1;
+        doc["schema"]=1; doc.AsObject().Remove("family");
         foreach(var key in new[]{"backups","renewCertificate","notifications","inventory"})doc["computer"]!.AsObject().Remove(key);
         foreach(var entry in doc["profiles"]!.AsObject())
         {

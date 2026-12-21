@@ -35,8 +35,17 @@ public static class SettingsDiff
             .Concat(p.BlockedSites.Select(d=>(d,"Blocked"))).ToDictionary(x=>x.d,x=>x.Item2);
 
         Switches(null,current.Checks,proposed.Checks,OptionsCatalog.Computer);
+        static string Stable(object item)=>JsonSerializer.Serialize(item,Files.Json);
+        Compare(null,"Configuration history",Toggle(current.Plan.Undo),Toggle(proposed.Plan.Undo));
+        Compare(null,"Shared time",Stable(current.Plan.Pools),Stable(proposed.Plan.Pools));
         foreach (var (id,rule) in current.Rules)
         {
+            var first=current.Plan.For(id);
+            var second=proposed.Plan.For(id);
+            Compare(id,"Family features",Stable(first.Features),Stable(second.Features));
+            Compare(id,"Named profiles",Stable(first.Profiles),Stable(second.Profiles));
+            Compare(id,"Profile schedule",Stable(first.Schedule),Stable(second.Schedule));
+            Compare(id,"Activity categories",Stable(first.Categories),Stable(second.Categories));
             var before=ProfileSettings.From(rule);
             var after=ProfileSettings.From(proposed.Rules[id]);
             Switches(id,before.Options,after.Options,OptionsCatalog.Child);

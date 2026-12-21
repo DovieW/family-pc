@@ -2,6 +2,23 @@ namespace FamilyPC;
 
 public static class Demo
 {
+    public static FamilyPlan Examples()
+    {
+        var features=new Features(Profiles:true,Schedule:true,Vacation:true,Budgets:true,Exemptions:true,Shared:true,
+            Together:true,Messages:true,Wishlist:true,SwitchUser:true,Timeline:true,Digest:true,AskProfile:true,
+            AskCategory:true,AskTogether:true,Explanations:true,Simulator:true,Reasons:true);
+        ChildPlan Example(int play)=>new(features,
+            [new("study","Homework",WebMode:"approved",Limits:new(){{"games",0}}),
+             new("free","Free time",Limits:new(){{"games",play}}),new("trip","Vacation",180,[new("08:00","21:00")])],
+            Enum.GetNames<DayOfWeek>().SelectMany(day=>new Assignment[]{
+                new("study","14:00","16:00",day),new("free","16:00","18:00",day)}).ToArray(),
+            [new("school","Schoolwork",-1,["winword"],["typing.com","khanacademy.org"],true),
+             new("games","Games",play,["blocks"],["games.example"]),new("movies","Videos",30,[],["video.example"])]);
+        return new(new(){{"mia",Example(45)},{"noah",Example(30)}},
+            [new("afternoon","Family time","cap",180,new(){{"mia",45},{"noah",45}}),
+             new("movie","Movie night","together",90,new(){{"mia",0},{"noah",0}})],true);
+    }
+
     // A separate fictional household for UI walkthroughs. Never touch an enrolled store.
     public static void Showcase(Files files)
     {
@@ -19,6 +36,7 @@ public static class Demo
             Grants=[new("site","library.example",now.AddMinutes(22))]
         };
         policy.Rules["mia"]=rule;
+        policy=policy with {Family=Examples()};
         Files.Write(files.PolicyFile,policy);
         var usage=files.LoadUsage() with {Health=new()
         {
@@ -45,6 +63,8 @@ public static class Demo
         history.Event("mia","removed","product","Reading practice",now.AddHours(-1),"Profile · Sample lessons · 2.0");
         history.Event("","alert","computer","Codex CLI",now.AddHours(-2));
         history.Event("mia","granted","site","library.example",now.AddMinutes(-8));
+        history.Send("mia","Alex","Dinner is at six. Please finish your project before then.",now.AddMinutes(-10));
+        history.ChildAction("mia",policy.Plan.For("mia").Features,"wish-game","Space explorer",now.AddMinutes(-34));
         history.Submit("mia","internet","blocks",now.AddMinutes(-27));
         history.Submit("mia","time",null,now.AddMinutes(-5));
         history.Event("mia","blocked","site","games.example",now.AddMinutes(-15));
@@ -85,7 +105,9 @@ public static class Demo
                 {
                     var at=new DateTimeOffset(day.ToDateTime(new TimeOnly(15,0)),TimeSpan.Zero);
                     slices.Add(new(id,day,15,"chrome",seconds/2,new(Guid.NewGuid().ToString("N"),at,
-                        new("typing.com","https://typing.com/lessons/unit-4?practice=1#lesson","Keyboard practice · Home row"))));
+                        new("typing.com","https://typing.com/lessons/unit-4?practice=1#lesson","Keyboard practice · Home row")),
+                        new(at.ToUnixTimeSeconds(),"Homework","Schoolwork",null,"",true,
+                            [new("mia","category","school",seconds/2),new("mia","offset","",-seconds/2)])));
                 }
                 else slices.Add(new(id, day, 15, "msedge", seconds / 2));
             }

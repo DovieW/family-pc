@@ -54,7 +54,7 @@ public static class ChromeRequests
             if(activity==null || zone==null)throw new InvalidDataException("Reporting unavailable.");
             activity.Accept(child.Id,controls,request.Signal,now,foreground,history,zone);
             if(!request.Signal.Probe && enforce && request.Signal.Source!=null && mode.Level!="off" &&
-                controls is {Websites:true,SiteLimits:true})
+                controls.Websites && (controls.SiteLimits || budget?.Categories==true))
                 mode=mode with {Budget=budget?.Read(now,zone)};
         }
         if (!options.Enabled || request.Signal!=null)

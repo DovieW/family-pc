@@ -58,3 +58,31 @@ nav button {position:relative}
   .reportSummary {background:#203f39}
   .shortcuts button {background:#243f38}
 }
+
+.family {overflow-wrap:anywhere}
+.family [hidden] {display:none!important}
+.family :is(label,fieldset,select,input,details,section) {min-width:0;max-width:100%}
+.family .card {margin:.15rem 0;padding:.8rem}
+.family .familyCheck {display:flex;align-items:center;gap:.7rem;padding:.5rem 0;min-height:44px}
+.family .familyCheck input {width:1.25rem;min-height:1.25rem;height:1.25rem;flex:none;accent-color:#197357;margin:0}
+.family .familyCheck .sub,.family .recordLine>* {display:block;font-weight:400}
+.family .familyCheck .sub:empty {display:none}
+.family .recordLine strong {font-weight:650}
+.family fieldset label {margin:.35rem 0}
+.family summary {padding:.8rem .2rem;cursor:pointer;min-height:44px;font-weight:650}
+.family summary .sub {display:block;font-weight:400}
+.family .callout {background:var(--deep);color:white;padding:1rem;border-radius:1.2rem}
+.family .callout :is(p,.sub) {color:#e2f5ec}
+.summaryPanel .budgetLine {padding:.8rem 0;border-top:1px solid var(--line)}
+.family .budgetLine progress {appearance:none;display:block;height:.45rem;border-radius:1rem;overflow:hidden;accent-color:#207969;width:100%;margin-top:.45rem;border:0;background:var(--line)}
+.family progress::-webkit-progress-bar {background:var(--line)}
+.family progress::-webkit-progress-value {background:#207969;border-radius:1rem}
+.family .dayLane {display:grid;gap:.35rem;grid-template-columns:2.5rem repeat(2,minmax(0,1fr));align-items:center;padding:.25rem 0}
+.family .slot {display:block;padding:.45rem .1rem;background:var(--mint);border-radius:.75rem;font-size:.82rem}
+.family .slot:nth-child(odd) {background:#ffe8bf;color:#45310c}
+.family .slot .sub {display:block;font-size:.69rem;color:inherit;margin-top:.2rem;font-weight:500}
+.family .slot:nth-child(even) {grid-column:2}
+.family .dayLane strong {font-size:.82rem}
+.family :is(.row,.actions) {overflow-wrap:anywhere;max-width:100%}
+.family input[type=date] {appearance:none;-webkit-appearance:none}
+@media(prefers-color-scheme:dark){.family .card{background:var(--paper)}}

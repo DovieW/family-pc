@@ -69,7 +69,7 @@ public sealed record ProfileSettings(Plan School, Plan Weekend, string[] Sites, 
     };
 }
 
-public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictionary<string,ProfileSettings> Profiles)
+public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictionary<string,ProfileSettings> Profiles, FamilyPlan? Family=null)
 {
     // Repository imports and dashboard changes replace a whole set of switches.
     // An incomplete edit must never silently turn disabled controls back on.
@@ -118,6 +118,8 @@ public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictio
             raw.GetProperty("schema").TryGetInt32(out var version) && version==1;
         RequireCompleteOptions(format,legacy);
         var parsed=raw.Deserialize<FamilySettings>(format) ?? throw new InvalidDataException("Empty settings.");
+        Guard.That(parsed.Schema==3 ? parsed.Family!=null : parsed.Schema is 1 or 2 && parsed.Family==null,
+            "Use schema 3 for family settings.");
         if(legacy)
         {
             const string wrong="Use schema 2 for new settings.";
@@ -139,12 +141,12 @@ public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictio
         return updated.Deserialize<T>(Files.Json)!;
     }
 
-    public static FamilySettings From(Policy policy) => new(2, policy.Checks,
-        policy.Rules.ToDictionary(kv => kv.Key, kv => ProfileSettings.From(kv.Value)));
+    public static FamilySettings From(Policy policy) => new(3, policy.Checks,
+        policy.Rules.ToDictionary(kv => kv.Key, kv => ProfileSettings.From(kv.Value)),policy.Plan);
 
     public Policy Merge(Policy current, Device device)
     {
-        Guard.That(Schema is 1 or 2 && Profiles.Count == current.Rules.Count &&
+        Guard.That(Schema is 1 or 2 or 3 && (Schema!=3 || Family!=null) && Profiles.Count == current.Rules.Count &&
             current.Rules.Keys.All(k => Profiles.TryGetValue(k, out var profile) && profile != null),
             "Check the settings version and all enrolled profile IDs.");
         Rule Map(string id,Rule original)
@@ -159,7 +161,7 @@ public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictio
         }
         var updated = new Policy(checked(current.Revision + 1),
             current.Rules.ToDictionary(kv => kv.Key, kv => Map(kv.Key,kv.Value)),
-            Schema==1?KeepNew(current.Checks,Computer):Computer);
+            Schema==1?KeepNew(current.Checks,Computer):Computer,Schema==3?Family:current.Family,current.Live);
         updated.Validate(device);
         return updated;
     }

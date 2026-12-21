@@ -23,6 +23,82 @@ internal static class ViewsChecks
         Application.DoEvents();
     }
 
+    private static void FamilyViews(Files parent,Device device,Policy policy,Action<Form,string> capture)
+    {
+        var files=new Files(Directory.CreateDirectory(parent.PathOf("new-family")).FullName);
+        Demo.Create(files,true);
+        var control=new FamilyPC.Control(device,files,new DemoTime(),true);
+        control.Apply("mia",new(1,"blockSite",Site:"new.example"),"Alex");
+        var parents=new Pairings(files,TimeProvider.System);
+        parents.CreateParent("Alex");parents.CreateParent("Jamie");
+        var plan=policy.Plan.For("mia");
+        using(var desk=new FamilyDesk(files,"mia"))
+        {
+            Show(desk);
+            for(int i=0;i<FamilyDesk.Labels.Length;i++)
+            {
+                desk.ShowPage(i);
+                Application.DoEvents();
+                Expect(Find<Label>(desk).Any(l=>l.Visible && l.Text.EndsWith("/   "+FamilyDesk.Labels[i])),"family tool "+i);
+                capture(desk,"desk-"+i);
+            }
+            void Shot(FamilySheet sheet,string key)
+            {
+                using(sheet)
+                {
+                    Show(sheet);
+                    capture(sheet,"editor-"+key);
+                }
+            }
+            // The editors bind object references inside the current revision.
+            Shot(desk.EditProfile(),"profile");
+            Shot(desk.EditSchedule(false),"week");
+            Shot(desk.EditSchedule(true),"vacation");
+            Shot(desk.EditCategory(),"category");
+            Shot(desk.EditGroup(),"pool");
+            Shot(desk.StartTogether(),"joint");
+            Shot(desk.Simulator(),"simulation");
+            Shot(desk.Review(files.History.Edits().First().Id),"restore");
+            desk.ShowPage(10);
+            Hit(desk,"Save features");
+            Expect(files.LoadPolicy(device).Revision==3,"save family features with revision guard");
+        }
+        var detail=control.Detail("mia");
+        var model=new MyFamily(detail.Time,plan.Features,plan.Profiles.Select(p=>new Choice(p.Id,p.Name)).ToArray(),
+            [new("noah","Noah")],detail.Letters,detail.Wishes,ChildPlan.Requests);
+        string? sent=null;
+        using(var day=new MyDay(model,(kind,value,why)=>sent=kind))
+        {
+            Show(day);
+            for(int n=0;n<4;n++)
+            {
+                day.SelectPage(n);
+                Application.DoEvents();
+                capture(day,"my-day-"+n);
+            }
+            day.SelectPage(0);
+            Hit(day,"Ask to switch");
+            Expect(sent=="profile","native profile request");
+            day.SelectPage(1);
+            Find<CheckedListBox>(day).Single().SetItemChecked(0,true);
+            Hit(day,"Ask to use together");
+            Expect(sent=="together","native joint request");
+        }
+        using(var panel=new ChildPanel())
+        {
+            Show(panel);
+            panel.Display(new ChildView("Mia",false,"available",4080,"07:00","19:30","approved",["typing.com"],[],
+                [],true,[],files.History.Requests("mia"),90,Family:model));
+            Application.DoEvents();
+            capture(panel,"child-family");
+        }
+        using var answer=new PermissionEditor("Mia",1,new Wish("req","together","Noah",DateTimeOffset.Now,DateTimeOffset.Now,0,"pending",Explanation:"Movie night"));
+        Show(answer);
+        Find<CheckBox>(answer).Single().Checked=true;
+        Expect(answer.Read(1).Personal==true,"personal joint approval in Windows");
+        capture(answer,"reply-together");
+    }
+
     public static void Run(Files root,Action<Form,string> capture)
     {
         var files=new Files(Directory.CreateDirectory(root.PathOf("sample")).FullName);
@@ -74,6 +150,7 @@ internal static class ViewsChecks
             Application.DoEvents();
             capture(parent,"admin-compact");
         }
+        FamilyViews(files,device,policy,capture);
         using(var calendar=new CalendarEditor(child.Name,rule,1,today))
         {
             Show(calendar);

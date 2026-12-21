@@ -139,7 +139,7 @@ internal static class SettingsChecks
             "review shows child, PC, app, website and schedule changes before import");
         check(settings.Profiles.Count==2 && settings.Computer==allOff && settings.Profiles["mia"].Options==off &&
             settings.Profiles["mia"].Apps["paint"]==25,"file retains only long-term rules and switches");
-        Reject<InvalidDataException>(()=>(settings with {Schema=3}).Merge(current,device),"reject unknown settings version");
+        Reject<InvalidDataException>(()=>(settings with {Schema=4}).Merge(current,device),"reject unknown settings version");
         Reject<InvalidDataException>(()=>(settings with {Profiles=[]}).Merge(current,device),"reject empty profile set");
         var extra=new Dictionary<string,ProfileSettings>(settings.Profiles) {["unknown"]=settings.Profiles["mia"]};
         Reject<InvalidDataException>(()=>(settings with {Profiles=extra}).Merge(current,device),"reject additional profile");

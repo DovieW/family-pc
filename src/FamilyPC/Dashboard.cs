@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 namespace FamilyPC;
 
+public record MessageInput(string Body);
 public record ReportQuery(DateOnly From,DateOnly To,long? Before=null,string? Search=null);
 
 public static class Dashboard
@@ -12,6 +13,7 @@ public static class Dashboard
         var phones = new Pairings(files, TimeProvider.System);
         var alerts=new Alerts(files,device,phones,demo);
         static string Current(HttpContext ctx)=>(string?)ctx.Items["phone"]??"";
+        static string Actor(HttpContext ctx)=>(string?)ctx.Items["actor"]??"Demo parent";
         var control = new Control(device, files, demo ? new DemoTime() : TimeProvider.System, demo);
         var live = LiveView.Create(device, files, demo);
 
@@ -88,6 +90,14 @@ public static class Dashboard
                 var phone = phones.Find(req.Cookies[CookieName]);
                 if (phone is null) { res.StatusCode = 401; return; }
                 ctx.Items["phone"] = phone.Id;
+                var parent=phones.Name(phone);
+                if(parent==null && req.Method!="GET" && !req.Path.Equals("/api/phones/"+phone.Id+"/revoke"))
+                {
+                    res.StatusCode=403;
+                    await res.WriteAsJsonAsync(new {error="Ask the Windows administrator to assign this phone to a parent."});
+                    return;
+                }
+                ctx.Items["actor"]=parent;
                 var now=DateTime.UtcNow.Ticks;
                 if (now - Interlocked.Read(ref lastActivity) > 10*TimeSpan.TicksPerSecond)
                 {
@@ -124,11 +134,30 @@ public static class Dashboard
         app.MapGet("/api/program-notice/{id:long}",(long id)=>files.History.ProgramEvent(device,id) is {} item?
             Results.Ok(item):Results.NotFound(new{error="This program change is no longer available."}));
         app.MapGet("/api/programs/{id}", (string id) => ProgramReport.For(files,device,id));
+        app.MapGet("/api/family/{id}",(string id)=>control.Detail(id));
+        app.MapPost("/api/simulate/{id}",(string id,Scenario input)=>control.Simulate(id,input));
+        app.MapPost("/api/message/{id}",(string id,MessageInput input,HttpContext ctx)=>
+        {
+            control.Message(id,input.Body,Actor(ctx));
+            return control.Detail(id);
+        });
+        app.MapGet("/api/revisions",(long? before)=>files.History.Edits(before));
+        app.MapGet("/api/revisions/{key:long}",(long key)=>files.History.ReviewEdit(key,files.LoadPolicy(device)).Preview);
+        app.MapGet("/api/spans/{id}",(string id,DateOnly day,long? before)=>
+        {
+            Guard.That(files.LoadPolicy(device).Plan.For(id).Features.Timeline,"Activity timeline is off.");
+            return files.History.Spans(id,day,before);
+        });
+        app.MapGet("/api/digest/{id}",(string id,DateOnly end)=>
+        {
+            Guard.That(files.LoadPolicy(device).Plan.For(id).Features.Digest,"Weekly digest is off.");
+            return files.History.Digest(id,end,device.Zone());
+        });
         app.MapGet("/api/home", () => control.Dashboard());
         app.MapGet("/api/options", () => new { child = OptionsCatalog.Child, computer = OptionsCatalog.Computer });
-        app.MapPost("/api/children/{id}", (string id, Change input) =>
+        app.MapPost("/api/children/{id}", (string id, Change input,HttpContext ctx) =>
         {
-            control.Apply(id, input);
+            control.Apply(id, input,Actor(ctx));
             if(demo)
             {
                 var rules=files.LoadPolicy(device);
@@ -161,6 +190,7 @@ public static class Dashboard
         app.MapGet("/api/phones", (HttpContext ctx) => phones.List((string?)ctx.Items["phone"] ?? ""));
         app.MapPost("/api/phones/{id}/revoke", (string id, HttpContext ctx) =>
         {
+            if (!demo && id!=Current(ctx))return Results.StatusCode(403);
             phones.Revoke(id);
             alerts.Remove(id);
             live.Stop(id);

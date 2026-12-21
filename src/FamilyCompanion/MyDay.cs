@@ -1,0 +1,223 @@
+using FamilyPC;
+using System.Runtime.InteropServices;
+
+namespace FamilyCompanion;
+
+internal sealed partial class ChildPanel
+{
+    private readonly Button myDay=new SoftButton{Text="My day",Glyph="time",Primary=true};
+    private readonly Button handoff=new SoftButton{Text="Switch user",Glyph="lock"};
+    private readonly Label upcoming=Ui.Text("",10,true);
+    private readonly Panel familyBar=new(){Dock=DockStyle.Fill,Margin=Padding.Empty};
+    private MyFamily? family;
+    private MyDay? dayBoard;
+    internal event Action<string,string?,string?>? FamilySend;
+    [DllImport("user32.dll",SetLastError=true)]
+    private static extern bool LockWorkStation();
+
+    private void FamilyBar()
+    {
+        var row=Ui.Row(myDay,handoff,upcoming);
+        familyBar.Controls.Add(row);
+        myDay.Click+=(_,_)=>OpenDay();
+        handoff.Click+=(_,_)=>
+        {
+            if(family?.Features.SwitchUser!=true)return;
+            sharing?.Close();
+            if(!LockWorkStation())Feedback("Press Windows + L to switch user.");
+        };
+        main.RowStyles[3].SizeType=SizeType.Absolute;
+        main.RowStyles[3].Height=0;
+        familyBar.Visible=false;
+        main.Controls.Add(familyBar,0,3);
+    }
+    private void OpenDay()
+    {
+        if(family==null || dayBoard!=null)return;
+        using var day=new MyDay(family,(kind,value,why)=>FamilySend?.Invoke(kind,value,why));
+        dayBoard=day;
+        try{day.ShowDialog(this);}
+        finally{dayBoard=null;}
+    }
+    private bool Allowed(string request)=>family==null?options.CanAsk(request):family.CanAsk.Contains(request);
+
+    private void ShowFamily(MyFamily? next)
+    {
+        var old=family;
+        family=next;
+        var f=next?.Features;
+        bool visible=f!=null && (f.Profiles || f.Budgets || f.Together || f.Shared || f.Wishlist || f.Messages || f.SwitchUser || f.Reasons);
+        if(!visible)
+        {
+            main.RowStyles[3].Height=0;
+            familyBar.Visible=false;
+            dayBoard?.Close();
+        }
+        else
+        {
+            if(old?.Features!=f)
+            {
+                main.RowStyles[3].Height=Ui.Px(this,52);
+                familyBar.Visible=true;
+                handoff.Visible=f!.SwitchUser;
+                MinimumSize=new(Ui.Px(this,790),Ui.Px(this,700));
+                if(Height<Ui.Px(this,750))Height=Ui.Px(this,750);
+                Width=Math.Max(Width,Ui.Px(this,935));
+                if(old!=null)dayBoard?.Close();
+            }
+            var count=next!.Messages.Count(m=>m.Read==null);
+            myDay.Text=count==0?"My day":"My day · "+count+" new";
+            upcoming.Text=next.Time.Profile+(next.Time.Next!=null?"    ·    Next is "+next.Time.Next.Name+" at "+next.Time.Next.At.LocalDateTime.ToString("t"):"");
+            dayBoard?.UpdateView(next);
+        }
+        if(old?.CanAsk.SequenceEqual(next?.CanAsk??[])!=true && (old!=null||next!=null))SetOptions(options);
+    }
+
+    private void SendStandard(string action,string value)
+    {
+        if(family?.Features.Explanations!=true){Send?.Invoke(action,value);return;}
+        using var form=new FamilySheet("Tell your parent why","Send request",700,400);
+        form.Hint("You can also leave this empty.");
+        var reason=form.Entry("Why would you like this?",max:200);
+        if(form.ShowDialog(this)==DialogResult.OK)FamilySend?.Invoke(action,value,reason.Text);
+        else Feedback("Request canceled.");
+    }
+}
+
+internal sealed class MyDay : Form
+{
+    private readonly TimeBanner banner=new(){MinimumSize=new(140,138)};
+    private readonly Sections tabs=new();
+    private readonly ChildList budgets=new("My time budgets"),messages=new("Messages"),wishlist=new("Wish list");
+    private readonly Label status=Ui.Text("",10,true);
+    private readonly Label reason=Ui.Text("",10);
+    private readonly TextBox note=new(){PlaceholderText="Why do you need this? (optional)",Width=355,MaxLength=200,AccessibleName="Optional reason"};
+    private readonly ComboBox profiles=new(){Width=215,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Choose a profile"};
+    private readonly CheckedListBox siblings=new(){CheckOnClick=true,Height=108,Width=265,AccessibleName="Who is joining?"};
+    private readonly Label letterBody=Ui.Text("",11);
+    private readonly Button askProfile,askMinutes,askTogether;
+    private readonly Action<string,string?,string?> send;
+    private MyFamily current;
+    internal void SelectPage(int n)=>tabs.SelectedIndex=n;
+    internal MyDay(MyFamily model,Action<string,string?,string?> dispatch)
+    {
+        current=model;
+        send=dispatch;
+        Ui.Window(this,"Family PC · My day",new(900,720));
+        MinimumSize=new(750,650);
+        var f=model.Features;
+        var pages=new List<Panel>();
+        profiles.Items.AddRange(model.Profiles.Select(v=>v.Name).ToArray());
+        if(profiles.Items.Count>0)profiles.SelectedIndex=0;
+        siblings.Items.AddRange(model.Siblings.Select(v=>v.Name).ToArray());
+        askProfile=Ui.Button("Ask to switch",()=>
+        {
+            if(profiles.SelectedIndex>=0)Ask("profile",current.Profiles[profiles.SelectedIndex].Id);
+        },true);
+        askMinutes=Ui.Button("Ask for more",()=>
+        {
+            if(budgets.SelectedItem is ChildRow item && current.Time.Categories.Any(c=>c.Id==item.Key))Ask("category",item.Key);
+            else Feedback("Choose a category first.");
+        },true);
+        askTogether=Ui.Button("Ask to use together",()=>
+        {
+            var ids=siblings.CheckedIndices.Cast<int>().Select(i=>current.Siblings[i].Id).ToArray();
+            if(ids.Length==0){Feedback("Choose who will join you.");return;}
+            Ask("together",string.Join(',',ids));
+        },true);
+        reason.MaximumSize=new(690,0);
+        var profileRow=Ui.Row(profiles,askProfile);
+        profileRow.Visible=f.Profiles && f.AskProfile;
+        pages.Add(Ui.Page("My budgets",Ui.Stack(1,reason,budgets,Ui.Row(askMinutes,profileRow))));
+        if(f.Together)pages.Add(Ui.Page("Together",Ui.Stack(2,Ui.Text("Who’s watching with you?",15,true),
+            Ui.Text("A parent chooses how to count time. Everyone’s rules apply."),siblings,Ui.Row(askTogether))));
+        if(f.Messages)
+        {
+            letterBody.MaximumSize=new(660,0);
+            void Display()
+            {
+                var letter=SelectedLetter();
+                letterBody.Text=letter?.Body??"Select a message to read it.";
+            }
+            messages.SelectedIndexChanged+=(_,_)=>Display();
+            pages.Add(Ui.Page("Messages",Ui.Stack(0,messages,letterBody,Ui.Row(Ui.Button("Mark as read",()=>
+            {
+                if(SelectedLetter() is {} letter)send("read",letter.Id.ToString(),null);
+            },true)))));
+        }
+        if(f.Wishlist)
+        {
+            var type=new ComboBox{Width=126,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Wish type"};
+            type.Items.AddRange(["Website","App","Game"]);type.SelectedIndex=0;
+            var name=new TextBox{PlaceholderText="What would you like?",Width=265,MaxLength=60,AccessibleName="Wish name"};
+            type.SelectedIndexChanged+=(_,_)=>name.MaxLength=type.SelectedIndex==0?253:60;
+            pages.Add(Ui.Page("Wish list",Ui.Stack(1,Ui.Text("Save ideas for later. This won’t send a permission request."),wishlist,
+                Ui.Row(type,name,Ui.Button("Save wish",()=>
+                {
+                    if(string.IsNullOrWhiteSpace(name.Text)){Feedback("Add a name first.");return;}
+                    send(new[]{"wish-site","wish-app","wish-game"}[type.SelectedIndex],name.Text.Trim(),null);
+                },true),Ui.Button("Remove",()=>
+                {
+                    if(wishlist.SelectedItem is ChildRow row && row.Key!="empty")send("unwish",row.Key,null);
+                })))));
+        }
+        tabs.AddPages([..pages]);
+        note.Visible=f.Explanations;
+        var close=Ui.Button("Back to My Time",Close);
+        CancelButton=close;
+        status.MaximumSize=new(660,0);
+        Controls.Add(Ui.Stack(1,banner,tabs,Ui.Row(close,note),status));
+        UpdateView(model);
+    }
+
+    private Letter? SelectedLetter()=>current.Messages.FirstOrDefault(l=>l.Id.ToString()==(messages.SelectedItem as ChildRow)?.Key);
+    internal void Feedback(string message)
+    {
+        status.Text=message;
+        if(message==History.RequestSent)note.Clear();
+    }
+    private void Ask(string kind,string value)
+    {
+        if(!current.CanAsk.Contains(kind)){Feedback("This request is turned off.");return;}
+        send(kind,value,note.Text);
+    }
+    internal void UpdateView(MyFamily model)
+    {
+        if(!model.Profiles.SequenceEqual(current.Profiles) || !model.Siblings.SequenceEqual(current.Siblings))
+        {Close();return;}
+        current=model;
+        var t=model.Time;
+        var next=t.Next==null?"Your current profile":"Next · "+t.Next.Name+" at "+t.Next.At.LocalDateTime.ToString("t");
+        banner.Set("My day",t.Profile,next,t.Session==null?t.Source:"Together",-1);
+        reason.Text=model.Features.Reasons?t.Explanation:"Daily totals follow you across profiles.";
+        var rows=t.Categories.Select(c=>new ChildRow(c.Id,"time",c.Name,
+            Ui.Minutes(c.Used)+" used"+(c.Exempt?" · Exempt from regular time":""),
+            c.Remaining==null?"Unlimited":c.Minutes==0?"Blocked":Ui.Minutes(c.Remaining.Value)+" left",c.Remaining==0)).ToList();
+        if(t.Pool is {} pool)rows.Add(new("pool","time",pool.Name,Ui.Minutes(pool.Reserved)+" reserved · "+Ui.Minutes(pool.Flexible)+" flexible",
+            Ui.Minutes(pool.Remaining)+" left"));
+        if(t.Together is {} joint)rows.Add(new("joint","message",joint.Name,"Time to use together",Ui.Minutes(joint.Remaining)+" left"));
+        if(rows.Count==0)rows.Add(new("empty","time","Regular time","Check My Time for today’s hours.",""));
+        budgets.ShowRows(rows);
+        askProfile.Enabled=model.CanAsk.Contains("profile") && profiles.Items.Count>0;
+        askTogether.Enabled=model.CanAsk.Contains("together") && siblings.Items.Count>0;
+        askMinutes.Visible=model.Features.AskCategory;
+        askMinutes.Enabled=model.CanAsk.Contains("category") && t.Categories.Length!=0;
+        messages.ShowRows(model.Messages.Length==0?[new("empty","message","No messages yet","New notes will appear here.","")]:
+            model.Messages.Select(m=>new ChildRow(m.Id.ToString(),"message",m.Author,m.Body,m.Read==null?"New":"Read")));
+        wishlist.ShowRows(model.Wishlist.Length==0?[new("empty","app","My wish list","Save a new idea below.","")]:
+            model.Wishlist.Select(w=>new ChildRow(w.Id.ToString(),w.Kind=="site"?"site":"app",w.Name,w.Kind,"Saved")));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing)
+        {
+            if(messages.Parent==null)messages.Dispose();
+            if(wishlist.Parent==null)wishlist.Dispose();
+            if(letterBody.Parent==null)letterBody.Dispose();
+            if(siblings.Parent==null)siblings.Dispose();
+            if(askTogether?.Parent==null)askTogether?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

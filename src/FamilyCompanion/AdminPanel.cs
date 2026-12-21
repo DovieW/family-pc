@@ -63,7 +63,7 @@ internal sealed partial class AdminPanel : Form
             Ui.Button("Reset extra time",()=>Apply("resetBonus")),
             Ui.Button("Default hours",EditHours),Ui.Button("Weekly hours & dates",ScheduleDays)),Ui.Row(usb,sharing,
             Ui.Button("Give access",()=>Permission()),Ui.Button("Temporary access",ActivePermissions),Ui.Button("Protection",Protection)),
-            Ui.Text("These actions apply to the selected child. Reconnect a drive after changing USB access.",9));
+            Ui.Row(Ui.Button("Family tools",()=>OpenFamily(),true),Ui.Text("Profiles, shared time, messages, reports and parent accounts",9)));
         current.SelectedIndexChanged += (_,_) =>
         {
             if (Ui.Selected(current) is { } id)
@@ -95,7 +95,7 @@ internal sealed partial class AdminPanel : Form
                 Ui.Button("Application control",()=>Start("secpol.msc"))),inventoryStatus);
         programSearch.TextChanged+=(_,_)=>Inventory();
         var diagnostics = Ui.Stack(0,health,Ui.Row(Ui.Button("Refresh",RefreshData),
-            Ui.Button("Pair a phone",Pair),Ui.Button("Windows services",()=>Start("services.msc")),
+            Ui.Button("Parents & phones",()=>OpenFamily(9)),Ui.Button("Windows services",()=>Start("services.msc")),
             Ui.Button("Event log",()=>Start("eventvwr.msc")),Ui.Button("Health history",()=>Explore(4))),
             Ui.Row(Ui.Button("Export settings",()=>SettingsFile(true)),Ui.Button("Review settings file",()=>SettingsFile(false)),
                 Ui.Text("Private JSON for all profiles. No activity or pairing data.",9)));
@@ -194,14 +194,16 @@ internal sealed partial class AdminPanel : Form
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute=true })?.Dispose(); }
         catch (System.ComponentModel.Win32Exception e) { feedback.Text=e.Message; }
     }
-    private void Pair()
+    private void OpenFamily(int index=0)
     {
         try
         {
-            string code = new Pairings(files,TimeProvider.System).Issue();
-            MessageBox.Show(this,$"https://{device.Host}:8443\n\n{code[..4]}  {code[4..8]}  {code[8..]}\n\nOne use within ten minutes.","Pair a phone");
+            using var desk=new FamilyDesk(files,Id);
+            if(index!=0)desk.ShowPage(index);
+            desk.ShowDialog(this);
+            RefreshData();
         }
-        catch (Exception e) { feedback.Text=e.Message; }
+        catch(Exception e){feedback.Text=e.Message;}
     }
     private void Decide(bool allow)
     {
@@ -285,9 +287,13 @@ internal sealed partial class AdminPanel : Form
                 .Select(w => (Child:c,Wish:w))).OrderByDescending(x=>x.Wish.Status=="pending").ThenByDescending(x=>x.Wish.Updated).ToList();
             int total = inbox.Count(x=>x.Wish.Status=="pending");
             tabs.Pages[1].Text=$"Requests ({total})";
-            Ui.Rows(requests,inbox.Select(x=>(x.Child.Id+":"+x.Wish.Id,new[]{x.Child.Name,x.Wish.Description(),char.ToUpperInvariant(x.Wish.Status[0])+x.Wish.Status[1..],
+            Ui.Rows(requests,inbox.Select(x=>(x.Child.Id+":"+x.Wish.Id,new[]{x.Child.Name,x.Wish.Description(),char.ToUpperInvariant(x.Wish.Status[0])+x.Wish.Status[1..]+(x.Wish.Actor==null?"":" · "+x.Wish.Actor),
                 device.LocalTime(x.Wish.Updated).ToString("g"),x.Wish.Reminders.ToString()})));
-            var time = selected.At(local,usage.Seconds(Id,today),now);
+            var ledger=files.History.Ledger(today,usage);
+            var activeRules=device.Children.ToDictionary(c=>c.Id,c=>BudgetEngine.Evaluate(policy,c.Id,now,device.Zone(),ledger,
+                k=>files.History.Totals(k,today,ledger)));
+            var evaluation=activeRules[Id];
+            var time=evaluation.Decision;
             var options=selected.Controls;
             webStatus.Text=options.Websites ? "Chrome and Edge  ·  " +
                 (options.BlockIncognito ? "Chrome Incognito blocked" : "Incognito restriction off")
@@ -299,8 +305,11 @@ internal sealed partial class AdminPanel : Form
             extra15.Enabled=extra30.Enabled=limited;
             var activeApp=fresh && options.Activity && !string.IsNullOrEmpty(active?.App) ? "  ·  "+Ui.AppName(active.App) : "";
             var summary=options.Activity ? Ui.Minutes(usage.Seconds(Id,today))+" used today" : "Recording is off";
-            var hours=options.Hours ? selected.Day(today).Describe() : "Schedule off";
+            var hours=options.Hours ? evaluation.Current.Rule.Day(today).Describe() : "Schedule off";
             var left=limited ? Ui.Minutes(time.Remaining)+" left" : "No daily limit";
+            if(evaluation.View.Session!=null || evaluation.View.Pool?.Mode=="cap")left=Ui.Minutes(time.Remaining)+" left";
+            if(evaluation.Current.Plan.Features.Profiles)summary=evaluation.View.Profile+"   ·   "+summary;
+            if(evaluation.View.Next is {} arrival)state.Text+="   ·   Next is "+arrival.Name+" at "+device.LocalTime(arrival.At).ToString("t");
             allowance.Set(people.Text + activeApp,left,summary+"   ·   "+hours,Reason(time.Reason),
                 limited ? Math.Clamp(100*time.Remaining/Math.Max(1,time.Budget*60),0,100) : -1);
             static string Reason(string code)=>code switch
@@ -312,7 +321,7 @@ internal sealed partial class AdminPanel : Form
                 Ui.Rows(current,device.Children.Select(c=>
                 {
                     int used=usage.Seconds(c.Id,today);
-                    var decision=policy.Rules[c.Id].At(local,used,now);
+                    var decision=activeRules[c.Id].Decision;
                     var live=fresh?usage.Now.GetValueOrDefault(c.Id):null;
                     var settings=policy.Rules[c.Id].Controls;
                     string status=live?.State switch { "active"=>"Active","idle"=>"Idle","away"=>"Away","locked"=>"Locked",_=>"Unknown" };

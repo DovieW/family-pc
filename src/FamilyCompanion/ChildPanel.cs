@@ -33,7 +33,7 @@ internal sealed partial class ChildPanel : Form
     private string shareMode = "off";
     private SharePrompt? sharing;
     internal bool ShareReady => shareMode == "signin" && sharing is { Visible:true, Permit:not null };
-    internal bool SafeToRefresh => sharing == null && target.TextLength == 0 && !ContainsFocus;
+    internal bool SafeToRefresh => dayBoard==null && OwnedForms.Length==0 && sharing == null && target.TextLength == 0 && !ContainsFocus;
     public event Action<string,string?>? Send;
 
     private static SoftButton Tile(string label,string icon,bool tab=false) => new()
@@ -56,7 +56,7 @@ internal sealed partial class ChildPanel : Form
         Ui.Window(this,"Family PC · My time",new Size(942,650));
         MinimumSize=new Size(748,636);
         AutoScroll=true;
-        main=Grid(1,148,0,0,30);
+        main=Grid(1,148,0,0,0,30);
         main.RowStyles[2].SizeType=SizeType.Absolute;
         main.RowStyles[2].Height=0;
         main.BackColor=Ui.Canvas;
@@ -159,7 +159,8 @@ internal sealed partial class ChildPanel : Form
         screenRow.Controls.Add(screen);
         screenRow.Visible=false;
         main.Controls.Add(screenRow,0,2);
-        main.Controls.Add(privacy,0,3);
+        FamilyBar();
+        main.Controls.Add(privacy,0,4);
         Controls.Add(main);
         ShowRequests(false);
         SetOptions(ChildOptions.Defaults);
@@ -179,7 +180,7 @@ internal sealed partial class ChildPanel : Form
     }
 
     private bool CanNudge(ChildRow row) =>
-        ready && options.CanAsk("remind") && options.CanAsk(row.Glyph) && row.Badge=="Pending" &&
+        ready && options.CanAsk("remind") && Allowed(row.Glyph) && row.Badge=="Pending" &&
         row.NudgeAfter<=DateTimeOffset.UtcNow;
 
     private void UpdateReminder()
@@ -188,7 +189,7 @@ internal sealed partial class ChildPanel : Form
         remind.Enabled=showingRequests && row!=null && CanNudge(row);
         reminderNote.Text=!options.CanAsk("remind") ? "Reminders are off." :
             row?.Badge!="Pending" ? "Choose a pending request." :
-            !options.CanAsk(row.Glyph) ? "This request type is off." :
+            !Allowed(row.Glyph) ? "This request type is off." :
             row.NudgeAfter is { } next && next>DateTimeOffset.UtcNow
                 ? $"Try again in {Math.Max(1,Math.Ceiling((next-DateTimeOffset.UtcNow).TotalMinutes))} min."
                 : "Once every 15 minutes.";
@@ -246,7 +247,7 @@ internal sealed partial class ChildPanel : Form
     }
     private void Submit()
     {
-        if (!ready || !options.CanAsk(kinds[kind])) return;
+        if (!ready || !Allowed(kinds[kind])) return;
         if (target.Visible && string.IsNullOrWhiteSpace(target.Text)) { Feedback("Enter a domain or program name."); target.Focus(); return; }
         ShowRequests(true);
         if(pendingId!=null)
@@ -257,12 +258,12 @@ internal sealed partial class ChildPanel : Form
             return;
         }
         Feedback("Sending…");
-        Send?.Invoke(kinds[kind],target.Text);
+        SendStandard(kinds[kind],target.Text);
     }
     private void SetOptions(ChildOptions controls)
     {
         options=controls;
-        for(int i=0;i<choices.Length;i++) choices[i].Enabled=ready && options.CanAsk(kinds[i]);
+        for(int i=0;i<choices.Length;i++) choices[i].Enabled=ready && Allowed(kinds[i]);
         int first=Array.FindIndex(choices,c=>c.Enabled);
         Choose(choices[kind].Enabled ? kind : Math.Max(0,first));
         note.Text=chrome && options.ChromeRequests && options.CanAsk("site")
@@ -326,7 +327,7 @@ internal sealed partial class ChildPanel : Form
         prompt.Show();
         return prompt;
     }
-    internal void Feedback(string message) => feedback.Text = message;
+    internal void Feedback(string message){feedback.Text=message;dayBoard?.Feedback(message);}
     internal void Sent(string? requestKind,string? text)
     {
         if (requestKind==kinds[kind] && text==target.Text) target.Clear();
@@ -338,13 +339,14 @@ internal sealed partial class ChildPanel : Form
 
     internal void Display(ChildView view)
     {
+        ShowFamily(view.Family);
         var controls=view.Options ?? ChildOptions.Defaults;
         if (!ready || controls!=options)
         {
             ready=true;
             SetOptions(controls);
         }
-        bool limited=options.Activity && options.DailyLimit;
+        bool limited=options.Activity && (options.DailyLimit || family?.Time.Pool?.Mode=="cap" || family?.Time.Session!=null);
         int minutes=(int)Math.Ceiling(view.Remaining/60.0);
         string title=view.Reason switch
         {
@@ -406,6 +408,8 @@ internal sealed partial class ChildPanel : Form
         }
         if (options.BlockGuest)rows.Add(new("guest","lock","Guest mode","Chrome guest profiles","Blocked",true));
         if (options.BlockIncognito) rows.Add(new("private","lock","Incognito","Private windows in Chrome","Blocked",true));
+        if(family?.Features.Reasons==true && !family.Time.Allowed)
+            rows.Insert(0,new("reason","lock","Why access is limited",family.Time.Explanation,"Details",true));
         access.ShowRows(rows);
         ShowArchive(view.Archive);
 

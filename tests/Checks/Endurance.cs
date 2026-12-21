@@ -20,7 +20,7 @@ internal static class Endurance
         var files=new Files(root);
         Demo.Create(files);
         var device=files.LoadDevice();
-        var policy=files.LoadPolicy(device);
+        var policy=files.LoadPolicy(device) with {Family=Demo.Examples()};
         foreach(var child in device.Children)
             policy.Rules[child.Id]=policy.Rules[child.Id] with {
                 Paused=false,Apps=new(){{"paint",30}},SiteLimits=new(){{"typing.com",15}},
@@ -30,7 +30,7 @@ internal static class Endurance
         var path=files.PathOf("reports/family.db");
         File.Delete(path);
         var usage=Usage.Empty() with {Revision=policy.Revision};
-        var meter=new Meter(usage,device.Zone());
+        var meter=new Meter(usage,device.Zone(),files.History);
         var history=files.History;
         var today=DateOnly.FromDateTime(start.Date);
         history.Save(usage,[],today);
@@ -67,12 +67,15 @@ internal static class Endurance
                         $"https://typing.com/lesson/{sample/20}","Keyboard practice",Source:"11111111111111111111111111111111"),now,true,history,device.Zone());
                 if(!chrome)browser.Clear(kid.Id);
                 var report=browser.Read(kid.Id);
-                var seconds=meter.Sample(kid.Id,now,active?n+1:null,app,pending,report?.Page);
+                var seconds=meter.Sample(kid.Id,now,active?n+1:null,app,pending,report?.Page,current);
                 if(active && tick>0)expected[(kid.Id,day)]=expected.GetValueOrDefault((kid.Id,day))+5;
                 var state=recovery[kid.Id].Check(rule,now,true,active,active,chrome,report?.Alive(now)==true,report?.Version);
-                var decision=rule.At(now.DateTime,seconds,now);
-                var effective=rule.Effective(now,history.WebsiteSeconds(kid.Id,day));
-                var limits=AppState.Calculate(effective,decision,history.Day(kid.Id,day).Apps.ToDictionary(v=>v.App,v=>v.Seconds),true);
+                var ledger=meter.Ledger(day);
+                var evaluation=BudgetEngine.Evaluate(current,kid.Id,now,device.Zone(),ledger,
+                    id=>history.Totals(id,day,ledger,pending),app,report?.Page?.Page.Host);
+                if(ledger.Get(kid.Id,"physical")!=seconds)throw new Exception("Ledger and physical time differ");
+                var effective=evaluation.Effective;
+                var limits=new AppState(evaluation.Decision.Remaining,evaluation.BlockedApps.ToHashSet());
                 if(effective.BlockedSites!.Contains("typing.com") || limits.Restricted.Contains("paint"))blocked++;
                 _=AccessIntent.For(kid,effective,limits,state.PauseChrome);
                 usage.Now[kid.Id]=new(active?"active":"away","preview",App:app,Companion:active,

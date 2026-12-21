@@ -3,6 +3,7 @@ import {installed, startShell} from './pwa.js';
 import {view, endView} from './live.js';
 import {permissions} from './permissions.js';
 import {reports} from './reports.js';
+import {familyTools} from './family.js';
 import {alerts} from './alerts.js';
 let historyDate, report, reportOwner, period, events;
 const $ = s => document.querySelector(s);
@@ -263,11 +264,11 @@ function today() {
   if (child.reading?.state !== 'active') live.dataset.state = 'quiet';
   const meter = el('meter');
   meter.max = Math.max(1, d.budget * 60);
-  meter.value = Math.min(child.used, meter.max);
+  meter.value = Math.min(child.time?.regular??child.used, meter.max);
   meter.setAttribute('aria-label', 'Daily time used');
   const label = { paused:'Paused', schedule:'Outside hours', limit:'Limit reached' }[d.reason];
   const remaining = duration(Math.ceil(d.remaining/60));
-  const hero = el('section','hero', live, el('h1','number',usedTime(child.used)),
+  const hero = el('section','hero', live, el('h1','number',usedTime(child.time?.regular??child.used)),
     el('p','', 'of ' + duration(d.budget) + ' used today'), meter,
     el('p','', label || remaining + ' left' + (d.bonus ? ' · +' + duration(d.bonus) : '')));
   if (!limited) {
@@ -302,7 +303,7 @@ function today() {
   summary.append(row('devices','Protection status',current?'Review Windows and Chrome signals':'Waiting for a report',()=>access.coverage()));
   const detail=options.accounting==='unlocked'?'Counts all unlocked time.':'Stops after '+options.inactiveMinutes+
     ' minutes without input'+(options.accounting==='playback'?', except during foreground playback.':'.');
-  return [hero, actions, ...inbox, sharing(),...(g.count?[el('h2','','Temporary access'),g.list]:[]),week(), list, summary,
+  return [hero, actions, ...inbox, sharing(),...family.home(),...(g.count?[el('h2','','Temporary access'),g.list]:[]),week(), list, summary,
     info(!tracking ? 'New activity recording is off. You can still review earlier history.' : detail)];
 }
 function field(label, name, type, value, options={}) {
@@ -477,6 +478,7 @@ function rules() {
   if(options.blockIncognito===false)inactive.push('Chrome Incognito restriction');
   if(options.requests===false)inactive.push('New requests');
   const warnings=inactive.length ? [info('Off for '+child.name+' · '+inactive.join(' · '))] : [];
+  controls.append(row('today','Family tools','Profiles, shared time, messages and reports',family.hub));
   return [el('h1','','Rules'), controls,...warnings,el('h2','','Time limits'),plans,usb,sharingCard,...access.accessRows(),
     el('div','spread',el('h2','',options.activity===false || options.appLimits===false ? 'Saved app limits · off':'App limits'),
       button('secondary',()=>appLimit(),icon('plus'),'Add app')),apps,
@@ -516,7 +518,7 @@ function devices() {
     pc.append(row('web',c.name,description+reports,()=>access.coverage(c)));
   }
   const list = el('section','card', el('h2','','Paired devices'));
-  if (data.demo) list.append(info('In the installed app, pair and revoke phones here using a one-time code from the PC.'));
+  if (data.demo) list.append(info('In the installed app, the Windows administrator manages parents and pairing.'));
   for (const p of phones) {
     const revoke = async () => {
       try {
@@ -525,8 +527,9 @@ function devices() {
         if (p.current) showPair(); else await refresh(true);
       } catch(e) { error(e); }
     };
+    if (!p.current) {list.append(row('devices',p.parent||'Unassigned phone','Managed on Windows'));continue;}
     list.append(button('row', () => confirm('Remove device?', 'It will need a new pairing code.', 'Remove access', revoke),
-      el('span','desc', p.current ? 'This device' : 'Paired phone', sub('Paired '+dateTime(p.paired)+' · Renews by '+dateTime(p.expires))), icon('right')));
+      el('span','desc', p.current ? 'This device · '+(p.parent||'Assign on Windows') : 'Paired phone', sub('Paired '+dateTime(p.paired)+' · Renews by '+dateTime(p.expires))), icon('right')));
   }
   const health = el('section','card',el('h2','','PC health'));
   health.append(row('devices','PC options','Health checks and automatic updates',()=>preferences(true)));
@@ -627,15 +630,18 @@ $('#pairForm').onsubmit = async e => {
   } catch(e) { error(e); }
   finally { pairing = false; }
 };
-const dashboardUi={el,button,icon,row,info,sub,field,modal,confirm,dateTime,usedTime,duration,error,toast,appLimit,
+const dashboardUi={extra,hours:()=>access.grant('hours'),el,button,icon,row,info,sub,field,modal,confirm,dateTime,usedTime,duration,error,toast,appLimit,
   close:()=>dialog.close(),request,update,child:()=>child,data:()=>data,choose:p=>{child=p;render();},
   programHistory:p=>activityLog.explore(p,'programs'),
   history:p=>{child=p;historyDate=undefined;navigate('history');},archive:p=>{child=p;activityLog.explore(p,'requests');},
   site:domain=>modal(domain,el('div','stack',
+    ...(family.plan().features.budgets?[button('secondary',()=>family.assignActivity(null,domain),'Assign category')]:[]),
     button('secondary',()=>access.siteLimit(domain),'Set daily website limit'),
     button('secondary',()=>access.grant('site',domain),'Allow website'),
     button('secondary',()=>confirm('Block website?',domain+' will be blocked for '+child.name+'.','Block website',
       ()=>update({action:'blockSite',site:domain},'Website blocked')),'Block website')))};
+const family=familyTools(dashboardUi);
+dashboardUi.family=family;
 const access=permissions(dashboardUi);
 const activityLog=reports(dashboardUi);
 const phoneAlerts=alerts(dashboardUi);
@@ -679,6 +685,8 @@ function appLimit(app = '') {
     ? 'This rule stays saved. Turn on Record activity and App limits in Child controls to apply it.'
     : 'The Windows companion minimizes this app when time runs out. Background processes can keep running.'),
     el('button','primary','Save limit'));
+  if(app&&family.plan().features.budgets)form.append(button('secondary',()=>family.assignActivity(app),'Assign category'));
+  if(app)form.append(button('secondary',()=>access.grant('app',app),'Temporary access'));
   if (current !== undefined) form.append(button('secondary',() => update({action:'app',app,minutes:null},'App allowed'),'Allow without a limit'));
   form.onsubmit = e => {
     e.preventDefault();
@@ -726,7 +734,8 @@ function historyPage() {
     });
     card.append(times);
   }
-  return [...nodes,card,...activityLog.day(child,date,period,events),...(report.apps.length ? [el('h2','','Time by app'),list] : []),
+  const familyReports=family.historyRows(date);
+  return [...nodes,card,...(familyReports.length?[el('section','card rows',...familyReports)]:[]),...activityLog.day(child,date,period,events),...(report.apps.length ? [el('h2','','Time by app'),list] : []),
     info('History stays on this PC with no automatic deletion. App names come from the Windows companion. Missing names appear as unattributed time.')];
 }
 

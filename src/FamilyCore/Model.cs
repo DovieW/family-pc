@@ -85,14 +85,21 @@ public sealed partial record Rule(Plan School, Plan Weekend, string[] Sites, boo
 }
 
 public sealed record Decision(string Reason, int Remaining, int Budget, int Bonus, Plan Plan, TimeWindow[]? Windows = null);
-public sealed record Policy(int Revision, Dictionary<string, Rule> Rules, ComputerOptions? Computer = null)
+public sealed record Policy(int Revision, Dictionary<string, Rule> Rules, ComputerOptions? Computer = null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FamilyPlan? Family=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FamilyLive? Live=null)
 {
+    [JsonIgnore] public FamilyPlan Plan=>Family??FamilyPlan.Empty;
+    [JsonIgnore] public FamilyLive Runtime=>Live??FamilyLive.Empty;
+    public Resolved Resolve(string id,DateTimeOffset now,TimeZoneInfo zone)=>
+        Plan.For(id).Resolve(Rules[id],now,zone,Live?.Manual.GetValueOrDefault(id));
     [JsonIgnore] public ComputerOptions Checks => Computer ?? ComputerOptions.Defaults;
     public void Validate(Device device)
     {
         Guard.That(Revision >= 1 && Rules.Count == device.Children.Length &&
             device.Children.All(c => Rules.ContainsKey(c.Id)), "Policy must match the enrolled accounts.");
         foreach (var rule in Rules.Values) rule.Validate();
+        Family?.Validate(this);
     }
 }
 

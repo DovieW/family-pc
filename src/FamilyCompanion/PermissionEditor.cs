@@ -12,6 +12,7 @@ internal sealed class PermissionEditor : Form
     private readonly string[] keys;
     private readonly Wish? request;
     private readonly bool accept;
+    private readonly CheckBox charge=new(){Text="Use personal time for each participant",AutoSize=true};
     private readonly List<string> choices=[];
     internal Change? Result {get;private set;}
 
@@ -19,6 +20,7 @@ internal sealed class PermissionEditor : Form
     internal static string Caption(string mode)=>mode switch
     {
         "site"=>"Website","app"=>"App access","internet"=>"Internet for a program","time"=>"Extra time",
+        "profile"=>"Switch profile","category"=>"Activity minutes","together"=>"Together session",
         "hours"=>"Outside scheduled hours","usb"=>"USB drives","chromeRecovery"=>"Chrome recovery",
         "companionRecovery"=>"Dashboard recovery","install"=>"Program installation",_=>mode
     };
@@ -48,8 +50,8 @@ internal sealed class PermissionEditor : Form
             catch(InvalidDataException error){why.ForeColor=Ui.Rust;why.Text=error.Message;}
         },true);
         CancelButton=cancel;AcceptButton=save;
-        var body=Ui.Stack(6,Ui.Text(heading,17,true),explanation,Ui.Row(kind,target),Ui.Row(duration,minutes),
-            note,why,new Panel(),Ui.Row(save,cancel));
+        var body=Ui.Stack(7,Ui.Text(heading,17,true),explanation,Ui.Row(kind,target),Ui.Row(duration,minutes),
+            charge,note,why,new Panel(),Ui.Row(save,cancel));
         body.Padding=new(22);
         Controls.Add(body);
     }
@@ -66,15 +68,20 @@ internal sealed class PermissionEditor : Form
         if(mode!="time")
         {
             Add("custom","Custom minutes");
-            if(!recovery)Add("today","Until midnight");
+            if(!recovery && mode is not ("category" or "together"))Add("today","Until midnight");
             if(mode is "site" or "app" or "internet" or "usb")Add("permanent",mode=="site"?"Add to approved sites":"Always allow");
         }
         minutes.Maximum=recovery?60:1440;
         duration.SelectedIndex=mode is "time" or "usb"?0:1;
         duration.Visible=accept && mode!="install";
-        explanation.Text=request?.Description()??"Choose one exception. Timed permissions expire automatically.";
+        charge.Visible=accept && mode=="together";
+        explanation.Text=request==null?"Choose one exception. Timed permissions expire automatically.":
+            request.Description()+(request.Explanation==null?"":" · "+request.Explanation);
         why.Text=!accept?"Your reply will appear in My requests.":mode switch
         {
+            "profile"=>"The normal schedule resumes automatically.",
+            "category"=>"Extra activity minutes expire at midnight. Regular time stays the same.",
+            "together"=>"Leave unchecked to use the joint allowance. Everyone’s restrictions apply.",
             "install"=>"An adult must still review and run the installer on the PC.",
             "internet"=>"Only a locally reviewed executable can receive internet access.",
             "app"=>"Internet access is a separate decision.",
@@ -93,7 +100,7 @@ internal sealed class PermissionEditor : Form
         int? length=selection=="custom"?(int)minutes.Value:int.TryParse(selection,out var n)?n:null;
         string? period=length==null?selection:"minutes";
         if(request!=null)
-            return new(revision,accept?"approve":"decline",RequestId:request.Id,
+            return new(revision,accept?"approve":"decline",RequestId:request.Id,Personal:charge.Checked,
                 Minutes:accept?length:null,Duration:accept?period:null,Note:note.Text.Trim() is ""?null:note.Text.Trim());
         if(mode=="usb")return period=="permanent"?new(revision,"usb",Paused:false):new(revision,"usb",Minutes:length,Duration:period);
         string key=Grant.Normalize(mode,mode is "app" or "internet" or "site"?target.Text:"");

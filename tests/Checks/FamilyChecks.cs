@@ -1,0 +1,148 @@
+using FamilyPC;
+using System.Text.Json;
+
+internal static class FamilyChecks
+{
+    public static void Run(string root,Action<bool,string> check)
+    {
+        var files=new Files(Path.Combine(root,"family"));
+        Demo.Create(files);
+        var device=files.LoadDevice();
+        var history=files.History;
+        var time=new DateTimeOffset(2027,2,8,15,20,0,TimeSpan.Zero);
+        var day=DateOnly.FromDateTime(time.Date);
+        var zone=device.Zone();
+        var clock=new TestTime(time);
+        var control=new Control(device,files,clock,true);
+        var plan=Demo.Examples();
+        var config=plan.For("mia");
+        var family=files.LoadPolicy(device) with {Family=plan};
+        family.Rules["mia"]=family.Rules["mia"] with {Options=new(WebHistory:true)};
+        family.Rules["noah"]=family.Rules["noah"] with {Paused=false};
+        family.Validate(device);
+        Files.Write(files.PolicyFile,family);
+        var current=family.Resolve("mia",time,zone);
+        check(current.Id=="study" && current.Rule.Sites.SequenceEqual(family.Rules["mia"].Sites),"profile inherits everyday rules");
+        check(family.Resolve("mia",time.AddMinutes(40),zone).Id=="free" &&
+            config.Next(time,zone)==new Transition(time.AddMinutes(40),"Free time"),"end-exclusive schedule and upcoming profile");
+        check(config.Next(time.AddMinutes(-80),zone)?.Name=="Free time","opening boundary inclusive");
+        var vacation=config with {Schedule=[..config.Schedule,new("trip","00:00","24:00",From:day,To:day.AddDays(2))]};
+        vacation.Validate(current.Rule);
+        Resolved Pick(DateTimeOffset at,Activation? m=null)=>vacation.Resolve(current.Rule,at,zone,m);
+        check(Pick(time).Name=="Vacation" && Pick(time.AddDays(2)).Rule.Day(day.AddDays(2)).Minutes==180 &&
+            Pick(time.AddDays(3)).Id=="study","vacation includes final date then falls back");
+        var manual=new Activation("free",time.AddMinutes(20));
+        check(Pick(time,manual).Id=="free" && Pick(manual.Until,manual).Id=="trip","manual override expires at exact boundary");
+        check((vacation with {Features=new()}).Resolve(current.Rule,time,zone,manual).Id=="everyday","disabled profile ignores timers");
+        check((config with {Features=new(Profiles:true)}).Resolve(current.Rule,time,zone,manual).Id=="free",
+            "manual profiles work independently of weekly schedules");
+        void Invalid(Action a,string label)
+        {
+            try {a();}catch(InvalidDataException){check(true,label);return;}
+            check(false,label);
+        }
+        Invalid(()=>(config with {Schedule=[..config.Schedule,new("free","15:00","16:00","Monday")]}).Validate(current.Rule),"reject schedule overlap");
+        Invalid(()=>(config with {Categories=[..config.Categories,new("dup","Another",10,["blocks"],[])]}).Validate(current.Rule),"reject duplicate category membership");
+        Invalid(()=>(plan with {Pools=[..plan.Pools,plan.Pools[0] with {Id="clash"}]}).Validate(family),"reject overlapping pools");
+        check(current.Classify("chrome","news.typing.com")?.Id=="school" && current.Classify("chrome","nottyping.com")==null,
+            "domain suffix at label boundary");
+        var ledger=new DayLedger(day);
+        Evaluation Eval(Policy p,DateTimeOffset at,string app="blocks",string? site=null)=>
+            BudgetEngine.Evaluate(p,"mia",at,zone,ledger,_=>new([],[]),app,site);
+        check(!Eval(family,time).View.Allowed && Eval(family,time).BlockedApps.Contains("blocks"),"homework blocks games immediately");
+        ledger.Set("mia","category","games",45*60);
+        check(!Eval(family,time.AddHours(1)).View.Allowed,"profile switch keeps category seconds at cutoff");
+        ledger.Set("mia","category","games",45*60-1);
+        check(Eval(family,time.AddHours(1)).View.Allowed,"last category second is available");
+        var notice=new Warnings();
+        var sample=Eval(family,time.AddHours(1));
+        check(notice.Check(sample,time.AddHours(1),zone)?.Contains("Games")==true && notice.Check(sample,time.AddHours(1),zone)==null,
+            "category warnings do not repeat");
+        ledger.Set("mia","category","games",0);
+        notice.Check(Eval(family,time.AddHours(1)),time.AddHours(1),zone);
+        check(notice.Check(sample,time.AddHours(1),zone)!=null,"added time rearms warning");
+        ledger.Set("mia","pool","afternoon",135*60);
+        check(Eval(family,time).Decision.Reason=="limit" && BudgetEngine.Pool(family,"noah",ledger)?.Remaining==45*60,
+            "one sibling cannot consume another reservation");
+        ledger.Set("mia","pool","afternoon",0);
+        ledger.Set("noah","pool","afternoon",60*60);
+        check(BudgetEngine.Pool(family,"mia",ledger) is {Reserved:2700,Flexible:4500,Remaining:7200},"reserved time spent first");
+        ledger=new(day);
+        var extra=family with {Family=plan with {Pools=[new("extra","Extra","extra",10,new(){{"mia",0},{"noah",0}})]}};
+        ledger.Allocate(new("mia",day,15,"paint",10),90*60-5,extra,time,zone);
+        check(ledger.Get("mia","pool","extra")==5 && Eval(extra,time).Decision.Remaining==595,"crossing personal limit spends only overflow");
+        ledger.Set("mia","pool","extra",600);
+        check(Eval(extra,time).Decision.Reason=="limit","extra pool exhausted");
+        ledger=new(day);
+        var joint=new Joint("film","movie","mia",["mia","noah"],false,time,time.AddHours(1));
+        var group=family with {Live=FamilyLive.Empty with {Joint=joint}};
+        ledger.Allocate(new("mia",day,15,"paint",12),0,group,time,zone);
+        check(ledger.Regular("mia",12)==0 && ledger.Get("mia","pool","movie")==12 &&
+            ledger.Get("noah","pool","movie")==0,"joint allowance bills once");
+        check(!Eval(group,time,"chrome","typing.com").Effective.Sites.Contains("khanacademy.org"),"together intersects site permissions");
+        ledger.Allocate(new("mia",day,15,"paint",12),12,group with {Live=group.Runtime with {Joint=joint with {Personal=true}}},time,zone);
+        check(ledger.Regular("mia",24)==12 && ledger.Regular("noah",0)==12,"personal session counts both children");
+        var paused=group with {Rules=new(group.Rules){["noah"]=group.Rules["noah"] with {Paused=true}}};
+        check(Eval(paused,time).EndJoint && BudgetEngine.Session(group,"mia",joint.Until)==null,"joint session ends on pause or expiry");
+        var usage=Usage.Empty();
+        var meter=new Meter(usage,zone,history);
+        List<Slice> pending=[];
+        for(int i=0;i<=4;i++)meter.Sample("mia",time.AddSeconds(i*5),1,"winword",pending,policy:family);
+        history.Save(usage,pending,day);
+        ledger=history.Ledger(day,history.Snapshot());
+        check(usage.Seconds("mia",day)==20 && ledger.Regular("mia",20)==0 && ledger.Get("mia","category","school")==20,
+            "exempt activity counted in reports only");
+        check(history.Spans("mia",day) is [{Seconds:20,Profile:"Homework",App:"winword"}],"adjacent intervals merge");
+        check(history.Digest("mia",day,zone).Seconds==20,"weekly digest physical time");
+        var preview=control.Simulate("mia",new(day,"15:20","blocks",Used:10));
+        check(!preview.View.Allowed && files.LoadPolicy(device).Revision==1,"simulation resolves real rules without writes");
+        var serial=JsonSerializer.Serialize(FamilySettings.From(group),Files.Json);
+        check(!serial.Contains("film") && !serial.Contains("S-1-") && serial.Contains("Homework"),"only portable configuration exported");
+        var old=FamilySettings.From(family) with {Schema=2,Family=null};
+        check(old.Merge(family,device).Plan.For("mia").Profiles.Length==3,"schema 2 import preserves profiles");
+        Policy Latest()=>files.LoadPolicy(device);
+        history.Submit("mia","profile","free",time,zone:zone,latest:Latest,explanation:"Project finished");
+        var request=history.Requests("mia").Single(w=>w.Kind=="profile");
+        check(request.Explanation=="Project finished","child explanation survives a reload");
+        control.Apply("mia",new(1,"approve",RequestId:request.Id,Minutes:10),"Alex");
+        history.RecordAnswers(Latest());
+        check(Latest().Resolve("mia",time,zone).Id=="free" && history.Requests("mia").First().Actor=="Alex","named approval starts one-time profile");
+        control.Apply("mia",new(2,"credit",Minutes:15,Key:"games"));
+        check(Eval(Latest(),time).View.Categories.Single(c=>c.Id=="games").Minutes==60,"one category gets extra time today");
+        control.Apply("mia",new(3,"joint",Members:["noah"],Minutes:20,Personal:true));
+        check(Latest().Live?.Joint is {Personal:true},"parent can opt into personal charging");
+        Invalid(()=>control.Apply("mia",new(4,"joint",Members:["noah"])),"reject overlapping sessions");
+        control.Apply("mia",new(4,"endJoint",Key:Latest().Live!.Joint!.Id));
+        control.Apply("mia",new(5,"blockSite",Site:"games.example"),"Jamie");
+        var edit=history.Edits().First();
+        check(edit.Actor=="Jamie" && edit.Restorable && history.ReviewEdit(edit.Id,Latest()).Preview.Changes.Length==1,"review configuration history");
+        control.Apply("mia",new(6,"pause",true));
+        control.Apply("mia",new(7,"restore",Edit:edit.Id));
+        check(Latest().Revision==8 && Latest().Rules["mia"].Paused && Latest().Rules["mia"].BlockedSites?.Length==0 &&
+            history.Requests("mia").First().Status=="approved" && history.Spans("mia",day).Length==1,"undo keeps pause, usage and approvals");
+        control.Apply("mia",new(8,"blockSite",Site:"games.example"));
+        var revision=history.Edits().First();
+        control.Apply("mia",new(9,"app",App:"paint",Minutes:30));
+        var selection=history.ReviewEdit(revision.Id,Latest()).Preview.Changes.Single(x=>x.Path.EndsWith("blockedSites")).Path;
+        control.Apply("mia",new(10,"restore",Edit:revision.Id,Paths:[selection]));
+        check(Latest().Rules["mia"].Apps?["paint"]==30 && Latest().Rules["mia"].BlockedSites?.Length==0,
+            "restore selected settings without replacing later edits");
+        control.Message("mia","See you at six","Jamie");
+        var letter=history.Letters("mia").Single();
+        history.ChildAction("noah",config.Features,"read",letter.Id.ToString(),time);
+        check(history.Letters("mia")[0].Read==null && history.Letters("noah").Length==0,"message isolation");
+        history.ChildAction("mia",config.Features,"read",letter.Id.ToString(),time);
+        check(history.Letters("mia")[0].Read!=null,"read receipt");
+        history.ChildAction("mia",config.Features,"wish-game","Space",time);
+        check(history.Wishes("mia").Length==1 && history.Wishes("noah").Length==0 && history.Requests("mia").Length==1,
+            "wish list separate from approval inbox");
+        var phones=new Pairings(files,clock);
+        var alex=phones.CreateParent("Alex");
+        var jamie=phones.CreateParent("Jamie");
+        var first=phones.Redeem(phones.Issue(alex))!;
+        var second=phones.Redeem(phones.Issue(jamie))!;
+        check(phones.Name(phones.Find(first)!)=="Alex" && phones.Name(phones.Find(second)!)=="Jamie","pairing binds a parent");
+        phones.RemoveParent(alex);
+        check(phones.Find(first)==null && phones.Find(second)!=null,"removing a parent affects only their phones");
+    }
+}

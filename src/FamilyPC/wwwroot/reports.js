@@ -11,6 +11,8 @@ export function reports(ui) {
     action.dataset.state=entry.event;
     const body=el('article','recordLine',el('div','spread',action,sub(dateTime(entry.at))),
       el('h3','',(labels[entry.kind]||entry.kind)+(entry.target?' · '+entry.target:'')));
+    if(entry.event==='blocked'&&ui.family.plan().features.reasons)
+      body.append(button('text',()=>ui.family.simulate(null,null,null,{[entry.kind]:entry.target}),'Check current rule'));
     if(entry.note)body.append(el('p','reply',entry.note));
     return body;
   }

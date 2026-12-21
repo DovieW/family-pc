@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace FamilyPC;
 
-public sealed record Slice(string Child, DateOnly Day, int Hour, string App, int Seconds, PageSample? Page = null);
+public sealed record Slice(string Child, DateOnly Day, int Hour, string App, int Seconds, PageSample? Page = null, Segment? Segment=null);
 public sealed record AppTime(string App, int Seconds);
 public sealed record HistoryDay(DateOnly Date, AppTime[] Apps, int[] Hours);
 
@@ -42,7 +42,7 @@ public sealed partial class History(string path)
         // row on any legacy overwrite, even after an interrupted activation.
         var live=current with {Now=current.Now.ToDictionary(p=>p.Key,p=>p.Value with {Coverage=null})};
         var coverage=current.Now.Where(p=>p.Value.Coverage!=null).ToDictionary(p=>p.Key,p=>p.Value.Coverage);
-        cmd.CommandText = RequestTables + BrowsingSchema + """
+        cmd.CommandText = HouseholdSchema + FamilySchema + RequestTables + BrowsingSchema + """
             CREATE TABLE IF NOT EXISTS live (id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS live_coverage (id INTEGER PRIMARY KEY CHECK(id=1), details TEXT NOT NULL);
             CREATE TRIGGER IF NOT EXISTS clear_coverage AFTER INSERT ON live BEGIN
@@ -67,10 +67,12 @@ public sealed partial class History(string path)
             INSERT INTO activity (child,day,hour,app,seconds) VALUES($child,$day,$hour,$app,$seconds)
             ON CONFLICT(child,day,hour,app) DO UPDATE SET seconds=seconds+excluded.seconds
             """;
+        var segments=new List<Slice>();
         var slicesForPages=new List<Slice>();
         foreach (var s in slices)
         {
             if (s.Seconds <= 0) continue;
+            if(s.Segment!=null)segments.Add(s);
             if (s.Page!=null) slicesForPages.Add(s);
             cmd.Parameters.Clear();
             cmd.Parameters.AddWithValue("$child", s.Child);
@@ -80,6 +82,7 @@ public sealed partial class History(string path)
             cmd.Parameters.AddWithValue("$seconds", s.Seconds);
             cmd.ExecuteNonQuery();
         }
+        foreach(var slice in segments)SaveSegment(cmd,slice,slice.Segment!);
         foreach(var slice in slicesForPages)
             AddVisit(cmd,slice.Child,slice.Day,slice.Page!,slice.Seconds,slice.Hour);
         transaction.Commit();

@@ -10,6 +10,9 @@ export function permissions(ui) {
   const stack = (...items)=>el('div','stack',...items);
   const card = (...items)=>el('section','card rows',...items);
   const what = w=>({time:w.status==='pending'?'15 more minutes today':'15 more minutes',usb:'Use storage for 15 minutes',app:'Use '+appName(w.target),
+    profile:'Switch to '+(ui.data().family.children[Object.keys(ui.data().family.children).find(k=>ui.data().children.find(c=>c.id===k)?.requests.some(r=>r.id===w.id))]?.profiles.find(p=>p.id===w.target)?.name||w.target),
+    together:'Together with '+w.target.split(',').map(k=>ui.data().children.find(c=>c.id===k)?.name||k).join(', '),
+    category:'Extra time for '+(Object.values(ui.data().family.children).flatMap(p=>p.categories).find(c=>c.id===w.target)?.name||w.target),
     site:'Approve '+w.target,internet:'Internet for '+appName(w.target),install:'Install '+w.target})[w.kind] || w.kind;
   function durationFields(kind) {
     const pick=el('select');
@@ -19,7 +22,7 @@ export function permissions(ui) {
     const options=[['15','15 minutes'],['30','30 minutes'],['60','1 hour']];
     if(kind!=='time') {
       options.push(['custom','Custom minutes']);
-      if(!recovery)options.push(['today','Until midnight']);
+      if(!recovery&&!['category','together'].includes(kind))options.push(['today','Until midnight']);
       if(['site','app','internet','usb'].includes(kind))options.push(['permanent',kind==='site'?'Add to approved sites':'Always allow']);
     }
     for(const [value,label] of options)pick.append(new Option(label,value));
@@ -37,6 +40,10 @@ export function permissions(ui) {
     const form=el('form','choice');
     const extra=durationFields(wish.kind);
     form.append(info(what(wish)));
+    if(wish.explanation)form.append(info(wish.explanation));
+    const cost=el('select');
+    cost.append(new Option('Joint allowance','joint'),new Option('Each child’s personal time','personal'));
+    if(yes&&wish.kind==='together')form.append(el('label','','Charge to',cost));
     if(yes && wish.kind!=='install')form.append(...extra.nodes);
     if(yes && wish.kind==='install')form.append(info('An adult still needs to review and run the installer on the PC.'));
     if(yes && wish.kind==='internet')form.append(info('Only locally reviewed executables can use this permission.'));
@@ -45,7 +52,7 @@ export function permissions(ui) {
     form.append(note,submit(yes?'Approve request':'Decline request'));
     form.onsubmit=e=>{
       e.preventDefault();
-      update({action:yes?'approve':'decline',requestId:wish.id,note:form.elements.note.value.trim()||null,
+      update({action:yes?'approve':'decline',requestId:wish.id,personal:cost.value==='personal',note:form.elements.note.value.trim()||null,
         ...(yes && wish.kind!=='install'?extra.read():{})},yes?'Request approved':'Request declined',person.id);
     };
     modal((yes?'Approve':'Decline')+' for '+person.name+'?',form);
@@ -55,9 +62,10 @@ export function permissions(ui) {
     for(const wish of wishes) {
       const detail=dateTime(wish.updated)+(wish.reminders?' · Nudged '+wish.reminders+'×':'');
       const item=el('div','wish',el('h3','',what(wish)),sub(detail));
+      if(wish.explanation)item.append(info(wish.explanation));
       if(wish.status==='pending') item.append(el('div','actions',
         button('primary',()=>answer(person,wish,true),'Approve'),button('secondary',()=>answer(person,wish,false),'Decline')));
-      else item.append(info(wish.status),sub(wish.note||''));
+      else item.append(info(wish.status+(wish.actor?' · '+wish.actor:'')),sub(wish.note||''));
       section.append(item);
     }
     return section;

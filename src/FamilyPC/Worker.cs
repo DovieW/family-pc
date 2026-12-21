@@ -12,7 +12,8 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
         files.History.Save(usage, [], DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime));
         int answeredRevision = 0;
         List<Slice> pending = [];
-        var meter = new Meter(usage, zone);
+        var meter = new Meter(usage, zone,files.History);
+        var controller=new Control(device,files,TimeProvider.System,false);
         var policy = files.LoadPolicy(device);
         var healthSampler=new HealthSampler((settings,first)=>
             Task.Run(()=>Health.Inspect(files,settings,first,cancellationToken),cancellationToken));
@@ -21,7 +22,9 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
         var prior = new Dictionary<string, Reading>();
         var notified = new Dictionary<string,(int Session,bool Websites,bool Details)>();
         var lastDenied=new Dictionary<string,string?>();
-        var fiveMinuteWarning = new HashSet<string>();
+        var warnings=device.Children.ToDictionary(c=>c.Id,_=>new Warnings());
+        var profileNames=new Dictionary<string,string>();
+        var digestDay=new Dictionary<string,DateOnly>();
         var recoveries=device.Children.ToDictionary(c=>c.Id,_=>new Recovery());
         var locks=device.Children.ToDictionary(c=>c.Id,_=>new SessionWatch());
         var cutoffs=device.Children.ToDictionary(c=>c.Id,_=>new DayCutoff());
@@ -35,7 +38,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
             var readings = new Dictionary<string, Reading>();
             var date = DateOnly.FromDateTime(local);
             bool newDay=lastDay!=date;
-            if(newDay){fiveMinuteWarning.Clear();lastDay=date;}
+            if(newDay)lastDay=date;
             try
             {
                 // Retain the last valid policy if the controller is temporarily unavailable.
@@ -76,17 +79,30 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
             try { session = ConsoleSession.Read(); }
             catch (Exception e) { failed = true; log.LogError(e, "Cannot read console state"); }
             var intents=new List<AccessIntent>();
+            var ledger=meter.Ledger(date);
             foreach (var child in device.Children)
             {
                 var signedIn = session?.Sid == child.Sid;
                 var state = failed ? "unknown" : signedIn ? session!.State : "away";
-                var rule = policy.Rules[child.Id];
+                var resolved=policy.Resolve(child.Id,now,zone);
+                var rule=resolved.Rule;
+                var features=resolved.Plan.Features;
+                if(features.Digest && digestDay.GetValueOrDefault(child.Id)!=date)
+                {
+                    files.History.Weekly(child.Id,date,now);
+                    digestDay[child.Id]=date;
+                }
+                if(features.Profiles && profileNames.GetValueOrDefault(child.Id)!=resolved.Id)
+                {
+                    if(features.Timeline && profileNames.ContainsKey(child.Id))files.History.Event(child.Id,"profile","profile",resolved.Name,now);
+                    profileNames[child.Id]=resolved.Id;
+                }
                 var (connected, app, shareReady) = link.Recent(child.Id, now);
                 var options = rule.Controls;
                 bool unlocked=state is "active" or "idle";
                 var report=link.Browser.Read(child.Id);
-                bool cutoffFailed=device.Enforce && unlocked && options is {Websites:true,Activity:true,WebHistory:true,SiteLimits:true} &&
-                    rule.DomainLimits.Count!=0 && link.Browser.CutoffFailed(child.Id,now);
+                bool cutoffFailed=device.Enforce && unlocked && options is {Websites:true,Activity:true,WebHistory:true} &&
+                    (features.Budgets || options.SiteLimits && rule.DomainLimits.Count!=0) && link.Browser.CutoffFailed(child.Id,now);
                 bool reporting=report?.Reporting(now,app=="chrome" && ReportingMode.NeedsFocus(options))==true;
                 bool chromeOpen=link.ChromeOpen(child.Id) || app=="chrome";
                 bool playing=unlocked && connected && (app=="chrome" ? reporting && report!.Playing : link.Playing(child.Id,now));
@@ -95,41 +111,39 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 var page=options.WebHistory && measuring && reporting && app=="chrome" ? report!.Page:null;
                 if(!options.FullHistory && page!=null) page=page with {Page=new(page.Page.Host,null,null)};
                 if (!measuring) app = null;
-                int used = meter.Sample(child.Id, now, measuring ? session!.Id : null, app, pending,page);
-                var decision = rule.At(local, used,now);
-                if(cutoffs[child.Id].Reached(device.Enforce,unlocked,rule,decision,date))
+                int used = meter.Sample(child.Id,now,measuring ? session!.Id : null,app,pending,page,policy);
+                ledger.Set(child.Id,"physical","",used);
+                ActivityTotals Totals(string id)
+                {
+                    var selected=id==child.Id?rule:policy.Resolve(id,now,zone).Rule;
+                    return selected.Apps?.Count>0 || selected.DomainLimits.Count>0?
+                        files.History.Totals(id,date,ledger,pending):new([],[]);
+                }
+                var eval=BudgetEngine.Evaluate(policy,child.Id,now,zone,ledger,Totals,app,page?.Page.Host);
+                if(policy.Live?.Joint is {} joint && joint.Host==child.Id &&
+                    (!unlocked || eval.EndJoint || eval.View.Session==null) && !files.Activating)
+                {
+                    try { controller.Apply(child.Id,new(policy.Revision,"endJoint",Key:joint.Id),"Family PC"); }
+                    catch(Exception e)when(e is StalePolicyException or IOException or InvalidDataException)
+                    { log.LogInformation("Joint session changed. Rechecking next sample."); }
+                }
+                var decision=eval.Decision;
+                if(cutoffs[child.Id].Reached(device.Enforce,unlocked,rule,decision,date) && resolved.CanAsk("time"))
                     files.History.Submit(child.Id,"time",null,now,date,zone);
                 var recovery=recoveries[child.Id].Check(rule,now,device.Enforce,unlocked,connected,chromeOpen,
                     reporting,report?.Version,report?.At,cutoffFailed);
-                var totals=new Dictionary<string,int>();
-                if(options.Activity && options.WebHistory && options.SiteLimits && rule.DomainLimits.Count>0)
-                {
-                    totals=files.History.WebsiteSeconds(child.Id,date);
-                    foreach(var slice in pending.Where(s=>s.Child==child.Id && s.Day==date && s.Page!=null))
-                    {
-                        var host=slice.Page!.Page.Host;
-                        totals[host]=totals.GetValueOrDefault(host)+slice.Seconds;
-                    }
-                }
-                var exhausted=rule.ExhaustedDomains(totals);
-                rule=rule.ApplyBudgets(now,exhausted);
-                BudgetSnapshot? budget=TabBudget.For(rule,exhausted,device.Enforce,unlocked) is {} limitsForTabs?
-                    new(limitsForTabs,now,date):null;
-                var seconds = new Dictionary<string,int>();
-                if (options.Activity && options.AppLimits && rule.Apps?.Count > 0)
-                {
-                    foreach (var item in files.History.Day(child.Id, date).Apps) seconds[item.App] = item.Seconds;
-                    foreach (var slice in pending.Where(s => s.Child == child.Id && s.Day == date))
-                        seconds[slice.App] = seconds.GetValueOrDefault(slice.App) + slice.Seconds;
-                }
-                var limits=AppState.Calculate(rule,decision,seconds,device.Enforce);
-                link.Set(child.Id,limits,rule,decision,unlocked,budget);
+                rule=eval.Effective;
+                options=rule.Controls;
+                BudgetSnapshot? budget=TabBudget.For(rule,eval.Exhausted,device.Enforce,unlocked,features.Budgets || eval.View.Session!=null) is {} limitsForTabs?
+                    new(limitsForTabs,now,date,features.Budgets || eval.View.Session!=null):null;
+                var limits=new AppState(decision.Remaining,device.Enforce?eval.BlockedApps.ToHashSet():[]);
+                link.Set(child.Id,limits,rule,decision,unlocked,budget,eval,policy);
                 var intent=AccessIntent.For(child,rule,limits,recovery.PauseChrome);
                 intents.Add(intent);
                 var applied=access.Read(intent);
                 var denied=app!=null && limits.Restricted.Contains(app)?app:null;
                 if(denied!=null && denied!=lastDenied.GetValueOrDefault(child.Id))
-                    files.History.Event(child.Id,"blocked","app",denied,now);
+                    files.History.Event(child.Id,"blocked","app",denied,now,features.Reasons?eval.View.Explanation:null);
                 lastDenied[child.Id]=denied;
                 string web;
                 string? warning = failed ? "Cannot read the Windows session." : null;
@@ -160,16 +174,9 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                                 (device.Enforce ? "Check My time for your current rules." : "Rules are in preview."));
                             notified[child.Id]=(session.Id,options.WebHistory,options.FullHistory);
                         }
-                        else if (device.Enforce && options.Activity && options.DailyLimit && options.FiveMinuteWarning &&
-                            decision.Remaining>0 && decision.Remaining<=options.WarningMinutes*60 && !fiveMinuteWarning.Contains(child.Id))
-                        {
-                            session!.Notify($"About {Math.Ceiling(decision.Remaining/60d)} minutes left today. Please save your work."+
-                                (options.CanAsk("time")?" Open My time to ask for more.":""));
-                            fiveMinuteWarning.Add(child.Id);
-                        }
+                        else if(device.Enforce && warnings[child.Id].Check(eval,now,zone) is {} warningText)
+                            session!.Notify(warningText);
                         if (!options.Activity) notified.Remove(child.Id);
-                        if (!options.Activity || !options.DailyLimit || !options.FiveMinuteWarning || decision.Remaining > options.WarningMinutes*60)
-                            fiveMinuteWarning.Remove(child.Id);
                     }
                     catch (Exception e) { warning = "Windows could not apply a session action."; log.LogError(e, "Session action failed"); }
                 }

@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 namespace FamilyPC;
 
 public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset Created,
-    DateTimeOffset Updated, int Reminders, string Status, string? Note = null)
+    DateTimeOffset Updated, int Reminders, string Status, string? Note = null,string? Explanation=null,string? Actor=null)
 {
     public string Description() => Kind switch
     {
@@ -11,16 +11,22 @@ public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset 
         "site" => "Open " + Target,
         "app" => "Use " + Target,
         "internet" => "Connect " + Target + " to the internet",
+        "profile" => "Switch profile · "+Target,
+        "category" => "More time · "+Target,
+        "together" => "Together with "+Target,
         "install" => "Ask an adult to install " + Target,
         "usb" => "Use removable storage for 15 minutes",
         _ => throw new InvalidDataException("Unsupported request.")
     };
 
-    public bool IsPastDay(DateTimeOffset now,TimeZoneInfo zone)=>Kind=="time" &&
+    public bool IsPastDay(DateTimeOffset now,TimeZoneInfo zone)=>Kind is "time" or "category" or "together" or "profile" &&
         TimeZoneInfo.ConvertTime(Created,zone).Date<TimeZoneInfo.ConvertTime(now,zone).Date;
 
-    public Change Approval(int revision, string? duration=null, int? minutes=null) => Kind switch
+    public Change Approval(int revision, string? duration=null, int? minutes=null,bool? personal=null) => Kind switch
     {
+        "profile"=>new(revision,"activate",Key:Target,Duration:duration,Minutes:minutes??30),
+        "category"=>new(revision,"credit",Key:Target,Minutes:minutes??15),
+        "together"=>new(revision,"joint",Members:Target.Split(','),Personal:personal,Minutes:minutes??30),
         "time" => new(revision, "bonus", Minutes:minutes ?? 15),
         "site" or "app" or "internet" when duration!="permanent" =>
             new(revision,"grant",Mode:Kind,Key:Target,Duration:duration,Minutes:minutes),
@@ -35,15 +41,18 @@ public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset 
 }
 
 public record Outcome(string Status, DateTimeOffset At, string? Note = null);
-public record ChildMessage(string? Program, string? Kind = null, string? Value = null, bool Panel = false, bool ShareReady = false, bool Playing=false, long? Before=null, bool ChromeOpen=false);
+public record ChildMessage(string? Program, string? Kind = null, string? Value = null, bool Panel = false, bool ShareReady = false, bool Playing=false, long? Before=null, bool ChromeOpen=false,string? Explanation=null);
+public record Choice(string Id,string Name);
+public record MyFamily(TimeView Time,Features Features,Choice[] Profiles,Choice[] Siblings,Letter[] Messages,
+    Desired[] Wishlist,string[] CanAsk);
 public record ChildView(string Name, bool Enforce, string Reason, int Remaining, string Start, string End,
     string WebMode, string[] Approved, string[] Blocked, Dictionary<string,int> Apps,
     bool StorageBlocked, string[] Restricted, Wish[] Requests, int Budget = 0, ChildOptions? Options = null, string? NextHours=null,
     Grant[]? Grants=null, string[]? InternetApps=null, Dictionary<string,int>? SiteLimits=null,
     EventPage? Archive=null,string? HoursToday=null,DateTimeOffset? StorageUntil=null,
-    Dictionary<string,int>? AppSeconds=null, Dictionary<string,int>? SiteSeconds=null);
+    Dictionary<string,int>? AppSeconds=null, Dictionary<string,int>? SiteSeconds=null,MyFamily? Family=null);
 public record ChildReply(int Remaining, bool Minimize, string? Feedback = null, ChildView? Panel = null,
-    string ShareMode = "off", bool Activity = true, bool Limited = true, bool CanAskApp = true, bool Media=false);
+    string ShareMode = "off", bool Activity = true, bool Limited = true, bool CanAskApp = true, bool Media=false,Letter? Message=null);
 
 public sealed partial class History
 {
@@ -68,9 +77,12 @@ public sealed partial class History
         using var cmd = db.CreateCommand();
         cmd.CommandText="PRAGMA user_version";
         bool archive=Convert.ToInt64(cmd.ExecuteScalar())>=2;
+        var details=Exists(cmd,"explanations") && Exists(cmd,"edits")?
+            "(SELECT body FROM explanations WHERE request=requests.id),(SELECT actor FROM edits WHERE request=requests.id ORDER BY id DESC LIMIT 1)":"NULL,NULL";
+        cmd.Parameters.Clear();
         var reply=archive?"(SELECT note FROM timeline WHERE request_id=requests.id ORDER BY seq DESC LIMIT 1)":"NULL";
         cmd.CommandText = $"""
-            SELECT id,kind,target,created,updated,reminders,status,{reply} FROM requests WHERE child=$child
+            SELECT id,kind,target,created,updated,reminders,status,{reply},{details} FROM requests WHERE child=$child
             ORDER BY (status='pending') DESC, updated DESC LIMIT 25
             """;
         cmd.Parameters.AddWithValue("$child", child);
@@ -82,7 +94,7 @@ public sealed partial class History
             var answer = answers?.GetValueOrDefault(id);
             var wish=new Wish(id,reader.GetString(1),reader.GetString(2),DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(3)),
                 answer?.At ?? DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(4)),reader.GetInt32(5),
-                answer?.Status ?? reader.GetString(6), answer?.Note ?? (reader.IsDBNull(7)?null:reader.GetString(7)));
+                answer?.Status ?? reader.GetString(6), answer?.Note ?? (reader.IsDBNull(7)?null:reader.GetString(7)), reader.IsDBNull(8)?null:reader.GetString(8),reader.IsDBNull(9)?null:reader.GetString(9));
             // The read-only dashboards must also handle the interval before
             // the first worker poll after midnight.
             if(wish.Status=="pending" && now.HasValue && wish.IsPastDay(now.Value,zone??TimeZoneInfo.Utc))
@@ -101,7 +113,7 @@ public sealed partial class History
     private static void ExpireTimeRequests(SqliteCommand cmd,DateTimeOffset now,TimeZoneInfo zone,Func<Policy>? latest=null)
     {
         cmd.Parameters.Clear();
-        cmd.CommandText="SELECT id,child,created FROM requests WHERE status='pending' AND kind='time' AND created<$day";
+        cmd.CommandText="SELECT id,child,created FROM requests WHERE status='pending' AND kind IN ('time','category','profile','together') AND created<$day";
         cmd.Parameters.AddWithValue("$day",StartOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,zone).Date),zone));
         List<(string Id,string Child,DateTimeOffset Created)> rows=[];
         using(var reader=cmd.ExecuteReader())
@@ -133,11 +145,30 @@ public sealed partial class History
 
     // Called only by the PC worker. The account comes from its dedicated local pipe.
     public string Submit(string child, string kind, string? input, DateTimeOffset now, DateOnly? cutoff=null,TimeZoneInfo? zone=null,
-        Func<Policy>? latest=null)
+        Func<Policy>? latest=null,string? explanation=null)
     {
+        var active=latest?.Invoke();
+        var resolved=active?.Resolve(child,now,zone??TimeZoneInfo.Utc);
+        if(resolved!=null && !cutoff.HasValue)Guard.That(resolved.CanAsk(kind),"This request is turned off.");
+        if(!string.IsNullOrWhiteSpace(explanation))
+        {
+            Guard.That(resolved?.Plan.Features.Explanations==true,"Request explanations are off.");
+            explanation=Text(explanation);
+        }
+        string Together()
+        {
+            var keys=(input??"").Split(',').Where(k=>k!=child).Distinct().Order().ToArray();
+            var pool=active?.Plan.Pool(child,true);
+            Guard.That(keys.Length>0 && pool!=null && keys.All(k=>pool.Members.ContainsKey(k) &&
+                active!.Plan.For(k).Features.Together),"Choose siblings in your together group.");
+            return string.Join(",",keys);
+        }
         string target = kind switch
         {
             "time" or "usb" => "",
+            "profile" when resolved?.Plan.Profiles.Any(p=>p.Id==input)==true=>input!,
+            "category" when resolved?.Plan.Categories.Any(c=>c.Id==input)==true=>input!,
+            "together"=>Together(),
             "app" or "internet" => Guard.App(input ?? ""),
             "site" => Guard.Domain(input ?? ""),
             "install" when !string.IsNullOrWhiteSpace(input) && input.Length <= 60 &&
@@ -197,6 +228,14 @@ public sealed partial class History
         cmd.Parameters.AddWithValue("$target", target);
         cmd.Parameters.AddWithValue("$now", now.ToUnixTimeSeconds());
         int changed = cmd.ExecuteNonQuery();
+        if(changed==1 && kind!="remind" && !string.IsNullOrWhiteSpace(explanation))
+        {
+            cmd.Parameters.Clear();
+            cmd.CommandText="INSERT INTO explanations VALUES($id,$value)";
+            cmd.Parameters.AddWithValue("$id",id);
+            cmd.Parameters.AddWithValue("$value",explanation);
+            cmd.ExecuteNonQuery();
+        }
         if(changed==1)RequestEvent(cmd,child,kind=="remind"?target:id,
             kind=="remind"?"reminded":"requested",now);
         tx.Commit();
