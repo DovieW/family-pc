@@ -43,7 +43,11 @@ $('close').onclick=()=>detail.close();
 $('prev').onclick=()=>openAt(index-1);
 $('next').onclick=()=>openAt(index+1);
 $('full').onclick=()=>$('stage').classList.toggle('zoom');
-detail.onclose=()=>active?.focus({preventScroll:true});
+// Native modal focus restoration may finish after a parent has already
+// moved to the search field. Never steal focus from a new selection.
+detail.onclose=()=>{
+  if(document.activeElement===document.body)active?.focus({preventScroll:true});
+};
 detail.onkeydown=e=>{
   if(e.key==='ArrowRight')openAt(index+1);
   if(e.key==='ArrowLeft')openAt(index-1);
