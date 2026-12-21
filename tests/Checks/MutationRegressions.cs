@@ -66,6 +66,20 @@ internal static class MutationRegressions
         catch(InvalidDataException) { rejected=true; }
         Expect("Ambiguous app names are rejected on entry",rejected,"accepted repeated suffix");
 
+        // Vary a single live permission across observer ticks. Extending it must
+        // never emit an end event into the phone's durable alert queue.
+        var archive=files.History;
+        control.Apply("mia",new(4,"grant",Mode:"site",Key:"learning.example",Minutes:15));
+        archive.ObservePermissions(files.LoadPolicy(device),start);
+        var cursor=archive.NewestEvent();
+        clock.Time=start.AddMinutes(1);
+        control.Apply("mia",new(5,"grant",Mode:"site",Key:"learning.example",Minutes:30));
+        archive.ObservePermissions(files.LoadPolicy(device),clock.Time);
+        var events=archive.After(cursor);
+        Expect("MT-004  extending live access does not notify parents of a revocation",
+            events.Length==1 && events[0].Event=="extended",
+            "observed "+string.Join(", ",events.Select(e=>e.Event)));
+
         if (failures.Count>0) throw new Exception(string.Join(Environment.NewLine,failures));
     }
 }
