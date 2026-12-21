@@ -1,10 +1,13 @@
 import {appName, systemApps, dayLabel, shiftDay} from './activity.js';
 import {installed, startShell} from './pwa.js';
 import {view, endView} from './live.js';
-let historyDate, report, reportOwner;
+import {permissions} from './permissions.js';
+import {reports} from './reports.js';
+import {alerts} from './alerts.js';
+let historyDate, report, reportOwner, period, events;
 const $ = s => document.querySelector(s);
 const dialog = $('#sheet');
-const sectionNames = {today:'Today', history:'History', rules:'Rules', devices:'Devices'};
+const sectionNames = {today:'Today', inbox:'Inbox', history:'History', rules:'Rules', devices:'Devices'};
 const section = () => Object.hasOwn(sectionNames, location.hash.slice(1)) ? location.hash.slice(1) : 'today';
 let data, child, busy = false, tab = section(), toastTimer, offline = false, pairing = false;
 let phones = [];
@@ -35,9 +38,11 @@ const duration = minutes => minutes >= 60
   : minutes + 'm';
 const usedTime = seconds => seconds > 0 && seconds < 60 ? '<1m' : duration(Math.floor(seconds / 60));
 function clock(value) {
+  if (value==='24:00') return 'midnight';
   const [hour, minute] = value.split(':');
   return (Number(hour) % 12 || 12) + ':' + minute + (hour < 12 ? ' am' : ' pm');
 }
+const openings = d => d.windows?.length ? d.windows.map(hours).join(', ') : d.windows ? 'Closed' : hours(d.plan);
 const hours = p => clock(p.start) + ' – ' + clock(p.end);
 const dateTime = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 function toast(text) {
@@ -135,9 +140,12 @@ async function refresh(force = false) {
     if (tab === 'history') {
       const who = next.children.find(c => c.id === child?.id) || next.children[0];
       const date = historyDate ?? who.days.at(-1).date;
-      const result = await request('history/' + who.id + '?date=' + date);
-      if (!result || id !== sequence || dialog.open) return;
-      report = result;
+      const [usage,log] = await Promise.all([request('report/'+who.id,{from:date,to:date}),
+        request('events/'+who.id+'?from='+date+'&to='+date)]);
+      if (!usage || !log || id !== sequence || dialog.open) return;
+      period=usage;
+      events=log;
+      report={date,...usage.current};
       reportOwner = who.id;
     }
     if (tab === 'devices' && !next.demo) {
@@ -155,13 +163,13 @@ async function refresh(force = false) {
     accept(next);
   } catch (e) { if (!offline) error(e); $('#loading').hidden = true; }
 }
-async function update(change, message) {
+async function update(change, message, owner=child.id) {
   if (busy || !data) return;
   if (offline) return error(new Error('Reconnect to the PC first.'));
   busy = true;
   sequence++;
   try {
-    const next = await request('children/' + child.id, { revision:data.revision, ...change });
+    const next = await request('children/' + owner, { revision:data.revision, ...change });
     if (!next) return;
     dialog.close();
     accept(next);
@@ -261,15 +269,23 @@ function today() {
     actions.lastElementChild.remove();
     actions.append(button('secondary',()=>preferences(false),icon('clock'),'Controls'));
   }
-  const summary = el('section','card rows',row('clock','Today’s hours',options.hours===false?'Off':hours(d.plan),schedule),
+  const summary = el('section','card rows',row('clock','Today’s hours',options.hours===false?'Off':openings(d),access.calendar),
     row('web','Approved sites',options.websites===false?'Filtering off':child.sites.length + ' domains',() => navigate('rules')));
   const most = child.activity.slice(0,3);
   const list = el('section','card rows',button('row',() => navigate('history'),el('span','desc','Apps today'),icon('right')));
   if (!most.length) list.append(info('No active time recorded yet.'));
   for (const entry of most) list.append(appRow(entry));
   const pending = child.requests.filter(w => w.status === 'pending');
-  const inbox = pending.length ? [requestList(pending)] : [];
-  return [hero, actions, ...inbox, sharing(), week(), list, summary, info(!tracking ? 'New activity recording is off. You can still review earlier history.' : 'Counts active console time. After 3 minutes without input, time stops counting.')];
+  const inbox = pending.length ? [access.requestList(pending)] : [];
+  const g=access.grants(child);
+  const current=child.reading?.coverage;
+  if(current?.domain && tracking && options.webHistory)hero.append(el('p','nowDomain',current.domain+(current.playing?' · Playing':'')));
+  if(options.hours && d.reason==='schedule' && child.nextHours)hero.append(el('p','','Next opening · '+child.nextHours));
+  summary.append(row('devices','Protection status',current?'Review Windows and Chrome signals':'Waiting for a report',()=>access.coverage()));
+  const detail=options.accounting==='unlocked'?'Counts all unlocked time.':'Stops after '+options.inactiveMinutes+
+    ' minutes without input'+(options.accounting==='playback'?', except during foreground playback.':'.');
+  return [hero, actions, ...inbox, sharing(),...(g.count?[el('h2','','Temporary access'),g.list]:[]),week(), list, summary,
+    info(!tracking ? 'New activity recording is off. You can still review earlier history.' : detail)];
 }
 function field(label, name, type, value, options={}) {
   const input = Object.assign(el('input'),{name,type,value,required:true},options);
@@ -321,14 +337,22 @@ async function preferences(pc = false) {
     form.replaceChildren(info(pc
       ? 'These settings apply to the entire PC. Health checks report status without starting or stopping any programs.'
       : 'Turn a control off without losing its rules. Manual pause stays available.'));
-    let idle, idleEnabled;
+    let idle, idleEnabled, accounting, inactive, warning;
     if (!pc) {
       idleEnabled = Object.assign(el('input'), {type:'checkbox', checked:saved.idleLockMinutes>0});
       idleEnabled.setAttribute('role','switch');
       idleEnabled.setAttribute('aria-label','Idle lock');
       idle = Object.assign(el('input'), {type:'number',min:1,max:240,required:true,inputMode:'numeric',
-        value:saved.idleLockMinutes || 10,disabled:!idleEnabled.checked});
+        value:saved.idleLockMinutes || saved.savedIdleMinutes || 10,disabled:!idleEnabled.checked});
       idle.setAttribute('aria-label','Minutes away');
+      accounting=el('select');
+      accounting.setAttribute('aria-label','Count time');
+      for(const [value,name] of [['playback','Activity and playback'],['input','Keyboard and mouse'],['unlocked','All unlocked time']])
+        accounting.append(new Option(name,value));
+      accounting.value=saved.accounting;
+      inactive=field('Minutes before idle','inactive','number',saved.inactiveMinutes,{min:1,max:60,inputMode:'numeric'});
+      warning=field('Warning minutes','warning','number',saved.warningMinutes,{min:1,max:60,inputMode:'numeric'});
+      form.append(el('section','prefGroup timeConfig',el('h3','','How time counts'),accounting,el('div','rangeFields',inactive,warning)));
       const timer = el('label','idleMinutes','Minutes away',idle);
       timer.hidden=!idleEnabled.checked;
       idleEnabled.onchange=()=>{idle.disabled=timer.hidden=!idleEnabled.checked;};
@@ -354,6 +378,11 @@ async function preferences(pc = false) {
         control.disabled = dependencies.some(name=>switches.get(name).disabled || !switches.get(name).checked);
         control.closest('label').classList.toggle('unavailable',control.disabled);
       }
+      if(!pc) {
+        accounting.disabled=!switches.get('activity').checked;
+        inactive.querySelector('input').disabled=accounting.disabled || accounting.value==='unlocked';
+        warning.querySelector('input').disabled=switches.get('fiveMinuteWarning').disabled || !switches.get('fiveMinuteWarning').checked;
+      }
     };
     form.onchange=refreshOptions;
     refreshOptions();
@@ -364,7 +393,10 @@ async function preferences(pc = false) {
       if(selected!==child.id || !dialog.open)return;
       const next={...saved};
       for(const [key,input] of switches)next[key]=input.checked;
-      if(!pc)next.idleLockMinutes=idleEnabled.checked?Number(idle.value):0;
+      if(!pc)Object.assign(next,{idleLockMinutes:idleEnabled.checked?Number(idle.value):0,
+        savedIdleMinutes:Number(idle.value)||saved.savedIdleMinutes,accounting:accounting.value,
+        inactiveMinutes:Number(form.elements.inactive.value)||saved.inactiveMinutes,
+        warningMinutes:Number(form.elements.warning.value)||saved.warningMinutes});
       const payload=pc?{action:'computer',computer:next}:{action:'options',options:next};
       update(payload, pc?'PC options saved':'Controls saved');
     };
@@ -378,6 +410,7 @@ function rules() {
     plans.append(row('clock', key === 'school' ? 'Weekdays' : 'Weekends',
       duration(plan.minutes) + ' · ' + hours(plan), schedule));
   }
+  plans.append(row('today','Weekly hours & dates','Multiple openings, holidays and exceptions',access.calendar));
   const sites = el('div','card rows');
   for (const site of child.sites) {
     const remove = button('text', () => confirm('Remove this site?', site + ' will leave ' + child.name + '’s list.',
@@ -411,7 +444,7 @@ function rules() {
     }
     modal('Live View access',list);
   };
-  const access = el('section','card rows',row('screen','Live View',modes[child.shareMode] || 'Off',sharingOptions));
+  const sharingCard = el('section','card rows',row('screen','Live View',modes[child.shareMode] || 'Off',sharingOptions));
   const options=child.options || {};
   const label=options.idleLockMinutes ? 'Idle lock after '+duration(options.idleLockMinutes) : 'Idle lock off';
   const controls=el('section','card rows',row('clock','Child controls',label+' · Time, apps, sites and requests',()=>preferences(false)));
@@ -426,7 +459,7 @@ function rules() {
   if(options.blockIncognito===false)inactive.push('Chrome Incognito restriction');
   if(options.requests===false)inactive.push('New requests');
   const warnings=inactive.length ? [info('Off for '+child.name+' · '+inactive.join(' · '))] : [];
-  return [el('h1','','Rules'), controls,...warnings,el('h2','','Time limits'),plans,usb,access,
+  return [el('h1','','Rules'), controls,...warnings,el('h2','','Time limits'),plans,usb,sharingCard,...access.accessRows(),
     el('div','spread',el('h2','',options.activity===false || options.appLimits===false ? 'Saved app limits · off':'App limits'),
       button('secondary',()=>appLimit(),icon('plus'),'Add app')),apps,
     el('h2','',options.websites===false ? 'Saved websites · off':'Website access'),el('div','card rows',row('web',mode ? 'Approved sites only' : 'Allow except blocked sites',
@@ -462,7 +495,7 @@ function devices() {
     const description = c.reading?.warning || status[c.reading?.web] || 'No current report';
     const reports=c.options?.activity===false ? ' Activity tracking off.' :
       c.reading?.companion ? ' App reporting connected.' : ' No current app connection.';
-    pc.append(row('web',c.name,description+reports));
+    pc.append(row('web',c.name,description+reports,()=>access.coverage(c)));
   }
   const list = el('section','card', el('h2','','Paired devices'));
   if (data.demo) list.append(info('In the installed app, pair and revoke phones here using a one-time code from the PC.'));
@@ -475,10 +508,11 @@ function devices() {
       } catch(e) { error(e); }
     };
     list.append(button('row', () => confirm('Remove device?', 'It will need a new pairing code.', 'Remove access', revoke),
-      el('span','desc', p.current ? 'This device' : 'Paired phone', sub('Added ' + dateTime(p.paired))), icon('right')));
+      el('span','desc', p.current ? 'This device' : 'Paired phone', sub('Paired '+dateTime(p.paired)+' · Renews by '+dateTime(p.expires))), icon('right')));
   }
   const health = el('section','card',el('h2','','PC health'));
   health.append(row('devices','PC options','Health checks and automatic updates',()=>preferences(true)));
+  health.append(row('activity','Health history','Recent problems and recoveries',activityLog.healthLog));
   const checks = Object.entries(data.health ?? {}).sort((a,b)=>Number(needsReview(b[1]))-Number(needsReview(a[1])));
   for (const [label,value] of checks) {
     const item = row('devices',label,value);
@@ -490,7 +524,8 @@ function devices() {
     ? row('home-add','Home Screen app','Opens in its own window')
     : row('home-add','Add to Home Screen','Launch Family PC like an app',installGuide));
   if (document.documentElement.classList.contains('online-only')) app.append(info('Offline launch is unavailable in this browser.'));
-  return [el('h1','','Devices'), app, health, pc, list, info('Usage history stays on the PC permanently. The PC shows when you’re viewing. Family PC does not save frames, keystrokes or browsing history.')];
+  app.append(row('inbox','Phone alerts',data.computer.notifications?'Delivery, details and quiet hours':'Disabled in PC options',phoneAlerts));
+  return [el('h1','','Devices'), app, health, pc, list, info('History stays on the PC permanently. Each child’s controls determine whether Chrome domains, URLs and titles are recorded. Live View is visible and never saves frames.')];
 }
 const needsReview = value => value.startsWith('Check ·');
 function render() {
@@ -514,7 +549,11 @@ function render() {
   if (['error','conflict','retained'].includes(child.reading?.web)) warnings.push('Review browser rules in Devices.');
   $('#notice').textContent = warnings.join(' ');
   const people = $('#people');
-  people.hidden = tab === 'devices';
+  people.hidden = tab === 'devices' || tab==='inbox';
+  const total=data.children.flatMap(c=>c.requests).filter(w=>w.status==='pending').length;
+  $('#allPending').hidden=!total;
+  $('#allPending').textContent=String(total);
+  navigator.setAppBadge?.(total).catch(()=>{});
   people.replaceChildren(...data.children.map(c => {
     const avatar = el('span','avatar',Array.from(c.name)[0].toUpperCase());
     if (c.reading?.state === 'active') avatar.classList.add('online');
@@ -530,7 +569,7 @@ function render() {
     b.setAttribute('aria-pressed',String(c === child));
     return b;
   }));
-  $('#content').replaceChildren(...({today,rules,devices,history:historyPage}[tab]()));
+  $('#content').replaceChildren(...({today,rules,devices,inbox:access.inbox,history:historyPage}[tab]()));
   for (const b of document.querySelectorAll('nav button')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
@@ -561,6 +600,20 @@ $('#pairForm').onsubmit = async e => {
   } catch(e) { error(e); }
   finally { pairing = false; }
 };
+const dashboardUi={el,button,icon,row,info,sub,field,modal,confirm,dateTime,usedTime,duration,error,toast,appLimit,
+  close:()=>dialog.close(),request,update,child:()=>child,data:()=>data,choose:p=>{child=p;render();},
+  history:p=>{child=p;historyDate=undefined;navigate('history');},archive:p=>{child=p;activityLog.explore(p,'requests');},
+  site:domain=>modal(domain,el('div','stack',
+    button('secondary',()=>access.siteLimit(domain),'Set daily website limit'),
+    button('secondary',()=>access.grant('site',domain),'Allow website'),
+    button('secondary',()=>confirm('Block website?',domain+' will be blocked for '+child.name+'.','Block website',
+      ()=>update({action:'blockSite',site:domain},'Website blocked')),'Block website')))};
+const access=permissions(dashboardUi);
+const activityLog=reports(dashboardUi);
+const phoneAlerts=alerts(dashboardUi);
+navigator.serviceWorker?.addEventListener('message',e=>{
+  if(e.data?.action==='open' && Object.hasOwn(sectionNames,e.data.route) && !dialog.open)navigate(e.data.route);
+});
 startShell(() => !busy && !offline && !pairing, () => { if (tab === 'devices') render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(() => refresh(), 10000);
@@ -627,7 +680,7 @@ function historyPage() {
     });
     card.append(times);
   }
-  return [...nodes,card,...(child.requests.length ? [requestList(child.requests)] : []),...(report.apps.length ? [el('h2','','Time by app'),list] : []),
+  return [...nodes,card,...activityLog.day(child,date,period,events),...(report.apps.length ? [el('h2','','Time by app'),list] : []),
     info('History stays on this PC with no automatic deletion. App names come from the Windows companion. Missing names appear as unattributed time.')];
 }
 
@@ -637,28 +690,6 @@ function storageDialog() {
     stack.append(button('primary',()=>update({action:'usb',minutes:15},'15 minutes of storage access saved'),'Allow for 15 minutes'),
       button('secondary',()=>update({action:'usb',paused:false},'Storage access allowed'),'Allow until blocked'));
   } else stack.append(button('primary',()=>update({action:'usb',paused:true},'Storage blocked in rules'),'Block storage'));
+  if(child.storageBlocked)stack.append(button('secondary',()=>access.grant('usb'),'Choose another duration'));
   modal('Removable storage',stack);
-}
-function requestList(wishes) {
-  const section = el('section','card',el('h2','','Requests'));
-  for (const wish of wishes) {
-    const description = {
-      time:'15 more minutes today', usb:'Use storage for 15 minutes', app:'Remove the limit for ' + wish.target,
-      site:'Approve ' + wish.target, install:'Install ' + wish.target
-    }[wish.kind];
-    const detail = dateTime(wish.updated) + (wish.reminders ? ' · Nudged ' + wish.reminders + '×' : '');
-    const item = el('div','wish',el('h3','',description),sub(detail));
-    if (wish.status === 'pending') {
-      const decide = approved => {
-        const action = approved ? 'approve':'decline';
-        const note = approved && wish.kind === 'install' ? ' An adult must still install the program on the PC.' : '';
-        confirm((approved?'Approve':'Decline') + ' for ' + child.name + '?',description + '.' + note,
-          approved ? 'Approve request' : 'Decline request', () =>
-            update({action,requestId:wish.id},approved ? 'Request approved' : 'Request declined'));
-      };
-      item.append(el('div','actions',button('primary',()=>decide(true),'Approve'),button('secondary',()=>decide(false),'Decline')));
-    } else item.append(info(wish.status === 'adult needed' ? 'Approved · Adult installation required' : wish.status));
-    section.append(item);
-  }
-  return section;
 }

@@ -11,6 +11,7 @@ internal static class WebShell
 {
     private static readonly string[] Assets = [
         "index.html", "manifest.webmanifest", "style.css", "app.js", "activity.js", "pwa.js",
+        "permissions.js", "reports.js", "alerts.js", "manage.css",
         "icon.svg", "icon.png", "icon-192.png", "apple.png", "maskable.png", "hill.svg", "live.js", "live.css"
     ];
 

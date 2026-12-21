@@ -18,6 +18,7 @@
   ],
   "shortcuts": [
     {"name": "Today", "url": "/#today"},
+    {"name": "Family inbox", "url": "/#inbox"},
     {"name": "Activity history", "url": "/#history"},
     {"name": "Family rules", "url": "/#rules"},
     {"name": "PC and phones", "url": "/#devices"}

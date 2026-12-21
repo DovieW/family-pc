@@ -121,6 +121,12 @@ public static class Dashboard
         app.MapPost("/api/children/{id}", (string id, Change input) =>
         {
             control.Apply(id, input);
+            if(demo)
+            {
+                var rules=files.LoadPolicy(device);
+                files.History.RecordAnswers(rules);
+                files.History.ObservePermissions(rules,new DemoTime().GetUtcNow());
+            }
             if (input is {Action: "pause", Paused: true} or {Action: "shareMode"}) live.Pause(id);
             return control.Dashboard();
         });

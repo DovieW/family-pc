@@ -2,7 +2,53 @@ namespace FamilyPC;
 
 public static class Demo
 {
-    public static void Create(Files files)
+    // A separate fictional household for UI walkthroughs. Never touch an enrolled store.
+    public static void Showcase(Files files)
+    {
+        var device=files.LoadDevice();
+        var policy=files.LoadPolicy(device);
+        var now=new DemoTime().GetUtcNow();
+        var day=DateOnly.FromDateTime(now.Date);
+        var rule=policy.Rules["mia"] with
+        {
+            Options=new(WebHistory:true,FullHistory:true,RequireChrome:true,ProgramControl:true,InternetControl:true,
+                IdleLockMinutes:10,BlockGuest:true),
+            Apps=new(){{"mspaint",30},{"blocks",0}},SiteLimits=new(){{"typing.com",25}},
+            InternetApps=["chrome","learn"],Schedule=new(new(){{"Saturday",new(120,[new("08:00","12:00"),new("14:00","18:30")])}},
+                new(){{day.AddDays(3).ToString("yyyy-MM-dd"),new(150,[new("08:30","19:00")])}}),
+            Grants=[new("site","library.example",now.AddMinutes(22))]
+        };
+        policy.Rules["mia"]=rule;
+        Files.Write(files.PolicyFile,policy);
+        var usage=files.LoadUsage() with {Health=new()
+        {
+            ["Family PC"]="Sample household · Preview",["Chrome reporting"]="Sample signal received",
+            ["Local backup"]="Sample verified snapshot · 14 copies",["Automatic updates"]="Waiting for the quiet window",
+            ["AC power"]="Sleep and hibernation disabled on AC",["OpenSSH"]="Running · Automatic",["Codex CLI"]="Check · Awaiting administrator task"
+        }};
+        var preview=Protection.Pending("Preview only");
+        usage.Now["mia"]=new("active","preview",null,"chrome",true,"preview",true,
+            new(Protection.Verified("Dashboard connected"),Protection.Verified("Reporting · v2.0.0"),preview,preview,preview,preview,
+            "typing.com",false));
+        var history=files.History;
+        history.Save(usage,[],day);
+        foreach(var child in device.Children)
+        {
+            Files.Write(files.PathOf($"reports/inventory-{child.Id}.json"),new ProgramSnapshot(now.AddMinutes(-5),
+                [new("Google Chrome","Google LLC","Sample","Computer"),new("Learn Studio","Sample publisher","3.2","Computer"),
+                 new("Blocks","Sample games","1.4","Profile"),new("Paint","Microsoft","Example","Package")],
+                ["chrome","learn","blocks"],["reader"],false));
+        }
+        history.Event("","alert","computer","Codex CLI",now.AddHours(-2));
+        history.Event("mia","granted","site","library.example",now.AddMinutes(-8));
+        history.Submit("mia","internet","blocks",now.AddMinutes(-27));
+        history.Submit("mia","time",null,now.AddMinutes(-5));
+        history.Event("mia","blocked","site","games.example",now.AddMinutes(-15));
+        history.Seen("mia",new(Guid.NewGuid().ToString("N"),now.AddMinutes(-15),new("games.example","https://games.example/",null),true),device.Zone());
+        history.Seen("mia",new(Guid.NewGuid().ToString("N"),now.AddMinutes(-6),new("library.example","https://library.example/exhibits","The Solar System")),device.Zone());
+    }
+
+    public static void Create(Files files,bool detailed=false)
     {
         var device = new Device("Family PC", "demo.example.test", "192.168.1.20", "UTC", false,
             [new("mia", "Mia", "S-1-5-21-1-2-3-1001"), new("noah", "Noah", "S-1-5-21-1-2-3-1002")]);
@@ -31,11 +77,18 @@ public static class Demo
             {
                 slices.Add(new(id, day, 10, "winword", seconds / 4));
                 slices.Add(new(id, day, 12, "mspaint", seconds / 4));
-                slices.Add(new(id, day, 15, "msedge", seconds / 2));
+                if(detailed && id=="mia")
+                {
+                    var at=new DateTimeOffset(day.ToDateTime(new TimeOnly(15,0)),TimeSpan.Zero);
+                    slices.Add(new(id,day,15,"chrome",seconds/2,new(Guid.NewGuid().ToString("N"),at,
+                        new("typing.com","https://typing.com/lessons/unit-4?practice=1#lesson","Keyboard practice · Home row"))));
+                }
+                else slices.Add(new(id, day, 15, "msedge", seconds / 2));
             }
         }
         files.History.Save(usage, slices, DateOnly.FromDateTime(now.Date));
         files.History.Submit("noah", "site", "science.example", now.AddMinutes(-20));
+        if(detailed)Showcase(files);
     }
 }
 

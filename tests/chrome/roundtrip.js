@@ -54,7 +54,8 @@ async original=>{
  await click(popup,'Ask to open this site');await waitText(popup,'Request sent.');await see(popup);
  await parent.reload();await see(parent);await answer('stadium.example','Decline');
  await click(parent,'Rules');await see(parent);
- await waitText(parent,'biology.example');
+ await parent.getByRole('button',{name:/^Website · biology\.example 30m left/}).waitFor({timeout:4500});
+ verify(await parent.getByText('biology.example',{exact:true}).count()===0,'temporary site entered permanent approvals');
  verify(!(await see(parent)).includes('stadium.example'),'declined domain entered rules');
  const preference=async(name,value)=>{
    await parent.getByRole('button',{name:/^Child controls/}).click({timeout:3600});await see(parent);

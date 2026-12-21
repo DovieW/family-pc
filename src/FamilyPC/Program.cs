@@ -34,17 +34,17 @@ if (args is ["restore-internet",var computer])
     Console.WriteLine("Removed Family PC network filters. Local network authorization is off.");
     return 0;
 }
-if (action is not ("demo" or "validate" or "certificate" or "pair" or "serve" or "worker" or "care" or "quiet" or "health"))
+if (action is not ("demo" or "showcase" or "validate" or "certificate" or "pair" or "serve" or "worker" or "care" or "quiet" or "health"))
 {
     Console.Error.WriteLine("FamilyPC demo [port] | export-settings|check-settings|apply-settings <store> <file> [expected-revision] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
     return 2;
 }
-var demo = action == "demo";
+var demo = action is "demo" or "showcase";
 if (!demo && (args.Length != 2 || !Path.IsPathFullyQualified(args[1])))
     throw new ArgumentException("Supply the absolute store path.");
 var scratch = demo ? Directory.CreateTempSubdirectory("family-pc-") : null;
 var files = new Files(scratch?.FullName ?? args[1]);
-if (demo) Demo.Create(files);
+if (demo) Demo.Create(files,action=="showcase");
 if (action == "care")
 {
     if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();

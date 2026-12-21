@@ -16,11 +16,13 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/live.css">
+  <link rel="stylesheet" href="/manage.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
   <symbol id="today" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="inbox" viewBox="0 0 24 24"><path d="M3 13 6 5h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"/></symbol>
   <symbol id="activity" viewBox="0 0 24 24"><path d="M4 3v17h17M9 15V9m5 6V4m5 11v-4"/></symbol>
   <symbol id="apps" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
   <symbol id="rules" viewBox="0 0 24 24"><path d="M4 7h6m5 0h5M4 17h3m5 0h8"/><circle cx="12.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></symbol>
@@ -71,6 +73,7 @@
 </main>
 <nav aria-label="Main" hidden>
   <button data-tab="today"><svg><use href="#today"/></svg>Today</button>
+  <button data-tab="inbox"><svg><use href="#inbox"/></svg>Inbox<span id="allPending" aria-hidden="true" hidden></span></button>
   <button data-tab="history"><svg><use href="#activity"/></svg>History</button>
   <button data-tab="rules"><svg><use href="#rules"/></svg>Rules</button>
   <button data-tab="devices"><svg><use href="#devices"/></svg>Devices</button>

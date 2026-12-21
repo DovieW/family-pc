@@ -1,0 +1,60 @@
+nav button {position:relative}
+#allPending {position:absolute;left:calc(50% + .25rem);top:.15rem;background:#ae431d;color:#fff;font-size:.68rem;min-width:1rem;line-height:1rem;border-radius:1rem;padding:0 .2rem}
+#sheet {scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
+#sheet .stack, #sheet form, #body, #sheet section {min-width:0;grid-template-columns:minmax(0,1fr)}
+#sheet :is(h1,h2,h3,.row),.wish h3,.recordLine {overflow-wrap:anywhere}
+#sheet .stack .row {padding:.75rem 0}
+#sheet .stack {gap:.55rem}
+#sheet .stack .stack {gap:.2rem}
+#sheet .stack h3 {margin-top:.7rem}
+#sheet .recordLine .spread {margin-bottom:.35rem}
+#body .stack p {margin:.25rem 0}
+#body select {font:inherit;display:block;width:100%;max-width:100%;margin:.3rem 0;border:1px solid #84988f;border-radius:.85rem;min-height:3rem;background:var(--paper);color:var(--ink);padding:.7rem;font-size:1rem}
+.timeConfig {padding-bottom:1rem}
+.timeConfig select {margin-block:.7rem!important}
+#body .rangeFields,.windowRow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+#body .windowRow {grid-template-columns:repeat(2,minmax(0,1fr)) 2.6rem;align-items:end}
+.windowRow button {padding:.3rem}
+.rangeFields input,.windowRow input {max-width:100%;width:100%;padding:.5rem;min-width:0;-webkit-appearance:none;appearance:none}
+.rangeFields label,.windowRow label {min-width:0;font-size:.79rem}
+.monthTitle,.recordLine .spread,.reportSummary {flex-wrap:wrap}
+#sheet .shortcuts {display:flex;flex-wrap:wrap;gap:.32rem}
+.shortcuts button {padding:.35rem .58rem;font-size:.8rem;background:var(--canvas);border:1px solid var(--line)}
+.reportResults {margin-top:1.2rem}
+.reportSummary {display:flex;justify-content:space-between;gap:.7rem;align-items:center;padding:1rem;margin-bottom:1.15rem;border-radius:1rem;background:var(--deep);color:white}
+.reportSummary b {display:block;font-size:1.5rem;letter-spacing:-.04em}
+.reportSummary .sub {display:block;color:#e0ede4}
+.recordLine {padding:.95rem 0;border-bottom:1px solid var(--line)}
+.recordLine:first-child {padding-top:0}
+.recordLine:last-child {border:0;padding-bottom:.2rem}
+.recordLine .spread {gap:.45rem;margin-bottom:.45rem}
+.recordLine .hostName {overflow-wrap:anywhere;font-size:.93rem}
+.recordLine p {margin:.45rem 0;font-size:.92rem}
+.recordLine .pageUrl {font-size:.78rem;line-height:1.45;user-select:all;overflow-wrap:anywhere}
+.recordLine .text {font-size:.82rem;padding:0}
+.reply,.noticeBox {padding:.65rem .8rem;border-radius:.8rem;background:var(--canvas)}
+.stateTag,.countChip {display:inline-block;background:#edf1eb;color:#39514d;font-weight:650;border-radius:.6rem;padding:.3rem .6rem;font-size:.76rem;text-transform:capitalize}
+.countChip,.stateTag:is([data-state=approved],[data-state=recovered],[data-state=verified],[data-state=granted]) {background:#d8efde;color:#155a46}
+.stateTag:is([data-state=unavailable],[data-state=alert],[data-state=declined],[data-state=blocked]) {background:#fae1d4;color:#8c3517}
+.stateTag:is([data-state=applied],[data-state=requested],[data-state=reminded]) {background:#d9e7f5;color:#254565}
+.hourPlot {height:5rem;display:flex;align-items:flex-end;gap:3px}
+.hourPlot i {flex:1;background:#489379;min-height:3px;border-radius:3px 3px 0 0}
+.emptyPanel {display:grid;justify-items:center;text-align:center;gap:.4rem;padding:1.8rem}
+.emptyPanel svg {color:var(--muted);width:2rem;height:2rem}
+#content>.spread {flex-wrap:wrap;row-gap:.5rem}
+#body .pageMore {width:100%;margin-top:.85rem}
+#body .choice {padding-top:.3rem}
+@media(max-width:380px){
+  #sheet {padding:1rem}
+  #body .rangeFields {grid-template-columns:1fr}
+  .windowRow input {font-size:.93rem;padding:.4rem .2rem}
+  .prefRow {gap:.48rem}
+  #sheet .prefGroup {padding-inline:.7rem}
+  nav button {font-size:.7rem}
+}
+@media(prefers-color-scheme:dark) {
+  #body select {border-color:#5d8178}
+  #sheet .noticeBox,.reply {background:#29423b}
+  .reportSummary {background:#203f39}
+  .shortcuts button {background:#243f38}
+}
