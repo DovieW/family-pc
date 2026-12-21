@@ -2,6 +2,35 @@ using FamilyPC;
 using System.Text.Json;
 using PrivacyAction = FamilyPC.ChromePrivacy.Action;
 
+if (args is ["--endurance",var hours])
+{
+    Endurance.Run(int.Parse(hours,System.Globalization.CultureInfo.InvariantCulture));
+    return;
+}
+
+if (args is ["check-package",var package])
+{
+    // Exercise the actual signing and Windows package extraction code with
+    // temporary synthetic trust. No production key, executable or service runs.
+    var sandbox=Directory.CreateTempSubdirectory("package-test-");
+    try
+    {
+        var path=Path.Combine(sandbox.FullName,ReleaseInfo.Archive);
+        File.Copy(package,path);
+        var keys=Path.Combine(sandbox.FullName,"ephemeral");
+        ReleaseInfo.NewKey(keys,"example/family");
+        var metadata=ReleaseInfo.Sign(keys,path);
+        var verified=ReleaseInfo.Verify(Files.Read<UpdateSettings>(Path.Combine(keys,"updates.json")),
+            File.ReadAllBytes(Path.Combine(sandbox.FullName,ReleaseInfo.Manifest)),
+            File.ReadAllBytes(Path.Combine(sandbox.FullName,ReleaseInfo.Signature)));
+        if(verified!=metadata)throw new InvalidDataException("Package verification failed.");
+        Console.WriteLine(JsonSerializer.Serialize(new{sha256=verified.Sha256,version=verified.Version,
+            bytes=verified.Bytes,testSignatureVerified=true}));
+    }
+    finally{sandbox.Delete(true);}
+    return;
+}
+
 if (args is ["service-check", var serviceRoot] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
 {
     await Network.CheckedService(new Files(serviceRoot));

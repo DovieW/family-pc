@@ -7,7 +7,7 @@ internal static class Screens
 {
     [DllImport("user32.dll")] private static extern uint GetGuiResources(IntPtr process, uint kind);
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         Application.EnableVisualStyles();
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -25,6 +25,12 @@ internal static class Screens
             kids.SetSharing("signin");
             var view = new ChildView("Noah",false,"available",3150,"08:00","19:30","approved",
                 ["typing.com","math.example"],["games.example"],new(){["mspaint"]=30},true,[],files.History.Requests("noah"),90);
+            if(args is ["--soak-minutes",var duration])
+            {
+                SessionExercise.Run(files,view,int.Parse(duration,System.Globalization.CultureInfo.InvariantCulture));
+                return;
+            }
+            if(args.Length!=0)throw new ArgumentException("Use --soak-minutes 1 to 1440.");
             parent.Show();
             kids.Show();
             kids.Display(view);
@@ -105,6 +111,7 @@ internal static class Screens
             Console.WriteLine($"1,000 updates. Managed bytes {before} to {after}. GDI objects {gdi} to {final}.");
             if (final > gdi+30 || after > before+4_000_000) throw new Exception("Unexpected UI resource growth");
             Console.WriteLine("PASS synthetic native dashboard render and refresh");
+            SessionExercise.Run(files,view,0);
         }
         finally { dir.Delete(true); }
     }
