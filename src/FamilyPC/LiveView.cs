@@ -162,7 +162,9 @@ public sealed class LiveView(TimeProvider time, Func<Child,bool> eligible, Func<
         bool Available(Child child)
         {
             var usage = files.LoadUsage();
-            var policy = files.LoadPolicy(device).Rules[child.Id];
+            var current=files.LoadPolicy(device);
+            var policy=current.Rules[child.Id];
+            if(current.Live?.Joint?.Host==child.Id || !demo && usage.Revision!=current.Revision)return false;
             return (demo || (DateTimeOffset.UtcNow - usage.Updated).TotalSeconds is >= -5 and <= 35) &&
                 usage.Now.GetValueOrDefault(child.Id) is { Companion:true, State: "active" or "idle" } reading &&
                 !policy.Paused && (policy.ShareMode == "ask" || policy.ShareMode == "signin" && reading.ShareReady);

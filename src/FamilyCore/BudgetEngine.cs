@@ -7,7 +7,7 @@ public sealed record CategoryTime(string Id,string Name,int Used,int Minutes,boo
 public sealed record PoolTime(string Id,string Name,string Mode,int Used,int Remaining,int Reserved,int Flexible);
 public sealed record TimeView(string Profile,string Source,Transition? Next,int Regular,int Personal,
     CategoryTime[] Categories,PoolTime? Pool,PoolTime? Together,string? Session,DateTimeOffset? Until,
-    string Explanation,string? Category=null,bool Allowed=true,bool ExemptOnly=false)
+    string Explanation,string? Category=null,bool Allowed=true,bool ExemptOnly=false,int? GroupActivityRemaining=null)
 {
     public bool Limited(ChildOptions options)=>options.Activity &&
         (options.DailyLimit || Pool?.Mode=="cap" || Session!=null);
@@ -16,6 +16,8 @@ public sealed record ActivityTotals(Dictionary<string,int> Apps,Dictionary<strin
 public sealed record Evaluation(Resolved Current,Rule Effective,Decision Decision,TimeView View,
     string[] BlockedApps,string[] Exhausted,bool EndJoint=false)
 {
+    public bool PersonalTopUpUseful=>!EndJoint && View.Session==null && View.Pool is not {Mode:"cap",Remaining:0};
+
     // Ordinary website rules or a list of disallowed applications never establish
     // a restricted desktop. Only the Windows worker can supply the current proof.
     public string[] OfflineCandidates()
@@ -66,6 +68,27 @@ public static class BudgetEngine
         return joint;
     }
 
+    // Count a shared interval if any participant's timer would run. Keep the
+    // signed-in account's recording settings, even if a guest logs full URLs.
+    public static ChildOptions Monitoring(Policy policy,string host,Joint? joint)
+    {
+        var root=policy.Rules[host].Controls;
+        if(joint==null)return root;
+        var members=joint.Members.Select(id=>policy.Rules[id].Controls).ToArray();
+        return StrictOptions(root,members);
+    }
+
+    static ChildOptions StrictOptions(ChildOptions root,ChildOptions[] options)=>root with {
+        Accounting=options.Any(o=>o.Accounting=="unlocked")?"unlocked":options.Any(o=>o.Accounting=="playback")?"playback":"input",
+        InactiveMinutes=options.Max(o=>o.InactiveMinutes),
+        IdleLockMinutes=options.Select(o=>o.IdleLockMinutes).Where(n=>n>0).DefaultIfEmpty().Min(),
+        Websites=options.Any(o=>o.Websites),InternetControl=options.Any(o=>o.InternetControl),
+        AppLimits=options.Any(o=>o.AppLimits),BlockIncognito=options.Any(o=>o.BlockIncognito),
+        BlockGuest=options.Any(o=>o.BlockGuest),ProgramControl=options.Any(o=>o.ProgramControl),
+        RequireChrome=options.Any(o=>o.RequireChrome && o.Websites && o.InternetControl),
+        RequireCompanion=options.Any(o=>o.RequireCompanion && o.AppLimits)
+    };
+
     static bool NeedsWebsiteTimes(Policy policy,string id)
     {
         var rule=policy.Rules[id];
@@ -102,24 +125,42 @@ public static class BudgetEngine
     {
         var joint=Session(policy,id,now);
         var me=Single(policy,id,now,zone,ledger,totals(id),app,host,joint,transitions);
-        if(joint==null)return me;
+        if(joint==null)
+        {
+            if(policy.Live?.Joint is not {} stale || stale.Host!=id || now<stale.Start)return me;
+            // The worker retains the marker until Windows confirms the lock.
+            // A failed sign-out attempt must not silently release host access.
+            return me with {EndJoint=true,Effective=me.Effective with {ShareMode="off"},
+                Decision=me.Decision with {Reason="paused",Remaining=0},
+                View=me.View with {Allowed=false,Explanation="Together ended. Sign in again to continue alone."}};
+        }
         var all=joint.Members.Where(member=>member!=id).Select(member=>
             Single(policy,member,now,zone,ledger,totals(member),app,host,joint,transitions)).Prepend(me).ToArray();
         var denied=all.FirstOrDefault(s=>s.Decision.Reason!="available");
-        if(denied!=null)
+        var local=TimeZoneInfo.ConvertTime(now,zone).DateTime;
+        int Available(Evaluation e)
         {
-            var solo=Single(policy,id,now,zone,ledger,totals(id),app,host,null,transitions);
-            return solo with {EndJoint=true,View=solo.View with {Explanation="Together ended. "+denied.View.Explanation}};
+            int seconds=e.Decision.Remaining;
+            var r=e.Current.Rule;
+            if(r.Controls.Hours && !r.Has("hours","",now) &&
+                r.Day(ledger.Day).Windows.FirstOrDefault(w=>w.Includes(local.Hour*60+local.Minute)) is {} window)
+                seconds=Math.Min(seconds,TimeWindow.Minute(window.End,true)*60-(int)local.TimeOfDay.TotalSeconds);
+            return seconds;
         }
-        int left=Math.Min((int)Math.Ceiling((joint.Until-now).TotalSeconds),all.Min(x=>x.Decision.Remaining));
+        int left=Math.Min((int)Math.Ceiling((joint.Until-now).TotalSeconds),all.Min(Available));
         var restricted=all.SelectMany(x=>x.BlockedApps).Distinct().ToArray();
         var effective=Intersect(all.Select(x=>x.Effective).ToArray(),restricted,now);
+        if(denied!=null)
+            return me with {Effective=effective,BlockedApps=restricted,EndJoint=true,
+                Decision=me.Decision with {Reason=denied.Decision.Reason,Remaining=0},
+                View=me.View with {Allowed=false,Explanation="Together ended. "+denied.View.Explanation}};
+        int? guestRemaining=all.Skip(1).Select(e=>e.View.Categories.FirstOrDefault(c=>c.Id==e.View.Category)?.Remaining).Min();
         bool allowed=all.All(x=>x.View.Allowed);
         var why=allowed?"Together · "+(joint.Personal?"personal allowances":"joint allowance"):
             "Together · "+all.First(x=>!x.View.Allowed).View.Explanation;
         return me with {Effective=effective,Decision=me.Decision with {Remaining=left},BlockedApps=restricted,
             Exhausted=all.SelectMany(x=>x.Exhausted).Distinct().ToArray(),
-            View=me.View with {Allowed=allowed,Explanation=why,Next=all.Select(a=>a.View.Next).Where(n=>n!=null).MinBy(n=>n!.At)}};
+            View=me.View with {Allowed=allowed,Explanation=why,GroupActivityRemaining=guestRemaining,Next=all.Select(a=>a.View.Next).Where(n=>n!=null).MinBy(n=>n!.At)}};
     }
 
     static Evaluation Single(Policy policy,string id,DateTimeOffset now,TimeZoneInfo zone,DayLedger ledger,
@@ -238,9 +279,15 @@ public static class BudgetEngine
         var blockStorage=rules.Any(r=>r.StorageBlocked(now));
         return root with {Sites=sites,BlockedSites=keys.Except(sites).ToArray(),WebMode=web.Any(r=>r.WebMode=="approved")?"approved":"blocked",
             Apps=apps,InternetApps=available,BlockStorage=blockStorage,AllowStorageUntil=null,ShareMode="off",
-            Options=root.Controls with {Websites=web.Length>0,InternetControl=network.Length>0,
-                AppLimits=rules.Any(r=>r.Controls.AppLimits),BlockIncognito=rules.Any(r=>r.Controls.BlockIncognito),
-                BlockGuest=rules.Any(r=>r.Controls.BlockGuest),ProgramControl=rules.Any(r=>r.Controls.ProgramControl)}};
+            Grants=root.Active(now).Where(g=>g.Kind switch {
+                "chromeRecovery"=>rules.All(r=>!r.Controls.RequireChrome || r.Has(g.Kind,"",now)),
+                "companionRecovery"=>rules.All(r=>!r.Controls.RequireCompanion || r.Has(g.Kind,"",now)),
+                "app"=>!restricted.Contains(g.Target),
+                "internet"=>available.Contains(g.Target),
+                "site"=>web.All(r=>r.StandingAccess("site",g.Target)),
+                _=>true
+            }).ToArray(),
+            Options=StrictOptions(root.Controls,rules.Select(r=>r.Controls).ToArray())};
     }
 }
 

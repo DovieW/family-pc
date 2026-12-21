@@ -6,7 +6,7 @@ public record Entry(string Child,string Kind,string Key,int Seconds);
 public record Segment(long At,string Profile,string Category,string? Joint,string Members,bool Detailed,Entry[] Entries);
 
 // Daily adjustments are additive to the original, unmodified physical-console totals.
-// A negative adjustment represents exempt or jointly funded time. A positive one is
+// A negative adjustment represents exempt time or time funded by a pool. A positive one is
 // personal time spent at a sibling's screen. Neither duplicates a physical sample.
 public sealed class DayLedger(DateOnly day)
 {
@@ -59,14 +59,19 @@ public sealed class DayLedger(DateOnly day)
             bool free=funded || resolved.Exempt(category,slice.App,slice.Page?.Page.Host);
             int charge=free?0:seconds;
             int used=Regular(id,id==host?physicalBefore:Get(id,"physical"));
-            Charge(id,"offset","",charge-(id==host?seconds:0));
             if(charge>0 && resolved.Plan.Features.Shared && policy.Plan.Pool(id) is {} pool)
             {
                 int n=charge;
                 if(pool.Mode=="extra")
+                {
                     n=opts.DailyLimit?Math.Max(0,charge-resolved.Rule.At(local,used,at).Remaining):0;
+                    // Once billed to the extra pool these seconds should not
+                    // consume a later personal top-up or a larger profile.
+                    charge-=n;
+                }
                 Charge(id,"pool",pool.Id,n);
             }
+            Charge(id,"offset","",charge-(id==host?seconds:0));
         }
         Set(host,"physical","",physicalBefore+seconds);
         Add(items);

@@ -98,17 +98,18 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                     profileNames[child.Id]=resolved.Id;
                 }
                 var (connected, app, shareReady) = link.Recent(child.Id, now);
-                var options = rule.Controls;
+                var together=BudgetEngine.Session(policy,child.Id,now);
+                var options=BudgetEngine.Monitoring(policy,child.Id,together);
                 bool unlocked=state is "active" or "idle";
                 var report=link.Browser.Read(child.Id);
-                bool profileTabs=features.Budgets || features.Profiles || BudgetEngine.Session(policy,child.Id,now)!=null;
+                bool profileTabs=features.Budgets || features.Profiles || together!=null;
                 bool cutoffFailed=device.Enforce && unlocked && options is {Websites:true,Activity:true,WebHistory:true} &&
                     (profileTabs || options.SiteLimits && rule.DomainLimits.Count!=0) && link.Browser.CutoffFailed(child.Id,now);
                 bool reporting=report?.Reporting(now,app=="chrome" && ReportingMode.NeedsFocus(options))==true;
                 bool compatible=!profileTabs || !options.WebHistory || report?.SupportsProfiles==true;
                 bool chromeOpen=link.ChromeOpen(child.Id) || app=="chrome";
                 bool playing=unlocked && connected && (app=="chrome" ? reporting && report!.Playing : link.Playing(child.Id,now));
-                bool measuring=unlocked && rule.Chargeable(TimeSpan.FromTicks(session!.IdleTicks),playing);
+                bool measuring=unlocked && (rule with {Options=options}).Chargeable(TimeSpan.FromTicks(session!.IdleTicks),playing);
                 if (unlocked && options.Activity) state=measuring?"active":"idle";
                 var page=options.WebHistory && measuring && reporting && app=="chrome" ? report!.Page:null;
                 if(!options.FullHistory && page!=null) page=page with {Page=new(page.Page.Host,null,null)};
@@ -123,19 +124,20 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 }
                 var eval=BudgetEngine.Evaluate(policy,child.Id,now,zone,ledger,Totals,app,page?.Page.Host);
                 if(policy.Live?.Joint is {} joint && joint.Host==child.Id &&
-                    (!unlocked || eval.EndJoint || eval.View.Session==null) && !files.Activating)
+                    (!unlocked || !device.Enforce && eval.EndJoint) && !failed && !files.Activating)
                 {
                     try { controller.Apply(child.Id,new(policy.Revision,"endJoint",Key:joint.Id),"Family PC"); }
                     catch(Exception e)when(e is StalePolicyException or IOException or InvalidDataException)
                     { log.LogInformation("Joint session changed. Rechecking next sample."); }
                 }
                 var decision=eval.Decision;
-                if(cutoffs[child.Id].Reached(device.Enforce,unlocked,rule,decision,date) && resolved.CanAsk("time"))
+                if(cutoffs[child.Id].Reached(device.Enforce,unlocked,rule,decision,date) &&
+                    eval.PersonalTopUpUseful && resolved.CanAsk("time"))
                     files.History.Submit(child.Id,"time",null,now,date,zone);
-                var recovery=recoveries[child.Id].Check(rule,now,device.Enforce,unlocked,connected,chromeOpen,
-                    reporting && compatible,report?.Version,report?.At,cutoffFailed);
                 rule=eval.Effective;
                 options=rule.Controls;
+                var recovery=recoveries[child.Id].Check(rule,now,device.Enforce,unlocked,connected,chromeOpen,
+                    reporting && compatible,report?.Version,report?.At,cutoffFailed);
                 BudgetSnapshot? budget=TabBudget.For(rule,eval.Exhausted,device.Enforce,unlocked,profileTabs) is {} limitsForTabs?
                     new(limitsForTabs,now,date,profileTabs):null;
                 var limits=new AppState(decision.Remaining,device.Enforce?eval.BlockedApps.ToHashSet():[]);

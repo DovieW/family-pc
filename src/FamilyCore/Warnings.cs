@@ -24,7 +24,8 @@ public sealed class Warnings
         {
             if(settings.DailyLimit && view.Session==null)Check("daily","Personal time",view.Personal);
             if(view.Session!=null)Check("joint","Together time",evaluation.Decision.Remaining);
-            if(view.Pool is {} pool && (pool.Mode=="cap" || view.Personal==0))
+            if(view.GroupActivityRemaining is {} guest)Check("shared-activity","Together activity",guest);
+            if(view.Session==null && view.Pool is {} pool && (pool.Mode=="cap" || view.Personal==0))
                 Check("pool-"+pool.Id,pool.Name,pool.Remaining);
             foreach(var c in view.Categories)
             {

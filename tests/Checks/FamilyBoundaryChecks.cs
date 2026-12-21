@@ -122,6 +122,11 @@ internal static class FamilyBoundaryChecks
         check(Seconds(policy with {Live=exact},now) is [{Seconds:2,Segment.Profile:"Free time"},{Seconds:3,Segment.Profile:"Homework"}],
             "a billed second exactly at expiry belongs to the next profile with no redundant split");
         var joint=new Joint("film","movie","mia",["mia","noah"],false,now,now.AddMilliseconds(1800));
+        Files.Write(files.PolicyFile,policy with {Live=FamilyLive.Empty with {Joint=joint}});
+        using(var live=LiveView.Create(device,files,true))
+            check((live.Ask(child,"demo") as Microsoft.AspNetCore.Http.IStatusCodeHttpResult)?.StatusCode==422,
+                "an approved together session disables a new Live View at the service boundary");
+        Files.Write(files.PolicyFile,policy);
         var grouped=Seconds(policy with {Live=FamilyLive.Empty with {Joint=joint}},now);
         check(grouped is [{Seconds:2,Segment.Joint:"film"},{Seconds:3,Segment.Joint:null}],
             "personal charges resume after a partial poll funded by a joint allowance");

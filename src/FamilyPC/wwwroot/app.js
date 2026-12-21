@@ -229,7 +229,7 @@ function week() {
   return el('section','card',el('div','spread',el('h2','','Last 7 days'),sub(usedTime(total) + ' total')),chart);
 }
 function canShare() {
-  return !!(data?.fresh && !offline && child && !child.paused && child.reading?.companion &&
+  return !!(data?.fresh && !offline && child && data.joint?.host!==child.id && !child.paused && child.reading?.companion &&
     (child.shareMode === 'ask' || (child.shareMode === 'signin' && child.reading?.shareReady)) &&
     ['active','idle'].includes(child.reading.state));
 }
@@ -237,7 +237,7 @@ function sharing() {
   const ready = canShare();
   const detail = ready ? data.demo ? 'Try a fictional desktop' : child.shareMode === 'ask'
     ? 'Ask '+child.name+' to share their screen' : 'Open shared display'
-    : child.shareMode === 'off' ? 'Disabled in Rules' : child.paused ? 'Paused'
+    : data.joint?.host===child.id ? 'Off while using the PC together' : child.shareMode === 'off' ? 'Disabled in Rules' : child.paused ? 'Paused'
     : child.reading?.companion && child.shareMode === 'signin' ? 'Waiting for sharing on the PC' : 'Needs an unlocked child session';
   const open = () => view(child,data.demo,{pause, extra, showPair, refresh, rules:() => {
     const app = child.reading?.app;

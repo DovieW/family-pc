@@ -71,6 +71,12 @@ internal static class FamilyChecks
         var extra=family with {Family=plan with {Pools=[new("extra","Extra","extra",10,new(){{"mia",0},{"noah",0}})]}};
         ledger.Allocate(new("mia",day,15,"paint",10),90*60-5,extra,time,zone);
         check(ledger.Get("mia","pool","extra")==5 && Eval(extra,time).Decision.Remaining==595,"crossing personal limit spends only overflow");
+        var topUp=extra with {Rules=new(extra.Rules){["mia"]=extra.Rules["mia"] with {BonusDate=day,BonusMinutes=15}}};
+        check(Eval(topUp,time).Decision.Remaining==595+15*60 && ledger.Regular("mia",5405)==5400,
+            "shared extra minutes never consume a later personal top-up");
+        var larger=extra with {Live=new(new(){{"mia",new("trip",time.AddMinutes(30))}},[])};
+        check(Eval(larger,time).Decision.Remaining==595+90*60,
+            "a larger profile preserves all minutes already paid from the extra pool");
         ledger.Set("mia","pool","extra",600);
         check(Eval(extra,time).Decision.Reason=="limit","extra pool exhausted");
         ledger=new(day);
@@ -84,6 +90,38 @@ internal static class FamilyChecks
         check(ledger.Regular("mia",24)==12 && ledger.Regular("noah",0)==12,"personal session counts both children");
         var paused=group with {Rules=new(group.Rules){["noah"]=group.Rules["noah"] with {Paused=true}}};
         check(Eval(paused,time).EndJoint && BudgetEngine.Session(group,"mia",joint.Until)==null,"joint session ends on pause or expiry");
+        check(Eval(paused,time) is {Decision.Reason:"paused",Decision.Remaining:0,View.Allowed:false,Effective.ShareMode:"off"} &&
+            Eval(group,joint.Until) is {EndJoint:true,Decision.Reason:"paused",View.Allowed:false},
+            "an ended group waits for the lock instead of giving both siblings host access");
+        var strict=group with {Rules=new(group.Rules){
+            ["mia"]=group.Rules["mia"] with {BlockStorage=false,Options=new ChildOptions(WebHistory:true,Accounting:"input",
+                RequireCompanion:false,BlockIncognito:false,IdleLockMinutes:20,InactiveMinutes:2,InternetControl:true),
+                InternetApps=["chrome","paint"],Grants=[new("companionRecovery","",time.AddMinutes(10)),
+                    new("chromeRecovery","",time.AddMinutes(10)),new("internet","paint",time.AddMinutes(5))]},
+            ["noah"]=group.Rules["noah"] with {School=new(120,"08:00","15:23"),Apps=new(){{"paint",0}},InternetApps=["chrome"],
+                Options=new ChildOptions(Accounting:"unlocked",IdleLockMinutes:5,BlockGuest:true,RequireChrome:true,ProgramControl:true,
+                    InternetControl:true,InactiveMinutes:5,WebHistory:true,FullHistory:true)}}};
+        var combined=Eval(strict,time,"paint");
+        check(combined.View is {Allowed:false} && combined.Effective is {ShareMode:"off",BlockStorage:true,Network:["chrome"]} &&
+            combined.BlockedApps.Contains("paint") && combined.Effective.Active(time).Length==0,
+            "the host cannot weaken the guest's program, recovery, USB, network or sharing restrictions");
+        var options=combined.Effective.Controls;
+        check(BudgetEngine.Monitoring(strict,"mia",joint)==options &&
+            options is {RequireChrome:true,RequireCompanion:true,ProgramControl:true,BlockIncognito:true,BlockGuest:true,
+                IdleLockMinutes:5,InactiveMinutes:5,WebHistory:true,FullHistory:false,Accounting:"unlocked"},
+            "shared accounting follows the stricter timer and preserves host privacy");
+        check(combined.Decision.Remaining==180 && new Warnings().Check(combined,time,zone)?.Contains("Together time · 3 min")==true &&
+            Eval(strict,time.AddMinutes(3)) is {EndJoint:true,Decision.Reason:"schedule",View.Allowed:false},
+            "a guest closing window warns the host and ends the session at the scheduled time");
+        ledger.Set("noah","category","movies",29*60);
+        var movie=Eval(strict,time,"chrome","video.example");
+        check(movie.View.GroupActivityRemaining==60 && new Warnings().Check(movie,time,zone)?.Contains("Together activity · 1 min")==true,
+            "a guest activity approaching its own limit warns the host");
+        ledger.Set("mia","pool","movie",90*60);
+        check(Eval(group,time) is {EndJoint:true,Decision.Reason:"limit",PersonalTopUpUseful:false},
+            "the group cannot keep watching after joint time runs out by asking for host minutes");
+        ledger.Set("mia","pool","afternoon",135*60);
+        check(Eval(family,time).PersonalTopUpUseful==false,"no automatic personal request when the shared cap is binding");
         var usage=Usage.Empty();
         var meter=new Meter(usage,zone,history);
         List<Slice> pending=[];
