@@ -22,14 +22,14 @@ internal static class ChromeFixture
             await using var app = Dashboard.Create(device,files,IPAddress.Loopback,5085,true);
             using (var zip=ZipFile.OpenRead(archive))
             {
-                foreach(var file in new[]{"popup.html","popup.css","popup.js","domain.js","activity.js","icon32.png","icon48.png","hill.svg",
+                foreach(var file in new[]{"manifest.json","popup.html","popup.css","popup.js","domain.js","activity.js","icon32.png","icon48.png","hill.svg",
                     "budget.js","reporter.js","limit.html","limit.css","limit.js"})
                 {
                     using var memory=new MemoryStream();
                     using var content=zip.GetEntry(file)!.Open();
                     content.CopyTo(memory);
                     string type=Path.GetExtension(file) switch {
-                      ".js"=>"text/javascript", ".css"=>"text/css", ".png"=>"image/png", ".svg"=>"image/svg+xml", _=>"text/html" };
+                      ".json"=>"application/json", ".js"=>"text/javascript", ".css"=>"text/css", ".png"=>"image/png", ".svg"=>"image/svg+xml", _=>"text/html" };
                     var bytes=memory.ToArray();
                     app.MapGet("/popup/"+file,()=>Results.Bytes(bytes,type));
                 }
@@ -57,8 +57,9 @@ internal static class ChromeFixture
                 var day=DateOnly.FromDateTime(now.Date);
                 var ledger=files.History.Ledger(day,files.LoadUsage());
                 BudgetSnapshot? snapshot=null;
-                var exercise=req.Query.ContainsKey("budget");
-                if(exercise)
+                var profile=req.Query.ContainsKey("profile");
+                var exercise=profile || req.Query.ContainsKey("budget");
+                if(exercise && !profile)
                 {
                     rule=rule with {Options=rule.Controls with{WebHistory=true},SiteLimits=new(){{"film.example",1}}};
                     var stopped=rule.ExhaustedDomains(new Dictionary<string,int>{{"film.example",60}});
@@ -66,9 +67,11 @@ internal static class ChromeFixture
                     snapshot=new(TabBudget.For(rule,stopped,true,true)!,now,DateOnly.FromDateTime(now.Date));
                 }
                 var evaluation=BudgetEngine.Evaluate(policy,child.Id,now,device.Zone(),ledger,id=>files.History.Totals(id,day,ledger));
-                if(!exercise)rule=evaluation.Effective;
+                if(!exercise || profile)rule=evaluation.Effective;
+                if(profile && TabBudget.For(rule,evaluation.Exhausted,true,true,true) is {} budget)
+                    snapshot=new(budget,now,day,true);
                 var answer=ChromeRequests.Handle(wire.AsSpan(1,wire.Length-2),files.History,child,exercise,
-                    rule,evaluation.Decision,now,activity,true,device.Zone(),()=>files.LoadPolicy(device),snapshot,exercise?null:evaluation);
+                    rule,evaluation.Decision,now,activity,true,device.Zone(),()=>files.LoadPolicy(device),snapshot,exercise && !profile?null:evaluation);
                 var response=JsonSerializer.SerializeToUtf8Bytes(answer,ChromeRequests.Json);
                 await worker.WriteAsync(response,token);
                 await worker.WriteAsync("\n"u8.ToArray(),token);

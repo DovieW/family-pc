@@ -116,6 +116,7 @@ static class Mutations
         ("Control.cs","storageBlocked=evaluation.Effective.StorageBlocked","storageBlocked=rule.StorageBlocked"),
         ("Control.cs","return rule with {AllowStorageUntil=null}","return rule with {AllowStorageUntil=null,BlockStorage=true}"),
         ("Timeline.cs","(overlay || expired)","overlay"),
+        ("Timeline.cs","policy.Resolve(id,now,zone??TimeZoneInfo.Utc)","policy.Resolve(id,now,TimeZoneInfo.Utc)"),
         ("Timeline.cs","if (rule.AllowStorageUntil is {} at","if (rule.BlockStorage && rule.AllowStorageUntil is {} at"),
         ("Settings.cs","BlockStorage == current.BlockStorage","BlockStorage && current.BlockStorage"),
         ("Control.cs","rule.AllowStorageUntil>=until","rule.AllowStorageUntil<until"),

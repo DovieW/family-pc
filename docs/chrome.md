@@ -107,6 +107,8 @@ To exercise the packaged popup and parent web app together, build the extension 
 dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-2.2.0.zip
 ```
 
+The test reads the version from the packaged manifest. It checks a domain limit and a separate profile category cutoff. In the second case the profile allows a site and a parent adds a temporary site grant, but the Videos budget is zero. The simulated tab must still stop. The child requests more Videos time from that screen. After approval in the parent app, the child can return to the site with the Games and regular balances unchanged.
+
 From a second terminal, run the following. Stop the fixture with Ctrl+C when finished.
 
 ```sh

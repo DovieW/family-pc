@@ -67,6 +67,6 @@ python3 -B tests/gallery/build.py screens
 
 The [family switch test](family-switches.js) and Windows desktop checks save 21 combinations. They start with everything off, turn off each of the 18 child features and household restore independently, then turn everything back on. Both compare the whole plan after each save, including the other child's definitions.
 
-The [USB test](profile-access.js) saves a profile with its own storage restriction. It grants and revokes timers from both parent controls, verifies inheritance and checks the other child’s settings.
+The [service tests](Checks/ProfileAccessChecks.cs) exercise a timer spanning two profiles while local time differs from UTC. The [USB test](profile-access.js) saves a profile with its own storage restriction. It grants and revokes timers from both parent controls, verifies inheritance and checks the other child’s settings.
 
 For Chromium, repeat the dashboard exercises with a fresh showcase per suite. The family workflow records 21 screens in `artifacts/screenshots/family` and tests profiles, schedules, budgets, both Together charging choices, messages, notifications and selective restore. Use `?skipShots=1` to rerun the family interaction checks without screenshot styling. WebKit writes to `artifacts/screenshots/v2-wk` and Chromium writes to `artifacts/screenshots/v2`. The extra views use `artifacts/screenshots/extras`. Use a physical phone for certificate trust, actual installation, notifications and LAN behavior. Keep genuine household screenshots and deployment data outside this gallery.

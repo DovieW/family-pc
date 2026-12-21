@@ -79,5 +79,23 @@ internal static class ProfileAccessChecks
         Change(new(0,"usb",Minutes:15));
         check(Dashboard().GetProperty("storageBlocked").GetBoolean() && Policy().Rules["mia"].AllowStorageUntil==null,
             "an exception on an unrestricted host cannot release another participant's storage rule");
+        Change(new(0,"endJoint",Key:Policy().Live!.Joint!.Id));
+        Change(new(0,"family",Family:plan));
+        // A parent starts a timer at 13:50 on the PC (18:50 UTC) before the
+        // restricted profile begins. The worker next observes it at 14:05.
+        var eastern=TimeZoneInfo.CreateCustomTimeZone("UTC-5",TimeSpan.FromHours(-5),"Eastern","Eastern");
+        clock.Time=new DateTimeOffset(2026,12,21,18,50,0,TimeSpan.Zero);
+        cursor=db.NewestEvent();
+        Change(new(0,"usb",Minutes:15));
+        db.ObservePermissions(Policy(),clock.Time,eastern);
+        var grant=db.After(cursor).Single(e=>e.Kind=="usb");
+        check(grant.Event=="granted" && grant.At==clock.Time &&
+            !Policy().Resolve("mia",clock.Time.AddMinutes(11),eastern).Rule.StorageBlocked(clock.Time.AddMinutes(11)),
+            "a timer starting on Everyday keeps working when Homework begins");
+        clock.Time=clock.Time.AddMinutes(15);
+        db.ObservePermissions(Policy(),clock.Time,eastern);
+        check(db.After(cursor).Where(e=>e.Kind=="usb").Select(e=>e.Event).SequenceEqual(["granted","expired"]) &&
+            Policy().Resolve("mia",clock.Time,eastern).Rule.StorageBlocked(clock.Time),
+            "the PC time zone determines whether a timer expires during a restricted profile");
     }
 }

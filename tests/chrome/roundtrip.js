@@ -6,9 +6,11 @@ async original=>{
  await popup.setViewportSize({width:372,height:600});
  const errors=[];
  for(const p of [popup,parent,screen])p.on('pageerror',e=>errors.push(e.message));
- const installBridge=async (p,budget=false)=>p.addInitScript(budget=>{
+ const manifest=await (await original.request.get(origin+'/popup/manifest.json')).json();
+ if(!manifest.version||manifest.manifest_version!==3)throw Error('Missing packaged extension version');
+ const installBridge=async (p,mode='')=>p.addInitScript(({mode,manifest})=>{
     window.chrome??={};
-    const tab={id:41,active:true,audible:true,url:budget?'https://film.example/video?private=hidden':'https://biology.example/lesson/42?t=discard#section'};
+    const tab={id:41,active:true,audible:true,url:mode==='profile'?'https://play.video.example/watch?private=hidden':mode==='budget'?'https://film.example/video?private=hidden':'https://biology.example/lesson/42?t=discard#section'};
     const event=()=>{let listener;return {addListener:f=>listener=f,emit:arg=>listener?.(arg)}};
     Object.defineProperty(window.chrome,'tabs',{value:{
       onActivated:event(),onUpdated:event(),query:async()=>[tab],get:async()=>tab,
@@ -19,13 +21,13 @@ async original=>{
         if(host!=='app.family_pc.requests')throw Error('invalid host');
         const text=new TextEncoder().encode(JSON.stringify(message)),buffer=new Uint8Array(4+text.byteLength);
         new DataView(buffer.buffer).setUint32(0,text.byteLength,true); buffer.set(text,4);
-        const res=await fetch('/test-native'+(budget?'?budget':''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:buffer});
+        const res=await fetch('/test-native'+(mode?'?'+mode:''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:buffer});
         if(!res.ok)throw Error('transport '+res.status);
         const bytes=await res.arrayBuffer();
         if(new DataView(bytes).getUint32(0,true)!==bytes.byteLength-4)throw Error('native framing');
         return JSON.parse(new TextDecoder().decode(bytes.slice(4)));
     };
-    Object.defineProperty(window.chrome,'runtime',{value:{sendNativeMessage,getManifest:()=>({version:'2.1.0'}),
+    Object.defineProperty(window.chrome,'runtime',{value:{sendNativeMessage,getManifest:()=>manifest,
        onInstalled:event(),onStartup:event(),getURL:name=>location.origin+'/popup/'+name,
        connectNative(host){
          const port={onDisconnect:event(),onMessage:event(),disconnect(){},async postMessage(msg) {
@@ -38,9 +40,9 @@ async original=>{
     Object.defineProperty(window.chrome,'windows',{value:{onFocusChanged:event(),getLastFocused:async()=>({id:2,focused:true})}});
     Object.defineProperty(window.chrome,'webNavigation',{value:{onErrorOccurred:event()}});
     Object.defineProperty(window.chrome,'action',{value:{setTitle(){},setBadgeBackgroundColor(){},setBadgeText(){}}});
- },budget);
+ },{mode,manifest});
  await installBridge(popup);
- await installBridge(screen,true);
+ await installBridge(screen,'budget');
  const see=p=>p.locator('body').ariaSnapshot();
  const button=(p,name)=>p.getByRole('button',{name,exact:true});
  const click=async(p,name)=>{await button(p,name).click({timeout:3200});await see(p)};
@@ -139,7 +141,43 @@ async original=>{
  const today=(await home()).children[0];
  verify(today.time.categories.find(c=>c.id==='games').minutes===75,'missing thirty minute activity top-up');
  verify(today.decision.budget===first.children[0].decision.budget,'activity credit extended the regular allowance');
+ // A site approval cannot undo a separate category restriction. Make
+ // Videos unavailable under the active profile with site timers disabled.
+ await click(parent,'Rules');
+ await preference('Filter websites',true);
+ await preference('Website history',true);
+ await preference('Website time limits',false);
+ const profile=sample.children.mia.profiles.find(p=>p.id==='free');
+ profile.limits.movies=0;
+ profile.sites=['typing.com','video.example'];
+ const write=async command=>{
+   const revision=(await home()).revision;
+   const result=await parent.request.post(origin+'/api/children/mia',{headers,data:{revision,...command}});
+   verify(result.ok(),'fixture change failed '+command.action);
+ };
+ await write({action:'family',family:sample});
+ await write({action:'grant',mode:'site',key:'play.video.example',minutes:30});
+ const watch=await ctx.newPage();
+ watch.on('pageerror',e=>errors.push(e.message));
+ await installBridge(watch,'profile');
+ await watch.goto(origin+'/popup/popup.html');
+ await watch.evaluate(()=>import('/popup/reporter.js'));
+ await watch.waitForFunction(()=>window.cutoff,undefined,{timeout:6000});
+ const blocked=await watch.evaluate(()=>window.cutoff.url);
+ verify(blocked===origin+'/popup/limit.html#play.video.example','a category cutoff should carry only the domain');
+ await watch.goto(blocked);
+ await watch.getByText(/Videos time is up/).waitFor({timeout:4200});
+ await click(watch,'Ask a parent');
+ await watch.getByText(/waiting for a parent/).waitFor({timeout:4200});
+ await parent.goto(origin+'/#today');await parent.reload();
+ await answer('Videos','Approve');
+ await click(watch,'Check again');await click(watch,'Go back to the site');
+ verify(await watch.evaluate(()=>window.wentBack),'return after category approval');
+ const after=(await home()).children[0];
+ verify(after.time.categories.find(c=>c.id==='movies').remaining===1800 &&
+   after.time.categories.find(c=>c.id==='games').minutes===75 && !after.options.siteLimits &&
+   today.decision.budget===after.decision.budget,'another budget changed with a category approval');
  verify(errors.length===0,errors.join(';'));
- return {start,end,passed:'Packaged worker, tab cutoff, return after approval, popup, native frames, named pipe, temporary SQLite, PWA, profile and category approvals, reasons, decline and independent controls'};
+ return {start,end,version:manifest.version,passed:'Packaged worker, domain and profile category cutoffs, return after approval, popup, native frames, named pipe, temporary SQLite, PWA, profile and category approvals, reasons, decline and independent controls'};
  }finally{await ctx.close()}
 }
