@@ -34,7 +34,7 @@ def main():
             for path in (ROOT / "ops").glob("*.ps1"):
                 if path.name != "Build.ps1":
                     shutil.copy(path, package / path.name)
-            for doc in ["chrome.md", "settings.md", "windows.md", "pilot.md"]:
+            for doc in ["chrome.md", "settings.md", "windows.md", "pilot.md", "family.md"]:
                 shutil.copy(ROOT / "docs" / doc, package / doc)
             archive = stage / "FamilyPC-win-x64.zip"
             with ZipFile(archive, "x", compression=ZIP_DEFLATED) as output:

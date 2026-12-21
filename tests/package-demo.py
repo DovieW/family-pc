@@ -38,7 +38,7 @@ with TemporaryDirectory(prefix="family-showcase-") as scratch:
     package = folder / "release"
     with ZipFile(archive) as build:
         build.extractall(package)
-    for file in ["app/FamilyPC.exe", "app/FamilyCompanion.exe", "app/e_sqlite3.dll", "app/coreclr.dll",
+    for file in ["family.md", "app/FamilyPC.exe", "app/FamilyCompanion.exe", "app/e_sqlite3.dll", "app/coreclr.dll",
                  "Application-Control.ps1", "Policy.ps1", "pilot.md"]:
         require((package / file).is_file(), "Missing " + file)
     with socket.socket() as free:

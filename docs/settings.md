@@ -7,6 +7,8 @@ The Windows administrator dashboard and the iPhone Home Screen app edit the same
 | One child | Choose the child, then **Child controls** | **Rules → Child controls** |
 | Live View, storage and schedule | Choose the child, then **Today** | **Rules** |
 | Saved websites and apps | **Websites** and **App limits** | **Rules** |
+| [Family tools](family.md) | **Today → Family tools** | **Rules → Family tools** |
+| Parent identities and pairing | **PC health → Parents & phones** | **Devices** can sign out this phone |
 | Whole computer | **PC options** | **Devices → PC options** |
 | Installed software and network approval | **Programs → Local Windows setup** for paths, Windows policy review and rollback | **Rules → Programs on this PC** for inventory, limits and permissions |
 | Temporary access | **Today → Give access** or **Temporary access** | **Rules → Give access** or a current exception |
@@ -61,7 +63,7 @@ The sibling fields `school`, `weekend`, `webMode`, `sites`, `blockedSites`, `app
 
 The PC's configured time zone determines weekday, midnight and date changes. Each profile keeps `school` and `weekend` defaults. A date takes priority over the weekday, including when a date is closed. Use a full weekday name or an ISO date. Up to 12 non-overlapping windows are supported per day. Enter `24:00` only as an end. Split overnight time at midnight. The daily allowance is shared across openings. Zero daily minutes and a closed day are separate controls.
 
-The following fragment belongs inside one profile in an exported schema 2 file. Keep every other field intact.
+The following fragment belongs inside one profile in the `profiles` object of an exported schema 3 file. Keep every other field intact.
 
 ```json
 {
@@ -102,11 +104,11 @@ The services still report their own health, worker freshness, storage and browse
 
 ## Save rules in a private repository
 
-1. In **Family PC Admin → PC health**, choose **Export settings** and a new file. An export contains schema version 2, `computer` and `profiles` keyed by the enrolled IDs. It includes domain and program names, which can reveal family preferences. Review the IDs and use a private repository.
+1. In **Family PC Admin → PC health**, choose **Export settings** and a new file. An export contains schema version 3, `computer`, Everyday rules in `profiles` keyed by enrolled IDs and the `family` configuration. [Family tools](family.md#keep-the-configuration-in-a-private-repository) describes the 18 optional switches per child, profile overrides, budgets, groups and household undo. It includes domain and program names, which can reveal family preferences. Review the IDs and use a private repository.
 2. Review the diff and commit only that settings file. The PC has no Git credentials or background Git sync. A parent can continue changing rules offline.
 3. On the same enrolled PC, use **Review settings file**. Check the account, current value and proposed value on each row before choosing **Apply changes**. Cancel leaves the rules alone. If another parent saves first, reopen the comparison.
 
-The export omits account display names, Windows SIDs, the device address, pairing data, history, requests, answers, pauses, bonus minutes and temporary permissions. It keeps the IDs assigned at enrollment. Use non-identifying IDs. Applying settings preserves live state. Changing the permanent storage rule clears any temporary USB exception. A settings export cannot restore the database. Keep a separate protected PC backup.
+The export omits parent identities, temporary profile switches, category credits, Together sessions, messages, wishes, account display names, Windows SIDs, the device address, pairing data, history, requests, answers, pauses, bonus minutes and temporary permissions. It keeps the IDs assigned at enrollment. Use non-identifying IDs. Applying settings keeps live state where it is still valid. Removing a profile or disabling its switch cancels its temporary activation. A group edit that disqualifies a participant ends the session. Changing the permanent storage rule clears any temporary USB exception. A settings export cannot restore the database. Keep a separate protected PC backup.
 
 ### Use the CLI
 
@@ -136,4 +138,4 @@ if ($LASTEXITCODE) { throw 'Settings unchanged. Check the file and review the la
 
 Exports never overwrite a file. Imports require a complete settings document with the exact enrolled ID set. Unknown fields, duplicate switches, missing options and invalid ranges fail validation. A stale revision or changed reviewed file returns exit code 3 when you supply both values. Re-export and reconcile concurrent edits before retrying. Start with a fresh export when moving to a new settings schema.
 
-Version 0.6.0 accepts older device policies. A complete schema 1 import preserves the newer settings. Use schema 2 for all new exports and include all 33 child and 12 computer settings. Save a protected copy of the earlier policy before an upgrade. Earlier binaries can reject the new fields. Validate the intended release and compatible policy together before any downgrade.
+Version 0.7.0 accepts older device policies. Complete schema 1 and 2 imports preserve the family settings. Schema 1 also preserves fields introduced by schema 2. Use schema 3 for new exports. Keep all 33 child options, 12 computer settings and the complete feature lists of configured children. Save a protected copy of the earlier policy before an upgrade. Earlier binaries can reject the new fields. Validate the intended release and compatible policy together before any downgrade.

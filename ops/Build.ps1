@@ -24,6 +24,7 @@ Copy-Item 'docs/windows.md' $release
 Copy-Item 'docs/chrome.md' $release
 Copy-Item 'docs/settings.md' $release
 Copy-Item 'docs/pilot.md' $release
+Copy-Item 'docs/family.md' $release
 Copy-Item 'ops/*.ps1' $release -Exclude Build.ps1
 $zip = Join-Path $work 'FamilyPC-win-x64.zip'
 [System.IO.Compression.ZipFile]::CreateFromDirectory($release,$zip)

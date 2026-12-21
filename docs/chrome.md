@@ -2,6 +2,12 @@
 
 Windows writes website rules for enrolled children. The Chrome extension adds **Requests and activity**. A child can see their time, ask for a site or more time and read a parent’s reply. Parents can independently enable active-site reporting, URL and title history, playback detection and reminders. Website rules continue to work without the popup or any DNS subscription.
 
+## Profiles and activity budgets
+
+The popup can show the current profile, request a temporary change, request more time for a limited category and include a short explanation. Turn these on in [Family tools](family.md). Together requests stay in the Windows child dashboard. The extension can only request changes for its own Windows account.
+
+The worker combines active profile settings, time-limited permissions, website timers and category cutoffs before writing browser policy. For Chrome with activity and website reporting enabled, the reporter also receives a short-lived set of affected domains. An approved-only profile can stop an already open page when its rules take effect. A depleted category needs activity time. A temporary website allowance alone cannot reset that balance. Separate website and program limits still apply. The extension does not enforce the rules in Edge, unmanaged browsers or other apps.
+
 ## Where a website rule takes effect
 
 1. A parent saves a rule in either dashboard. A website request normally gives **30 minutes**. Parents can set another duration, choose the rest of today, approve permanently, or revoke the timer early. The saved rule returns when a temporary approval ends.
@@ -25,7 +31,7 @@ Turning off website filtering during enforcement releases matching entries owned
 
 ## What the extension records
 
-Version 2.1.0 uses a Manifest V3 service worker. The popup, the Windows child dashboard and the sign-in notice describe activity collection. The extension remains visible under Extensions. Its action shows `ON` for website history and `!` for a failed connection. Family PC leaves toolbar pinning to Chrome.
+Version 2.2.0 uses a Manifest V3 service worker. The popup, the Windows child dashboard and the sign-in notice describe activity collection. The extension remains visible under Extensions. Its action shows `ON` for website history and `!` for a failed connection. Family PC leaves toolbar pinning to Chrome.
 
 | Choice | What reaches Windows |
 | --- | --- |
@@ -58,7 +64,7 @@ For a store distribution, upload the ZIP to the [Chrome Web Store dashboard](htt
 
 ## Connect a child after local approval
 
-Use the 2.1.0 extension and Family PC 0.6.0 together. Stage the extension first for an upgrade from 0.5.0. Its capability probe preserves the previous host's message format. Windows 0.6.0 requires a current, profile-aware reporter before it can verify Chrome protection. Keep the enrolled child signed in, switch to the separate administrator, then use elevated 64-bit Windows PowerShell. Review the target and the extension ID. This example only previews the intended change.
+Use the 2.2.0 extension with Family PC 0.7.0. Stage the extension first when upgrading. Its capability probe preserves the previous host's message format. Family PC 0.7.0 requires a current, profile-aware reporter for category and profile cutoffs before it can verify Chrome protection. Keep the enrolled child signed in, switch to the separate administrator, then use elevated 64-bit Windows PowerShell. Review the target and the extension ID. This example only previews the intended change.
 
 ```powershell
 $computer = Read-Host 'Expected Windows computer name'
@@ -80,7 +86,7 @@ Registration targets one Windows user. It can affect multiple Chrome profiles un
 
 ## Verify and remove
 
-1. In the child profile inspect `chrome://management`, `chrome://extensions` and `chrome://policy`. Reload and check the status and scope of each relevant policy. Confirm version 2.1.0 or later and verify **Protection status** while the child is signed in. Registration by itself proves only configuration.
+1. In the child profile inspect `chrome://management`, `chrome://extensions` and `chrome://policy`. Reload and check the status and scope of each relevant policy. Confirm version 2.2.0 or later and verify **Protection status** while the child is signed in. Registration by itself proves only configuration.
 2. Ask for a test domain. Verify the named child, timed approval, parent reply, reminder after 15 minutes, expiry and revocation. Use a harmless example page to test the two history levels and off. Recheck the independent administrator.
 3. If reporting cannot be confirmed, keep the existing filter in place. Use the [pilot checks](pilot.md) for browser recovery, network and rollback testing.
 4. To disconnect, disable mandatory reporting for that child first. Run `.\Set-ChromeExtension.ps1 -Computer $computer -ChildId $child -Remove` with the same child signed in. Remove a manual extension through Chrome. Recheck the effective policies. Removing an extension leaves saved family rules and history intact.
@@ -98,7 +104,7 @@ playwright-cli -s=family-popup close
 To exercise the packaged popup and parent web app together, build the extension ZIP, then start the optional integration fixture in a new terminal. It uses an isolated loopback port, native message framing, a fresh named pipe, the application request handler and temporary SQLite history. Chromium's extension API and the Windows process launcher are simulated. No real account or Chrome installation is involved. Start each run with a fresh fixture.
 
 ```sh
-dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-2.1.0.zip
+dotnet run --project tests/Checks -c Release -- chrome-fixture artifacts/extension/family-pc-chrome-2.2.0.zip
 ```
 
 From a second terminal, run the following. Stop the fixture with Ctrl+C when finished.

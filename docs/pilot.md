@@ -39,6 +39,15 @@ Use the [local enforcement switch](windows.md#verify-coverage-before-retiring-an
 | Storage | Use a disposable removable drive. Try read and write, unplug and reconnect, grant 15 minutes, expire the grant and recheck after sign-in. Confirm administrator access and ordinary input devices still work. |
 | History | Compare the same period, app totals, website durations, page search, requests and device health events on both parent interfaces. Disabled tracking must stop new measurements. Preserve older days. |
 
+### Test family tools before depending on them
+
+- [ ] Use two separate named parent pairings. Have both edit the same revision. Verify that one sees a conflict. Check history for the right parent and confirm revocation on Windows affects only the intended device.
+- [ ] Give a child 10 minutes for Games, spend a minute, switch profiles, then return. Confirm the balance follows the child. Test a schedule boundary, a vacation ending and a manual choice expiring.
+- [ ] Try a category with an app and a Chrome domain. Check the warning, an already open tab, the reason in Recent restrictions, a request with a note, a reminder and an approved category credit. Verify the ordinary allowance is unchanged.
+- [ ] Check cap reservations and overflow into shared extra time. Try both Together funding choices. Confirm the stricter opening hours and program rules take effect, Live View is off and a participant pause locks the host.
+- [ ] Reach the daily limit with a normal desktop and an exempt app open. Expect sign-in unless Windows can prove the restricted offline workspace. Only test an independently reviewed restricted configuration on a disposable standard account. Confirm other programs, internet access and administrator protections separately.
+- [ ] Check messages, mark-as-read status, wish list, user switching, the weekly summary and its opt-in alert. Disable each feature and confirm new collection and requests stop where applicable. Review and restore a single saved field without undoing a later unrelated edit.
+
 ## 4. Rehearse continuity on a disposable PC first
 
 - [ ] Create and verify a protected snapshot. Add a fictional event, restore the earlier copy, then restore the safety copy. Verify exact totals and scope, including an unchanged pairing. Repeat with edited settings. Never rehearse destructive restores on the family database.

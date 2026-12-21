@@ -18,6 +18,8 @@ The Windows workflow also runs `tests/AppLocker.Tests.ps1` in Windows PowerShell
 
 On the isolated Windows runner, `python -B tests/package-demo.py` builds and verifies a fresh self-contained test ZIP, starts its `FamilyPC.exe showcase` on loopback and checks every served public asset against the offline worker. It opens a fictional shared software change and verifies an edit through the packaged dashboard. No Windows service or browser policy is installed.
 
+The native resource test now recreates the per-child family dashboard, all 11 administrator pages, the four My day tabs and the profile or simulation editor every 20 iterations. On an isolated runner request 15 or 60 minutes from the desktop workflow. A successful 60-minute job retains the unsigned review ZIP with its checksum. This workflow never publishes a release.
+
 ## Browser behavior
 
 Start `dotnet run --project src/FamilyPC -c Release --no-build -- demo 5094` in a separate console. Use an isolated Playwright CLI profile with installed browsers. Run the following in a POSIX shell.
@@ -45,10 +47,13 @@ playwright-cli -s=family-phone open http://127.0.0.1:5094 --browser=webkit --dev
 playwright-cli -s=family-phone run-code --filename=tests/preview.js
 playwright-cli -s=family-phone goto http://127.0.0.1:5092
 playwright-cli -s=family-phone run-code --filename=tests/dashboard.js
+# Start a separate fictional showcase on 5093 before the next test.
+playwright-cli -s=family-phone goto http://127.0.0.1:5093
+playwright-cli -s=family-phone run-code --filename=tests/family.js
 playwright-cli -s=family-phone close
 python3 -B tests/gallery/build.py screens
 ```
 
-3. The builder accepts only the named PNGs. It writes a searchable gallery and a self-contained ZIP under `artifacts/screenshots/gallery`. To exercise search, rendering, navigation and responsive layouts, serve that folder alone with `python3 -m http.server 5096 --bind 127.0.0.1 --directory artifacts/screenshots/gallery`. In another terminal, open that URL in the isolated browser and run `playwright-cli -s=family-gallery run-code --filename=tests/gallery/check.js` with the same session name. Verify the returned count and close the browser. Stop the temporary servers with Ctrl+C.
+3. The builder accepts only the 142 named PNGs. It also creates per-interface Markdown pages for browsing the pictures in GitHub. It writes a searchable gallery and a self-contained ZIP under `artifacts/screenshots/gallery`. To exercise search, rendering, navigation and responsive layouts, serve that folder alone with `python3 -m http.server 5096 --bind 127.0.0.1 --directory artifacts/screenshots/gallery`. In another terminal, open that URL in the isolated browser and run `playwright-cli -s=family-gallery run-code --filename=tests/gallery/check.js` with the same session name. Verify the returned count and close the browser. Stop the temporary servers with Ctrl+C.
 
-For Chromium, repeat the dashboard exercise with a fresh showcase. WebKit writes to `artifacts/screenshots/v2-wk` and Chromium writes to `artifacts/screenshots/v2`. The extra views use `artifacts/screenshots/extras`. Use a physical phone for certificate trust, actual installation, notifications and LAN behavior. Keep genuine household screenshots and deployment data outside this gallery.
+For Chromium, repeat both dashboard exercises with a fresh showcase per suite. The family workflow records 19 screens in `artifacts/screenshots/family` and tests profile, schedule, credit, message, notification and restore flows. Use `?skipShots=1` to rerun the family interaction checks without screenshot styling. WebKit writes to `artifacts/screenshots/v2-wk` and Chromium writes to `artifacts/screenshots/v2`. The extra views use `artifacts/screenshots/extras`. Use a physical phone for certificate trust, actual installation, notifications and LAN behavior. Keep genuine household screenshots and deployment data outside this gallery.
