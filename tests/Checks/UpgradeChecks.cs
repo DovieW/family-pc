@@ -56,6 +56,8 @@ internal static class UpgradeChecks
             !File.Exists(vault.PathOf("restore.json")) && Run("PRAGMA user_version")=="0",
             "low disk space preserves the original database and last good copy without starting recovery");
         var limited=new Backups(files,vault,()=>576*MiB+copy.Bytes);
+        check(Reject(()=>limited.Create(now.AddDays(1))) && backups.List().SequenceEqual([copy.Id]),
+            "verification space alone cannot accommodate the extra encrypted snapshot");
         check(limited.Verify(copy.Id)==copy && Reject(()=>limited.Restore(copy.Id,false,now)) &&
             !File.Exists(vault.PathOf("restore.json")),"a restore requires space for both staging and replacement");
         check(HistorySpace.Status(2048*MiB,MiB,true).StartsWith("2") &&

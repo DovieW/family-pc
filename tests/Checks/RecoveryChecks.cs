@@ -11,6 +11,16 @@ internal static class RecoveryChecks
             coverage.Visible(new(Activity:false,WebHistory:true)) is {Domain:null,Playing:false} &&
             coverage.Visible(new(WebHistory:true)) is {Domain:"reading.example",Playing:true},
             "parent alerts include every unavailable control and instantly honor visibility switches");
+        var privacy=new ChildOptions(Websites:false,BlockGuest:true);
+        var withPrivacy=Recovery.BrowserStatus("off",privacy,true);
+        check(withPrivacy.State=="applied" && withPrivacy.Detail.Contains("Incognito") &&
+            withPrivacy.Detail.Contains("Guest") && !withPrivacy.Detail.Contains("Edge") &&
+            Recovery.BrowserStatus("off",privacy,false).State=="configured" &&
+            Recovery.BrowserStatus("pending",privacy,true).State=="configured" &&
+            Recovery.BrowserStatus("conflict",privacy,true).State=="unavailable" &&
+            Recovery.BrowserStatus("off",new(),true).State=="unavailable" &&
+            Recovery.BrowserStatus("off",privacy with{BlockGuest=false,BlockIncognito=false},true).State=="disabled",
+            "Chrome privacy status stays visible with site filtering off and never fabricates a successful write");
         var state=new Recovery();
         Rule rule=new(new(15,"08:00","18:00"),new(15,"08:00","18:00"),[],
             Options:new(InternetControl:true,RequireChrome:true));

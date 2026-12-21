@@ -92,8 +92,13 @@ internal static class BrowserChecks
             Browsers.Apply(child,approved,true);
             AssertLists(approved);
             using var edited = chrome.OpenSubKey("URLBlocklist",true)!;
+            edited.DeleteValue("2");
+            check(Browsers.Apply(child,approved,true)=="written" && edited.GetValue("2") as string=="games.school.example",
+                "repair a missing managed URL entry");
             edited.SetValue("2","edited.example");
             edited.SetValue("7","external.example");
+            check(Browsers.Apply(child,blocked,true)=="conflict" && edited.GetValue("2") as string=="edited.example" &&
+                edited.GetValue("7") as string=="external.example","a subsequent enforcement pass preserves edited and added values");
             chrome.SetValue(ChromePrivacy.Policy,2);
             check(Browsers.Apply(child,off,true)=="conflict" && edited.GetValue("1")==null &&
                 edited.GetValue("2") as string=="edited.example" && edited.GetValue("7") as string=="external.example" &&
@@ -103,6 +108,18 @@ internal static class BrowserChecks
                 "re-enabling refuses to overwrite other policy owners");
             Browsers.Apply(external,off,true);
             check(existing.GetValue("1") as string=="https://existing.example","turning off ignores externally managed lists");
+            const string path=@"Software\Policies\Microsoft\Windows\RemovableStorageDevices";
+            using var usb=sandbox.CreateSubKey("Storage");
+            check(Storage.Apply(usb,true,false)=="preview" && usb.SubKeyCount==0,"preview never adds storage restrictions");
+            check(Storage.Apply(usb,true,true)=="written" && Storage.Apply(usb,true,true)=="written","apply and recheck storage");
+            using var devices=usb.OpenSubKey(path,true)!;
+            check(devices.GetValue("Deny_All") is 1 && Storage.Apply(usb,false,true)=="allowed" &&
+                devices.GetValue("Deny_All")==null && devices.GetValue("FamilyPCManaged")==null,"release only owned storage settings");
+            Storage.Apply(usb,true,true);
+            devices.SetValue("Deny_All",0);
+            check(Storage.Apply(usb,false,true)=="conflict" && devices.GetValue("Deny_All") is 0 &&
+                devices.GetValue("FamilyPCManaged")==null && Storage.Apply(usb,true,true)=="conflict",
+                "protect another administrator's removable storage change");
             check(adult.SubKeyCount == 0 && adult.ValueCount == 0, "sibling registry fixture untouched");
         }
         finally { user.DeleteSubKeyTree(name,false); }

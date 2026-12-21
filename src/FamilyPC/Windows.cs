@@ -149,6 +149,7 @@ public static class Browsers
             if (conflict || privacy == ChromePrivacy.Action.Conflict) return "conflict";
             return privacy == ChromePrivacy.Action.Retained ? "retained" : "off";
         }
+        var lists = BrowserLists.From(rule);
         foreach (var path in Paths)
         {
             using var existing = hive.OpenSubKey(path);
@@ -156,9 +157,10 @@ public static class Browsers
             if (!Owned(existing) && existing.GetSubKeyNames().Intersect(Lists, StringComparer.OrdinalIgnoreCase).Any())
                 return "conflict";
             if (Owned(existing) && !enforce) return "retained";
+            if (Owned(existing) && (HasOtherEntries(existing,Lists[0],lists.Blocked) ||
+                HasOtherEntries(existing,Lists[1],lists.Allowed)))return "conflict";
         }
         if (!enforce) return privacy == ChromePrivacy.Action.Retained ? "retained" : "preview";
-        var lists = BrowserLists.From(rule);
         foreach (var path in Paths)
         {
             using var browser = hive.CreateSubKey(path);
@@ -172,6 +174,25 @@ public static class Browsers
             Remember(browser, Lists[1], lists.Allowed);
         }
         return privacy == ChromePrivacy.Action.Conflict ? "conflict" : "written";
+    }
+
+    // Accept the previous or desired value during a retry after an interrupted
+    // write. Re-create missing values, but preserve later additions and edits.
+    private static bool HasOtherEntries(RegistryKey browser,string name,string[] desired)
+    {
+        using var key=browser.OpenSubKey(name);
+        if(key==null)return false;
+        if(key.SubKeyCount!=0)return true;
+        var prior=browser.GetValue(Owner+name) as string[];
+        foreach(var entry in key.GetValueNames())
+        {
+            if(!int.TryParse(entry,out int i) || i<=0 || entry!=i.ToString())return true;
+            if(prior==null)continue; // original numbered list format
+            object? value=key.GetValue(entry);
+            if(i<=prior.Length && Equals(value,prior[i-1]))continue;
+            if(i>desired.Length || !Equals(value,desired[i-1]))return true;
+        }
+        return false;
     }
 
     private static void Remember(RegistryKey browser, string name, string[] entries)
@@ -199,7 +220,11 @@ public static class Storage
     public static string Sync(Child child, bool blocked, bool enforce)
     {
         using var hive = Registry.Users.OpenSubKey(child.Sid, writable:true);
-        if (hive == null) return "pending";
+        return hive==null ? "pending" : Apply(hive,blocked,enforce);
+    }
+
+    internal static string Apply(RegistryKey hive,bool blocked,bool enforce)
+    {
         using var existing = hive.OpenSubKey(Path, writable:true);
         bool managed = existing?.GetValue(Owner) is 1;
         if (!managed && existing?.GetValue("Deny_All") != null) return "conflict";
@@ -207,8 +232,10 @@ public static class Storage
         {
             if (managed)
             {
-                existing!.DeleteValue("Deny_All", false);
+                var current=existing!.GetValue("Deny_All");
+                if(current is 1)existing.DeleteValue("Deny_All", false);
                 existing.DeleteValue(Owner, false);
+                if(current!=null && current is not 1)return "conflict";
             }
             return enforce ? "allowed" : "preview";
         }

@@ -139,8 +139,8 @@ $('site').onsubmit = event => {
 };
 nameField.oninput = () => { changed = true; refreshSite(); };
 
-// activeTab is available only on invocation. The full URL never enters the
-// request payload, persistent storage, logs, or the native helper.
+// The request contains just the chosen domain. The separate activity reporter
+// follows the current policy even when no popup is open.
 async function prefill() {
   try {
     const [tab] = await chrome.tabs.query({active:true,currentWindow:true});

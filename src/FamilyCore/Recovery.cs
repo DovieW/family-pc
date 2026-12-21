@@ -79,6 +79,23 @@ public sealed class Recovery
         return new(restart,lockSession,pause,appState,chromeState);
     }
 
+    public static Protection BrowserStatus(string state,ChildOptions options,bool enforce)
+    {
+        if(state is "conflict" or "error" or "retained")return Status(state,true);
+        var controls=new List<string>();
+        if(options.Websites)controls.Add("Chrome and Edge sites");
+        if(options.BlockIncognito)controls.Add("Chrome Incognito");
+        if(options.BlockGuest)controls.Add("Chrome Guest");
+        if(controls.Count==0)return Protection.Off();
+        if(state=="pending")return Status(state,true);
+        if(!enforce || state=="preview")return Protection.Pending("Preview only");
+        // The raw web field describes URL filtering. Chrome privacy rules can
+        // be written even when both URL lists are explicitly off.
+        return state=="written" || (state=="off" && !options.Websites)
+            ? Protection.Applied(string.Join(" · ",controls)+". Verify in the browser.")
+            : Protection.Missing("Check Windows browser policy.");
+    }
+
     public static Protection Status(string state,bool enabled)=>state switch
     {
         "conflict" or "error" or "retained" => Protection.Missing("Policy needs review · "+state),

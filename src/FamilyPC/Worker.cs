@@ -165,7 +165,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 readings[child.Id] = new(state, web, warning, app, connected, storage,
                     shareReady && unlocked,new Coverage(recovery.ChildApp,recovery.Extension,
                     applied.Launch,applied.Internet,
-                    Recovery.Status(web,options.Websites),Recovery.Status(storage,rule.StorageBlocked(now)),page?.Page.Host,playing));
+                    Recovery.BrowserStatus(web,options,device.Enforce),Recovery.Status(storage,rule.StorageBlocked(now)),page?.Page.Host,playing));
                 var previous=prior.GetValueOrDefault(child.Id)?.Coverage;
                 void Problem(string kind,Protection? priorState,Protection current)
                 {
