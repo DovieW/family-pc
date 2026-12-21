@@ -39,6 +39,37 @@ internal static class FamilyBoundaryChecks
         var noGroup=policy with {Family=policy.Plan with {Pools=[policy.Plan.Pools[0]]}};
         Reject(()=>history.Submit("mia","together","noah",now,latest:()=>noGroup),"ordinary caps do not authorize group requests");
 
+        foreach(bool personal in new[]{false,true})
+        {
+            var room=new Files(Path.Combine(root,personal?"charge-each":"charge-joint"));
+            Demo.Create(room);
+            Files.Write(room.PolicyFile,policy);
+            var db=room.History;
+            Policy Latest()=>room.LoadPolicy(device);
+            db.Submit("mia","together","noah",now,zone:zone,latest:Latest,explanation:"Movie night");
+            var request=db.Requests("mia").Single();
+            var parent=new Control(device,room,new TestTime(now),true);
+            parent.Apply("mia",new(1,"approve",RequestId:request.Id,Minutes:15,Personal:personal,Note:"Enjoy!"),"Jamie");
+            var approved=Latest();
+            db.RecordAnswers(approved);
+            check(approved.Live?.Joint is {Host:"mia",Members:["mia","noah"]} session &&
+                session.Personal==personal && session.Until==now.AddMinutes(15) &&
+                db.Requests("mia").Single() is {Actor:"Jamie",Note:"Enjoy!",Status:"approved",Explanation:"Movie night"},
+                $"Together approval records the parent's choice and both messages (personal={personal})");
+            var measured=Usage.Empty();
+            var meter=new Meter(measured,zone,db);
+            List<Slice> samples=[];
+            for(int i=0;i<=3;i++)meter.Sample("mia",now.AddSeconds(i*5),1,"paint",samples,policy:approved);
+            db.Save(measured,samples,day);
+            var loaded=db.Snapshot();
+            var spent=db.Ledger(day,loaded);
+            check(loaded.Seconds("mia",day)==15 && loaded.Seconds("noah",day)==0 &&
+                spent.Regular("mia",15)==(personal?15:0) && spent.Regular("noah",0)==(personal?15:0) &&
+                spent.Get("mia","pool","movie")== (personal?0:15) && spent.Get("noah","pool","movie")==0 &&
+                spent.Get("noah","guestApp","paint")==15 && db.Spans("mia",day) is [{Seconds:15}],
+                $"reloaded history bills the selected allowance and keeps one physical session (personal={personal})");
+        }
+
         history.Weekly("mia",day.AddDays(3),now.AddDays(3));
         var alert=history.NewestEvent();
         check(history.WeeklyEvent(device,alert)==("mia",day.AddDays(-1)) &&
