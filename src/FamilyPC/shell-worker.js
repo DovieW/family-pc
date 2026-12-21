@@ -52,3 +52,31 @@ self.addEventListener('fetch', event => {
     return fetch(request);
   })());
 });
+
+self.addEventListener('push', event => event.waitUntil((async () => {
+  let message = {};
+  try { message = event.data?.json() ?? {}; } catch { /* Present an actionable generic notice. */ }
+  const route = ['inbox','history','devices'].includes(message.route) ? message.route : 'today';
+  await self.registration.showNotification(message.title || 'Family PC', {
+    body: message.body || 'Open Family PC on your home network.',
+    icon: '/icon-192.png', tag: message.tag || 'family-pc', data: {route}
+  });
+  if (Number.isSafeInteger(message.badge) && message.badge >= 0)
+    await self.navigator.setAppBadge?.(message.badge).catch(()=>{});
+})()));
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const route = event.notification.data?.route;
+  const path = '/#' + (['inbox','history','devices'].includes(route) ? route : 'today');
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    for (const client of windows) {
+      if (new URL(client.url).origin !== self.location.origin) continue;
+      await client.focus();
+      client.postMessage({action:'open',route:path.slice(2)});
+      return;
+    }
+    await self.clients.openWindow(path);
+  })());
+});

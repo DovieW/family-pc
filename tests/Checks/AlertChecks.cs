@@ -1,0 +1,98 @@
+using FamilyPC;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
+
+internal static class AlertChecks
+{
+    private sealed class TestProvider(ECDiffieHellman recipient,byte[] secret):HttpMessageHandler
+    {
+        internal List<PushNotice> Received {get;}=[];
+        internal HttpStatusCode Status {get;set;}=HttpStatusCode.Created;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            if(request.RequestUri?.Host!="web.push.apple.com" || request.Headers.Authorization?.Scheme!="vapid" ||
+                !request.Content!.Headers.ContentEncoding.Contains("aes128gcm"))throw new Exception("Expected a Web Push envelope.");
+            var bytes=await request.Content.ReadAsByteArrayAsync(token);
+            var sender=bytes[21..86];
+            using var peer=WebPush.Recipient(sender);
+            var shared=recipient.DeriveRawSecretAgreement(peer.PublicKey);
+            byte[] info=[.."WebPush: info\0"u8,..WebPush.Point(recipient.ExportParameters(false)),..sender];
+            var input=HKDF.DeriveKey(HashAlgorithmName.SHA256,shared,32,secret,info);
+            byte[] Derive(string kind,int count)=>HKDF.DeriveKey(HashAlgorithmName.SHA256,input,count,bytes[..16],
+                System.Text.Encoding.ASCII.GetBytes("Content-Encoding: "+kind+"\0"));
+            using var aes=new AesGcm(Derive("aes128gcm",16),16);
+            byte[] data=new byte[bytes.Length-102];
+            aes.Decrypt(Derive("nonce",12),bytes[86..^16],bytes[^16..],data);
+            if(data[^1]!=2)throw new Exception("Expected a final Web Push record.");
+            Received.Add(JsonSerializer.Deserialize<PushNotice>(data[..^1],Files.Json)!);
+            return new(Status);
+        }
+    }
+
+    public static async Task Run(string root,Action<bool,string> check,bool mutant)
+    {
+        var opts=new AlertOptions(QuietStart:"21:00",QuietEnd:"07:00");
+        opts.Validate();
+        check(opts.Quiet(new(21,0)) && opts.Quiet(new(6,59)) && !opts.Quiet(new(7,0)) && !opts.Quiet(new(20,59)),
+            "quiet hours cross midnight with an exclusive end");
+        var start=DateTimeOffset.Parse("2026-12-21T12:00:00Z");
+        var sample=new FamilyEvent(25,"mia","requested","site","learn.example",start,"private note");
+        check(opts.Notice(sample,"Mia",2,start) is {Body:"Mia · Website · learn.example",Route:"inbox",Badge:2},
+            "detailed push includes a domain, never the parent note");
+        check(!opts.Notice(sample with{Target="https://learn.example/path?lesson=4"},"Mia",0,start)!.Body.Contains("path") &&
+            !(opts with{Detailed=false}).Notice(sample,"Mia",2,start)!.Body.Contains("Mia") &&
+            (opts with{Requests=false}).Notice(sample,"Mia",0,start)==null &&
+            opts.Notice(sample,"Mia",0,start.AddHours(13))==null,"no URLs, opted-out details, disabled categories or old alerts");
+        if(mutant)return;
+        var files=new Files(Directory.CreateDirectory(Path.Combine(root,"alerts")).FullName);
+        Demo.Create(files);
+        var device=files.LoadDevice();
+        var vault=new LocalVault(Directory.CreateDirectory(files.PathOf("private")).FullName,new EphemeralDataProtectionProvider());
+        using var signing=WebPush.Open(files,vault);
+        using var same=WebPush.Open(files,vault);
+        check(WebPush.Point(same.ExportParameters(false)).SequenceEqual(WebPush.Point(signing.ExportParameters(false))),
+            "Web Push public identity survives a worker restart");
+        var phones=new Pairings(files,TimeProvider.System);
+        var phone=phones.Find(phones.Redeem(phones.Issue()))!;
+        var broker=new Alerts(files,device,phones);
+        using var recipient=ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        byte[] secret=RandomNumberGenerator.GetBytes(16);
+        var address=new PushAddress("https://web.push.apple.com/example-subscription",
+            WebEncoders.Base64UrlEncode(WebPush.Point(recipient.ExportParameters(false))),WebEncoders.Base64UrlEncode(secret));
+        bool rejected=false;
+        try{(address with{Endpoint="https://server.example.org/location"}).Validate();}
+        catch(InvalidDataException){rejected=true;}
+        check(rejected,"push delivery accepts only supported providers");
+        var receiver=new TestProvider(recipient,secret);
+        using var http=new HttpClient(receiver);
+        Task Tick(int offset)=>broker.Tick(signing,http,start.AddSeconds(offset),CancellationToken.None);
+        broker.Save(phone.Id,new(address,opts),start);
+        await Tick(0);
+        check(receiver.Received.Count==0,"no old activity on subscribe");
+        files.History.Event("mia","requested","site","lesson.example",start,"private");
+        receiver.Status=HttpStatusCode.ServiceUnavailable;
+        await Tick(1);
+        receiver.Status=HttpStatusCode.Created;
+        await Tick(10);
+        check(receiver.Received.Count==1,"retry held until backoff expires");
+        broker=new Alerts(files,device,phones);
+        await Tick(16);
+        await Tick(17);
+        check(receiver.Received.Count==2 && receiver.Received.Last().Body=="Mia · Website · lesson.example",
+            "simulated push recipient confirms delivery after restart and no duplicate once acknowledged");
+        broker.Test(phone.Id);
+        receiver.Status=HttpStatusCode.Gone;
+        await Tick(19);
+        files.History.Event("mia","requested","time","",start.AddSeconds(20));
+        await Tick(21);
+        check(receiver.Received.Count==3,"expired subscriptions stop");
+        broker.Save(phone.Id,new(address,opts),start.AddSeconds(22));
+        phones.Revoke(phone.Id);
+        files.History.Event("mia","requested","time","",start.AddSeconds(23));
+        await Tick(24);
+        check(receiver.Received.Count==3,"revoked phone never receives another alert");
+    }
+}

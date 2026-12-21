@@ -40,7 +40,15 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
             catch (Exception e) { log.LogError(e, "Invalid policy. Keeping last known rules."); }
             if (now >= nextHealth || lastChecks != policy.Checks)
             {
-                usage = usage with { Health = Health.Inspect(files, policy.Checks) };
+                var health=Health.Inspect(files,policy.Checks);
+                foreach(var (key,status) in health)
+                {
+                    bool issue=status.StartsWith("Check ·",StringComparison.Ordinal);
+                    bool previous=usage.Health?.GetValueOrDefault(key)?.StartsWith("Check ·",StringComparison.Ordinal)==true;
+                    if(issue!=previous)
+                        files.History.Event("",issue?"alert":"recovered","computer",key,now);
+                }
+                usage = usage with { Health = health };
                 nextHealth = now.AddMinutes(1);
                 lastChecks = policy.Checks;
             }

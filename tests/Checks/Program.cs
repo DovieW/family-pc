@@ -193,6 +193,7 @@ try
     BrowserActivityChecks.Run(dir.FullName,Check);
     RecoveryChecks.Run(Check);
     AccessChecks.Run(Check);
+    await AlertChecks.Run(dir.FullName,Check,mutant);
     if(!mutant)RecoveryStorageChecks.Run(dir.FullName,Check);
     await ChromeChecks.Run(dir.FullName,Check);
     ReadOnlyHistory.Run(dir.FullName,Check);

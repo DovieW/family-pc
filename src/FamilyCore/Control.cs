@@ -51,6 +51,7 @@ public sealed class Pairings(Files files, TimeProvider clock)
         if (key?.Length != 64) return null;
         lock (gate) return Devices().FirstOrDefault(p => p.Hash == Hash(key));
     }
+    public Phone[] Active(){lock(gate)return Devices().ToArray();}
     public object List(string current)
     {
         lock (gate) return Devices().Select(p => new { p.Id, p.Paired, p.Expires, current = p.Id == current }).ToArray();

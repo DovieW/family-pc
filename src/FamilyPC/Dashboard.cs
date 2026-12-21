@@ -10,6 +10,8 @@ public static class Dashboard
     public static WebApplication Create(Device device, Files files, IPAddress address, int port, bool demo)
     {
         var phones = new Pairings(files, TimeProvider.System);
+        var alerts=new Alerts(files,device,phones,demo);
+        static string Current(HttpContext ctx)=>(string?)ctx.Items["phone"]??"";
         var control = new Control(device, files, demo ? new DemoTime() : TimeProvider.System, demo);
         var live = LiveView.Create(device, files, demo);
 
@@ -107,6 +109,7 @@ public static class Dashboard
             Guard.That(device.Children.Any(c=>c.Id==id),"Unknown child.");
             return files.History.Report(id,query.From,query.To,query.Before,query.Search);
         });
+        app.MapGet("/api/health-events",(long? before)=>files.History.Timeline("",device.Zone(),before:before));
         app.MapGet("/api/events/{id}", (string id, DateOnly? from,DateOnly? to,long? before,string? search,bool? requests) =>
         {
             Guard.That(device.Children.Any(c=>c.Id==id),"Unknown child.");
@@ -130,10 +133,22 @@ public static class Dashboard
             });
             return Results.NoContent();
         }).RequireRateLimiting("pair");
+        app.MapGet("/api/alerts",(HttpContext ctx)=>alerts.Status(Current(ctx)));
+        app.MapPost("/api/alerts",(AlertChoice input,HttpContext ctx)=>
+        {
+            alerts.Save(Current(ctx),input,DateTimeOffset.UtcNow);
+            return alerts.Status(Current(ctx));
+        });
+        app.MapPost("/api/alerts/test",(HttpContext ctx)=>
+        {
+            alerts.Test(Current(ctx));
+            return Results.NoContent();
+        });
         app.MapGet("/api/phones", (HttpContext ctx) => phones.List((string?)ctx.Items["phone"] ?? ""));
         app.MapPost("/api/phones/{id}/revoke", (string id, HttpContext ctx) =>
         {
             phones.Revoke(id);
+            alerts.Remove(id);
             live.Stop(id);
             if (id == (string?)ctx.Items["phone"]) ctx.Response.Cookies.Delete(CookieName, new CookieOptions { Secure = true, Path = "/" });
             return Results.NoContent();
