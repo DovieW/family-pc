@@ -120,6 +120,42 @@ public static class BudgetEngine
         return new(pool.Id,pool.Name,pool.Mode,used,Math.Max(0,Math.Min(pool.Minutes*60-used,reserved+flexible)),reserved,flexible);
     }
 
+    // During personal charging several siblings can drain the same pool at once.
+    // For a cap, each spends their own reservation before flexible time. For an
+    // extra pool, each first spends their own daily allowance. Match Allocate.
+    static int SharedDuration(Policy policy,Evaluation[] participants,string? app,string? host,int seconds)
+    {
+        bool Spends(Evaluation e)
+        {
+            if(e.View.Pool==null || e.View.Pool.Mode=="extra" && !e.Current.Rule.Controls.DailyLimit)return false;
+            var category=e.Current.Plan.Categories.FirstOrDefault(c=>c.Id==e.View.Category);
+            return !e.Current.Exempt(category,app??"",host);
+        }
+        foreach(var payers in participants.Where(Spends).GroupBy(e=>e.View.Pool!.Id))
+        {
+            if(payers.Count()<2)continue;
+            var pool=payers.First().View.Pool!;
+            var delays=payers.Select(e=>pool.Mode=="cap"?e.View.Pool!.Reserved:e.View.Personal).ToArray();
+            // Reallocating reservations during a day cannot refund earlier usage.
+            if(pool.Mode=="cap")
+            {
+                int unspent=policy.Plan.Pools.Single(p=>p.Id==pool.Id).Minutes*60-pool.Used;
+                seconds=Math.Min(seconds,Math.Max(0,unspent)/delays.Length);
+            }
+            int lower=0,upper=seconds;
+            while(lower<upper)
+            {
+                int trial=lower+(upper-lower+1)/2;
+                int needed=0;
+                foreach(int delay in delays)needed+=Math.Max(0,trial-delay);
+                if(needed<=pool.Flexible)lower=trial;
+                else upper=trial-1;
+            }
+            seconds=lower;
+        }
+        return seconds;
+    }
+
     public static Evaluation Evaluate(Policy policy,string id,DateTimeOffset now,TimeZoneInfo zone,DayLedger ledger,
         Func<string,ActivityTotals> totals,string? app=null,string? host=null,bool transitions=true)
     {
@@ -144,16 +180,17 @@ public static class BudgetEngine
             var r=e.Current.Rule;
             if(r.Controls.Hours && !r.Has("hours","",now) &&
                 r.Day(ledger.Day).Windows.FirstOrDefault(w=>w.Includes(local.Hour*60+local.Minute)) is {} window)
-                seconds=Math.Min(seconds,TimeWindow.Minute(window.End,true)*60-(int)local.TimeOfDay.TotalSeconds);
+                seconds=Math.Min(seconds,window.SecondsToClose(now,zone));
             return seconds;
         }
         int left=Math.Min((int)Math.Ceiling((joint.Until-now).TotalSeconds),all.Min(Available));
+        if(joint.Personal && denied==null)left=SharedDuration(policy,all,app,host,left);
         var restricted=all.SelectMany(x=>x.BlockedApps).Distinct().ToArray();
         var effective=Intersect(all.Select(x=>x.Effective).ToArray(),restricted,now);
-        if(denied!=null)
+        if(denied!=null || left==0)
             return me with {Effective=effective,BlockedApps=restricted,EndJoint=true,
-                Decision=me.Decision with {Reason=denied.Decision.Reason,Remaining=0},
-                View=me.View with {Allowed=false,Explanation="Together ended. "+denied.View.Explanation}};
+                Decision=me.Decision with {Reason=denied?.Decision.Reason??"limit",Remaining=0},
+                View=me.View with {Allowed=false,Explanation="Together ended. "+(denied?.View.Explanation??"Shared time used up.")}};
         int? guestRemaining=all.Skip(1).Select(e=>e.View.Categories.FirstOrDefault(c=>c.Id==e.View.Category)?.Remaining).Min();
         bool allowed=all.All(x=>x.View.Allowed);
         var why=allowed?"Together · "+(joint.Personal?"personal allowances":"joint allowance"):

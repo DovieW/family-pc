@@ -233,6 +233,7 @@ try
     CalendarChecks.Run(dir.FullName,Check);
     FamilyChecks.Run(dir.FullName,Check);
     FamilyBoundaryChecks.Run(dir.FullName,Check);
+    FamilyTimingChecks.Run(dir.FullName,Check);
     EdgeChecks.Run(dir.FullName,Check);
     BrowserActivityChecks.Run(dir.FullName,Check);
     BrowserBudgetChecks.Run(dir.FullName,Check);

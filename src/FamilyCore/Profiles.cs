@@ -146,15 +146,7 @@ public record ChildPlan(Features Features,Profile[] Profiles,Assignment[] Schedu
         if(manual?.Until>now)candidates.Add(manual.Until);
         var today=DateOnly.FromDateTime(local);
         var anchor=manual?.Until>now?DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(manual.Until,zone).DateTime):today;
-        void Add(DateOnly date,int minutes)
-        {
-            if(date==DateOnly.MaxValue && minutes==1440)return;
-            var value=date.ToDateTime(TimeOnly.MinValue).AddMinutes(minutes);
-            while(zone.IsInvalidTime(value))value=value.AddMinutes(1);
-            if(zone.IsAmbiguousTime(value))
-                foreach(var offset in zone.GetAmbiguousTimeOffsets(value))candidates.Add(new(value,offset));
-            else candidates.Add(TimeZoneInfo.ConvertTimeToUtc(value,zone));
-        }
+        void Add(DateOnly date,int minutes)=>TimeWindow.Boundaries(candidates,date,minutes,zone);
         foreach(var w in Schedule)
         {
             if(w.Vacation?!Features.Vacation:!Features.Schedule)continue;

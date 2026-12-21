@@ -13,6 +13,55 @@ public sealed record TimeWindow(string Start, string End)
         return time.Hour * 60 + time.Minute;
     }
     public bool Includes(int minute) => minute >= Minute(Start) && minute < Minute(End,true);
+
+    // A repeated clock hour can cross a boundary twice and can also leave
+    // a window at the instant the wall clock moves back. Include all three.
+    internal static void Boundaries(SortedSet<DateTimeOffset> output,DateOnly day,int minute,TimeZoneInfo zone)
+    {
+        if(day==DateOnly.MaxValue && minute==1440)return;
+        var local=day.ToDateTime(TimeOnly.MinValue).AddMinutes(minute);
+        while(zone.IsInvalidTime(local))local=local.AddMinutes(1);
+        if(!zone.IsAmbiguousTime(local))
+        {
+            output.Add(TimeZoneInfo.ConvertTimeToUtc(local,zone));
+            return;
+        }
+        var offsets=zone.GetAmbiguousTimeOffsets(local);
+        var early=new DateTimeOffset(local,offsets.Max());
+        var late=new DateTimeOffset(local,offsets.Min());
+        output.Add(early);
+        output.Add(late);
+        long low=early.UtcTicks,high=late.UtcTicks;
+        while(high-low>1)
+        {
+            long mid=low+(high-low)/2;
+            if(zone.GetUtcOffset(new DateTimeOffset(mid,TimeSpan.Zero))==early.Offset)low=mid;
+            else high=mid;
+        }
+        output.Add(new DateTimeOffset(high,TimeSpan.Zero));
+    }
+
+    // Called for an open window. On most days no time-zone conversion is
+    // needed beyond checking the expected offset at its end.
+    public int SecondsToClose(DateTimeOffset now,TimeZoneInfo zone)
+    {
+        var local=TimeZoneInfo.ConvertTime(now,zone);
+        int end=Minute(End,true);
+        int seconds=end*60-(int)local.TimeOfDay.TotalSeconds;
+        if(!zone.SupportsDaylightSavingTime || zone.GetUtcOffset(now.AddSeconds(seconds))==local.Offset)return seconds;
+        var today=DateOnly.FromDateTime(local.Date);
+        var times=new SortedSet<DateTimeOffset>();
+        Boundaries(times,today,Minute(Start),zone);
+        Boundaries(times,today,end,zone);
+        foreach(var instant in times)
+        {
+            if(instant<=now)continue;
+            var then=TimeZoneInfo.ConvertTime(instant,zone);
+            if(then.Date!=local.Date || !Includes(then.Hour*60+then.Minute))
+                return (int)Math.Ceiling((instant-now).TotalSeconds);
+        }
+        return seconds;
+    }
 }
 
 // Sparse overrides make it possible to go back to weekday/weekend defaults.

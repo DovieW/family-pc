@@ -37,7 +37,7 @@ public sealed class Warnings
         if(settings.Hours && !rule.Has("hours","",now))
         {
             var window=rule.Day(today).Windows.FirstOrDefault(w=>w.Includes(local.Hour*60+local.Minute));
-            if(window!=null)Check("window-"+window.End,"Scheduled time",TimeWindow.Minute(window.End,true)*60-(int)local.TimeOfDay.TotalSeconds);
+            if(window!=null)Check("window-"+window.End,"Scheduled time",window.SecondsToClose(now,zone));
         }
         if(view.Next is {} next)Check("profile-"+next.At.UtcTicks,"Switch to "+next.Name,(int)Math.Ceiling((next.At-now).TotalSeconds));
         foreach(var key in warned.Keys.Where(k=>!due.ContainsKey(k) && !k.StartsWith("category-")).ToArray())warned.Remove(key);
