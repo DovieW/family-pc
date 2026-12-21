@@ -266,6 +266,8 @@ public record Resolved(ChildPlan Plan,Profile? Profile,string Source,Rule Rule)
             _=>Rule.Controls.CanAsk(kind)
         };
     }
+    public int CategoryMinutes(Category category)=>Profile?.Limits?.GetValueOrDefault(category.Id,category.Minutes)??category.Minutes;
+
     public Category? Classify(string app,string? host)
     {
         if(!Plan.Features.Budgets || !Rule.Controls.Activity)return null;

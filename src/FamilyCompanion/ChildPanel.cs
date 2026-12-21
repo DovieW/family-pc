@@ -197,7 +197,13 @@ internal sealed partial class ChildPanel : Form
 
     private void UseAccess()
     {
-        if (access.SelectedItem is not ChildRow item || !item.Key.Contains(':')) return;
+        if(access.SelectedItem is not ChildRow item)return;
+        if(item.Key=="reason")
+        {
+            MessageBox.Show(this,item.Detail,"Why access is limited",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            return;
+        }
+        if(!item.Key.Contains(':'))return;
         int index=Array.IndexOf(kinds,item.Glyph);
         if(index<0 || !choices[index].Enabled) { Feedback("This type of request is off.");return; }
         Choose(index,true);

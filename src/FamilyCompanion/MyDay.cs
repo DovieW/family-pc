@@ -118,9 +118,10 @@ internal sealed class MyDay : Form
         },true);
         askMinutes=Ui.Button("Ask for more",()=>
         {
-            if(budgets.SelectedItem is ChildRow item && current.Time.Categories.Any(c=>c.Id==item.Key))Ask("category",item.Key);
-            else Feedback("Choose a category first.");
+            if(SelectedBudget() is {Remaining:not null} selected)Ask("category",selected.Id);
+            else Feedback("Select a timed activity first.");
         },true);
+        budgets.SelectedIndexChanged+=(_,_)=>UpdateRequest();
         askTogether=Ui.Button("Ask to use together",()=>
         {
             var ids=siblings.CheckedIndices.Cast<int>().Select(i=>current.Siblings[i].Id).ToArray();
@@ -179,6 +180,12 @@ internal sealed class MyDay : Form
         UpdateView(model);
     }
 
+    private CategoryTime? SelectedBudget()=>budgets.SelectedItem is ChildRow row?
+        current.Time.Categories.FirstOrDefault(c=>c.Id==row.Key):null;
+    private void UpdateRequest()
+    {
+        askMinutes.Enabled=current.CanAsk.Contains("category") && SelectedBudget()?.Remaining!=null;
+    }
     private Letter? SelectedLetter()=>current.Messages.FirstOrDefault(l=>l.Id.ToString()==(messages.SelectedItem as ChildRow)?.Key);
     internal void Feedback(string message)
     {
@@ -202,16 +209,18 @@ internal sealed class MyDay : Form
         var rows=t.Categories.Select(c=>new ChildRow(c.Id,"time",c.Name,
             Ui.Minutes(c.Used)+" used"+(c.Exempt?" · Exempt from regular time":""),
             c.Remaining==null?"Unlimited":c.Minutes==0?"Blocked":Ui.Minutes(c.Remaining.Value)+" left",c.Remaining==0)).ToList();
-        if(t.Pool is {} pool)rows.Add(new("pool","time",pool.Name,Ui.Minutes(pool.Reserved)+" reserved · "+Ui.Minutes(pool.Flexible)+" flexible",
+        if(t.Pool is {} pool)rows.Add(new("group:pool","time",pool.Name,Ui.Minutes(pool.Reserved)+" reserved · "+Ui.Minutes(pool.Flexible)+" flexible",
             Ui.Minutes(pool.Remaining)+" left"));
-        if(t.Together is {} joint)rows.Add(new("joint","message",joint.Name,"Time to use together",Ui.Minutes(joint.Remaining)+" left"));
+        if(t.Together is {} joint)rows.Add(new("group:joint","message",joint.Name,"Time to use together",Ui.Minutes(joint.Remaining)+" left"));
         if(rows.Count==0)rows.Add(new("empty","time","Regular time","Check My Time for today’s hours.",""));
         budgets.ShowRows(rows);
+        if(budgets.SelectedIndex<0 && model.CanAsk.Contains("category"))
+            budgets.SelectedIndex=Array.FindIndex(t.Categories,c=>c.Remaining!=null);
         askProfile.Enabled=model.CanAsk.Contains("profile") && profiles.Items.Count>0;
         askTogether.Visible=model.Features.AskTogether;
         askTogether.Enabled=model.CanAsk.Contains("together") && siblings.Items.Count>0;
         askMinutes.Visible=model.Features.AskCategory && model.Features.Budgets;
-        askMinutes.Enabled=model.CanAsk.Contains("category") && t.Categories.Length!=0;
+        UpdateRequest();
         messages.ShowRows(model.Messages.Length==0?[new("empty","message","No messages yet","New notes will appear here.","")]:
             model.Messages.Select(m=>new ChildRow(m.Id.ToString(),"message",m.Author,m.Body,m.Read==null?"New":"Read")));
         wishlist.ShowRows(model.Wishlist.Length==0?[new("empty","app","My wish list","Save a new idea below.","")]:

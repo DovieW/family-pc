@@ -77,6 +77,12 @@ internal static class ViewsChecks
                 capture(day,"my-day-"+n);
             }
             day.SelectPage(0);
+            var choices=Find<ChildList>(day).Single(l=>l.AccessibleName=="My time budgets");
+            choices.SelectedIndex=0;
+            Expect(!Find<Button>(day).Single(b=>b.Text=="Ask for more").Enabled,"no child request for unlimited activities");
+            choices.SelectedIndex=1;
+            Hit(day,"Ask for more");
+            Expect(sent=="category","native category request");
             Hit(day,"Ask to switch");
             Expect(sent=="profile","native profile request");
             day.SelectPage(1);

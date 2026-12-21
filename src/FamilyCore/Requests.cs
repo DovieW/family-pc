@@ -177,7 +177,7 @@ public sealed partial class History
         {
             "time" or "usb" => "",
             "profile" when resolved?.Plan.Profiles.Any(p=>p.Id==input)==true=>input!,
-            "category" when resolved?.Plan.Categories.Any(c=>c.Id==input)==true=>input!,
+            "category" when resolved?.Plan.Categories.Any(c=>c.Id==input && resolved.CategoryMinutes(c)>=0)==true=>input!,
             "together"=>Together(),
             "app" or "internet" => Guard.App(input ?? ""),
             "site" => Guard.Domain(input ?? ""),

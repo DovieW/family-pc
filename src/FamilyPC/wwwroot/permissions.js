@@ -45,6 +45,9 @@ export function permissions(ui) {
     if(yes&&wish.kind==='together')form.append(el('label','','Charge to',cost));
     if(yes && wish.kind!=='install')form.append(...extra.nodes);
     if(yes && wish.kind==='install')form.append(info('An adult still needs to review and run the installer on the PC.'));
+    if(yes && wish.kind==='category')form.append(info('Only this activity gains time today. Other limits still apply.'));
+    if(yes && wish.kind==='together')form.append(info('Everyone’s restrictions apply. The group session ends when the PC locks or time runs out.'));
+    if(yes && wish.kind==='profile')form.append(info('The schedule resumes automatically when this temporary profile ends.'));
     if(yes && wish.kind==='internet')form.append(info('Only locally reviewed executables can use this permission.'));
     if(yes && wish.kind==='app')form.append(info('This lifts the program limit. Internet access is separate.'));
     const note=field('Reply to '+person.name+' (optional)','note','text','',{maxLength:200,required:false,placeholder:'A short message'});

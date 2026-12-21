@@ -126,6 +126,9 @@ body,nav {
 h1,h2,h3 { text-wrap:balance }
 p { text-wrap:pretty }
 #title { font-size:1.28rem; overflow-wrap:anywhere }
+/* A programmatically focused, non-interactive title names the sheet for
+   screen readers. Keep visible keyboard focus on every interactive control. */
+#title[tabindex="-1"]:focus { outline:none }
 #closeDialog { flex:none }
 .welcome { max-width:25rem; margin:1.5rem auto }
 .welcome img { display:block; background:var(--deep); margin:0 auto 1.5rem; border-radius:2rem; width:100%; object-fit:contain }

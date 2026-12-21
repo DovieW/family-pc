@@ -162,8 +162,11 @@ public sealed partial class Control
                 }
                 break;
             case "credit":
-                Guard.That(child.Features.Budgets && child.Categories.Any(c=>c.Id==key) && input.Minutes is >=1 and <=1440,
-                    "Choose a category and 1–1,440 extra minutes.");
+                Guard.That(child.Features.Budgets && policy.Rules[id].Controls.Activity && child.Categories.Any(c=>c.Id==key) &&
+                    input.Minutes is >=1 and <=1440,"Choose an active category and 1–1,440 extra minutes.");
+                var credited=child.Categories.Single(c=>c.Id==key);
+                Guard.That(credited.Minutes>=0 || child.Features.Profiles && child.Profiles.Any(p=>p.Limits?.TryGetValue(key,out int cap)==true && cap>=0),
+                    "This activity is already unlimited in every enabled profile.");
                 if(!live.Extra.TryGetValue(id,out var credit) || credit.Date!=date)live.Extra[id]=credit=new(date,[]);
                 credit.Minutes[key]=Math.Min(1440,credit.Minutes.GetValueOrDefault(key)+input.Minutes!.Value);
                 break;

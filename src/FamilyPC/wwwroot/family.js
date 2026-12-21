@@ -242,7 +242,7 @@ export function familyTools(ui) {
     for(const item of p.categories){
       const c=t.categories.find(v=>v.id===item.id);
       items.push(el('section','card',c?bar(c):heading(item.name),info([...item.apps,...item.sites].join(', ')||'No assigned activities'),
-        el('div','actions',action('Edit',()=>category(item)),...(c?[action('Add minutes',()=>credit(item))]:[]))));
+        el('div','actions',action('Edit',()=>category(item)),...(c?.remaining!=null?[action('Add minutes',()=>credit(item))]:[]))));
     }
     show('Activity budgets',info('A single daily tally follows '+child().name+' across profiles. '+
       (p.features.budgets?'Individual app and website limits still apply.':'Category budgets are off.')),
@@ -251,7 +251,7 @@ export function familyTools(ui) {
   function credit(item) {
     const minutes=number(15,{min:1});
     show(item.name,form('Add time',()=>update({action:'credit',key:item.id,minutes:+minutes.value},'Category time added'),
-      label('Extra minutes today',minutes),info('Does not extend regular time or opening hours.')));
+      label('Extra minutes today',minutes),info('Regular time, hours, app limits and website blocks still apply.')));
   }
   function category(item,app,site) {
     const p=plan();
@@ -400,7 +400,11 @@ export function familyTools(ui) {
         else if(input.site)result.append(action('Website access',()=>ui.site(input.site)));
         else if(input.app)result.append(action('Program access',()=>ui.appLimit(input.app)));
         const category=p.categories.find(v=>v.id===res.view.category);
-        if(category)result.append(action('Add '+category.name+' time',()=>credit(category)),action('Edit category',()=>categoryEditor(category)));
+        if(category){
+          if(res.view.categories.find(c=>c.id===category.id)?.remaining===0)
+            result.append(action('Add '+category.name+' time',()=>credit(category)));
+          result.append(action('Edit category',()=>categoryEditor(category)));
+        }
         if(res.decision.reason==='limit')result.append(res.canAddTime?action('Add regular time',ui.extra):action('Review shared time',pools));
         if(res.decision.reason==='schedule')result.append(action('Allow outside hours',ui.hours));
       }

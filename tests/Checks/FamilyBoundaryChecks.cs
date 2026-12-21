@@ -93,6 +93,7 @@ internal static class FamilyBoundaryChecks
         var grant=policy with {Rules=new(policy.Rules){["mia"]=policy.Rules["mia"].Permit("site","games.example",now.AddHours(1),now)}};
         check(!Send(grant,new("status")).Approved.Contains("games.example"),
             "Chrome cannot replay a site grant over an exhausted category");
+        Reject(()=>Send(policy,new("category","school")),"cannot request more time for an unlimited category");
         var category=Send(policy,new("category","games",Explanation:"Group project"));
         check(category.Family is {Profile:"Homework",AskCategory:true} && category.Requests is
             [{Kind:"category",Target:"games",Label:"Games",Explanation:"Group project"}],"named Chrome category request and child explanation");

@@ -195,7 +195,7 @@ public static class BudgetEngine
         var credit=policy.Live?.Extra.GetValueOrDefault(id);
         var categories=active?state.Plan.Categories.Select(c=>
         {
-            int minutes=state.Profile?.Limits?.GetValueOrDefault(c.Id,c.Minutes)??c.Minutes;
+            int minutes=state.CategoryMinutes(c);
             if(minutes>=0 && credit?.Date==ledger.Day)minutes=Math.Min(1440,minutes+credit.Minutes.GetValueOrDefault(c.Id));
             return new CategoryTime(c.Id,c.Name,ledger.Get(id,"category",c.Id),minutes,f.Exemptions && c.Exempt);
         }).ToArray():[];

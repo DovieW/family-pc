@@ -79,6 +79,10 @@ internal sealed partial class FamilyDesk
         }));
         Category Selected()=>Child.Categories.Single(c=>c.Id==Pick(list));
         var more=new NumericUpDown{Minimum=1,Maximum=1440,Value=15,Width=80,AccessibleName="Extra category minutes"};
+        var credit=Act("Add minutes today",()=>Save(new(policy.Revision,"credit",Key:Selected().Id,Minutes:(int)more.Value)));
+        credit.Enabled=more.Enabled=false;
+        list.SelectedIndexChanged+=(_,_)=>credit.Enabled=more.Enabled=
+            time.Categories.Any(c=>c.Id==Ui.Selected(list) && c.Remaining!=null);
         list.DoubleClick+=(_,_)=>Safe(()=>Open(EditCategory(Selected())));
         return Ui.Stack(1,Ui.Text(On.Budgets?"Time follows the child across profiles.":"Category budgets are off. Enable them in Features."),
             list,Ui.Row(Act("New category",()=>Open(EditCategory()),true),Act("Edit",()=>Open(EditCategory(Selected()))),
@@ -88,7 +92,7 @@ internal sealed partial class FamilyDesk
                     if(!Confirm("Delete "+item.Name+" and its profile limits?"))return;
                     var profiles=Child.Profiles.Select(p=>p with {Limits=p.Limits?.Where(k=>k.Key!=item.Id).ToDictionary()}).ToArray();
                     SaveChild(Child with {Profiles=profiles,Categories=Child.Categories.Where(c=>c!=item).ToArray()});
-                }),more,Act("Add minutes today",()=>Save(new(policy.Revision,"credit",Key:Selected().Id,Minutes:(int)more.Value)))));
+                }),more,credit));
     }
     internal FamilySheet EditCategory(Category? c=null)
     {
