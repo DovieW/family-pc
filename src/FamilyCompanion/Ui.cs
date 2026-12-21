@@ -88,6 +88,11 @@ internal static class Ui
         int minutes=(int)Math.Ceiling(seconds/60d);
         return minutes>=60 ? $"{minutes/60}h {minutes%60:00}m" : $"{minutes} min";
     }
+    internal static string When(DateTimeOffset at)
+    {
+        var local=at.LocalDateTime;
+        return local.ToString(local.Date==DateTime.Today?"t":"g");
+    }
     internal static string AppName(string app) => app switch
     {
         "msedge"=>"Microsoft Edge", "chrome"=>"Google Chrome", "mspaint"=>"Paint", "winword"=>"Word",

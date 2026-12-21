@@ -386,9 +386,9 @@ internal sealed partial class ChildPanel : Form
                 "site"=>grant.Target,"app"=>Ui.AppName(grant.Target),"internet"=>"Internet · "+Ui.AppName(grant.Target),
                 "hours"=>"Outside hours","chromeRecovery"=>"Chrome recovery",_=>"Dashboard recovery"
             };
-            rows.Add(new(grant.Kind+":"+grant.Target,grant.Kind,permission,"Until "+grant.Until.LocalDateTime.ToString("t"),Left(grant.Until)));
+            rows.Add(new(grant.Kind+":"+grant.Target,grant.Kind,permission,"Until "+Ui.When(grant.Until),Left(grant.Until)));
         }
-        if(view.StorageUntil>now)rows.Add(new("usb","usb","USB access","Until "+view.StorageUntil.Value.LocalDateTime.ToString("t"),Left(view.StorageUntil.Value)));
+        if(view.StorageUntil>now)rows.Add(new("usb","usb","USB access","Until "+Ui.When(view.StorageUntil.Value),Left(view.StorageUntil.Value)));
         if(options.InternetControl)
         {
             rows.Add(new("network","internet","Internet access","Only approved programs can go online","Limited"));

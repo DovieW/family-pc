@@ -108,10 +108,18 @@ internal static class ViewsChecks
         var detail=control.Detail("mia");
         var model=new MyFamily(detail.Time,plan.Features,plan.Profiles.Select(p=>new Choice(p.Id,p.Name)).ToArray(),
             [new("noah","Noah")],detail.Letters,detail.Wishes,ChildPlan.Requests);
+        var later=new DateTimeOffset(DateTime.Today.AddDays(21).AddHours(14));
+        var nextDate=later.LocalDateTime.ToString("d");
+        var afterTrip=model with {Time=model.Time with {Next=new(later,"Homework")}};
+        Expect(Ui.When(later).Contains(nextDate),"a grant ending another day shows its date");
         string? sent=null;
         using(var day=new MyDay(model,(kind,value,why)=>sent=kind))
         {
             Show(day);
+            day.UpdateView(afterTrip);
+            Expect(Find<TimeBanner>(day).Any(b=>b.AccessibleName?.Contains(nextDate)==true),
+                "My day shows the date of the next profile after vacation");
+            day.UpdateView(model);
             for(int n=0;n<4;n++)
             {
                 day.SelectPage(n);
@@ -151,10 +159,20 @@ internal static class ViewsChecks
         using(var panel=new ChildPanel())
         {
             Show(panel);
-            panel.Display(new ChildView("Mia",false,"available",4080,"07:00","19:30","approved",["typing.com"],[],
-                [],true,[],files.History.Requests("mia"),90,Family:model));
+            var childView=new ChildView("Mia",false,"available",4080,"07:00","19:30","approved",["typing.com"],[],
+                [],true,[],files.History.Requests("mia"),90,Family:model);
+            panel.Display(childView);
             Application.DoEvents();
             capture(panel,"child-family");
+            panel.Width=panel.MinimumSize.Width;
+            var longNames=afterTrip.Time with {Profile=new string('A',40),Next=new(later,new string('B',40))};
+            panel.Display(childView with {Family=afterTrip with {Time=longNames}});
+            Application.DoEvents();
+            var next=Find<Label>(panel).Single(l=>l.Text.Contains("Next is"));
+            Expect(next.Visible && next.Text.Contains(nextDate) && next.AutoEllipsis &&
+                next.Width>100 && next.Parent!.ClientRectangle.Contains(next.Bounds),
+                "long profile names stay within the child toolbar with the future date available");
+            Console.WriteLine("PASS child profile dates and compact toolbar");
         }
         using var answer=new PermissionEditor("Mia",1,new Wish("req","together","Noah",DateTimeOffset.Now,DateTimeOffset.Now,0,"pending",Explanation:"Movie night"));
         Show(answer);

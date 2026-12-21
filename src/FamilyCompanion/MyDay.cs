@@ -17,7 +17,15 @@ internal sealed partial class ChildPanel
 
     private void FamilyBar()
     {
-        var row=Ui.Row(myDay,handoff,upcoming);
+        var row=Grid(3,0);
+        row.ColumnStyles[0].SizeType=row.ColumnStyles[1].SizeType=SizeType.AutoSize;
+        upcoming.AutoSize=false;
+        upcoming.AutoEllipsis=true;
+        upcoming.Dock=DockStyle.Fill;
+        upcoming.TextAlign=ContentAlignment.MiddleLeft;
+        row.Controls.Add(myDay,0,0);
+        row.Controls.Add(handoff,1,0);
+        row.Controls.Add(upcoming,2,0);
         familyBar.Controls.Add(row);
         myDay.Click+=(_,_)=>OpenDay();
         handoff.Click+=(_,_)=>
@@ -67,7 +75,7 @@ internal sealed partial class ChildPanel
             }
             var count=next!.Messages.Count(m=>m.Read==null);
             myDay.Text=count==0?"My day":"My day · "+count+" new";
-            upcoming.Text=next.Time.Profile+(next.Time.Next!=null?"    ·    Next is "+next.Time.Next.Name+" at "+next.Time.Next.At.LocalDateTime.ToString("t"):"");
+            upcoming.Text=next.Time.Profile+(next.Time.Next is {} change?"    ·    Next is "+MyDay.Describe(change):"");
             dayBoard?.UpdateView(next);
         }
         if(old?.CanAsk.SequenceEqual(next?.CanAsk??[])!=true && (old!=null||next!=null))SetOptions(options);
@@ -86,6 +94,12 @@ internal sealed partial class ChildPanel
 
 internal sealed class MyDay : Form
 {
+    internal static string Describe(Transition change)
+    {
+        var local=change.At.LocalDateTime;
+        var date=local.Date==DateTime.Today?"":" on "+local.ToString("d");
+        return change.Name+date+" at "+local.ToString("t");
+    }
     private readonly TimeBanner banner=new(){MinimumSize=new(140,138)};
     private readonly Sections tabs=new();
     private readonly ChildList budgets=new("My time budgets"),messages=new("Messages"),wishlist=new("Wish list");
@@ -206,7 +220,7 @@ internal sealed class MyDay : Form
         {Close();return;}
         current=model;
         var t=model.Time;
-        var next=t.Next==null?"Your current profile":"Next · "+t.Next.Name+" at "+t.Next.At.LocalDateTime.ToString("t");
+        var next=t.Next==null?"Your current profile":"Next · "+Describe(t.Next);
         var watching=t.Group;
         if(watching!=null)next=Ui.Minutes(watching.Remaining)+" left together · "+
             (watching.Personal?"Each person’s time":"Joint allowance");
