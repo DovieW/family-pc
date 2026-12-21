@@ -38,6 +38,15 @@ internal static class BrowserChecks
                 "preview creates no browser policies");
             using var chrome = child.CreateSubKey(browsers[0]);
             chrome.SetValue("ExtensionSettings","fixture");
+            check(ChromePrivacy.Guest(child,false,true)==ChromePrivacy.Action.Ignore && chrome.GetValue("BrowserGuestModeEnabled")==null,
+                "preview leaves Guest alone");
+            check(ChromePrivacy.Guest(child,true,true)==ChromePrivacy.Action.Apply && chrome.GetValue("BrowserGuestModeEnabled") is 0,
+                "Guest disabled for this child");
+            chrome.SetValue("BrowserGuestModeEnabled",1);
+            check(ChromePrivacy.Guest(child,true,false)==ChromePrivacy.Action.Ignore && chrome.GetValue("BrowserGuestModeEnabled") is 1 &&
+                chrome.GetValue("FamilyPCManagedGuest")==null,"preserve another administrator Guest change");
+            check(ChromePrivacy.Guest(child,true,true)==ChromePrivacy.Action.Conflict,"Guest policy drift needs review");
+            chrome.DeleteValue("BrowserGuestModeEnabled");
             using var external = sandbox.CreateSubKey("External");
             using var existing = external.CreateSubKey(browsers[1]+@"\URLAllowlist");
             existing.SetValue("1","https://existing.example");

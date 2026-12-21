@@ -1,7 +1,8 @@
 # Shared by the administrator command and isolated registry fixtures.
 function Set-FamilyPCChromeHost {
     param([Microsoft.Win32.RegistryKey]$Hive, [string]$Sid, [string]$Release,
-          [string]$ExtensionId, [ValidateSet('Manual','Recommended','Required','Remove')][string]$Mode)
+          [string]$ExtensionId, [ValidateSet('Manual','Recommended','Required','Remove')][string]$Mode,
+          [string]$UpdateUrl,[switch]$EnterpriseManaged)
     if ($Sid -cnotmatch '\AS-1-5-21-(?:[0-9]{1,10}-){3}[0-9]{1,10}\z') { throw 'Invalid child SID.' }
     $folder = Join-Path $program 'chrome'
     $file = Join-Path $folder "$Sid.json"
@@ -34,6 +35,11 @@ function Set-FamilyPCChromeHost {
         }
 
         if ($ExtensionId -cnotmatch '\A[a-p]{32}\z') { throw 'Check the Chrome extension ID.' }
+        if ($UpdateUrl -and (-not $EnterpriseManaged -or $Mode -ne 'Required' -or
+            $UpdateUrl -cnotmatch '\Ahttps://[a-z0-9.-]+\.[a-z]{2,}/family-pc/updates\.xml\z' -or
+            -not [Uri]::IsWellFormedUriString($UpdateUrl,'Absolute'))) {
+            throw 'Self-hosted updates need Required, confirmed enterprise management and a family-pc HTTPS feed.'
+        }
         Confirm-FamilyPCRelease $Release
         $exe = Join-Path $Release 'FamilyPC.exe'
         if (-not [IO.File]::Exists($exe)) { throw 'Family PC executable missing.' }
@@ -64,13 +70,17 @@ function Set-FamilyPCChromeHost {
             [IO.File]::Delete($receipt)
             return
         }
-        # Only use Chrome's official store endpoint. Leave toolbar visibility
+        # Use a reviewed enterprise feed or the official store. Leave toolbar visibility
         # and the Extensions menu to Chrome and the person using this profile.
         $install = if ($Mode -eq 'Required') { 'force_installed' } else { 'normal_installed' }
         $rules = @{}
         $rules[$ExtensionId] = [ordered]@{
             installation_mode=$install
             update_url='https://clients2.google.com/service/update2/crx'
+        }
+        if ($UpdateUrl) {
+            $rules[$ExtensionId]['update_url']=$UpdateUrl
+            $rules[$ExtensionId]['override_update_url']=$true
         }
         $json = $rules | ConvertTo-Json -Compress -Depth 5
         if (-not $policy) { $policy = $Hive.CreateSubKey($policyPath) }

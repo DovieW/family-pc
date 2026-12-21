@@ -15,6 +15,13 @@ foreach ($child in $device.children) {
         $path = "$hive\Software\Policies\$browser"
         if ($browser -eq 'Google\Chrome' -and (Test-Path -LiteralPath $path)) {
             $values = Get-ItemProperty -LiteralPath $path
+            if ($values.FamilyPCManagedGuest -eq 1 -and
+                $PSCmdlet.ShouldProcess("Chrome for $($child.name)", 'Remove Family PC Guest restriction')) {
+                if ($values.BrowserGuestModeEnabled -is [int] -and $values.BrowserGuestModeEnabled -eq 0) {
+                    Remove-ItemProperty -LiteralPath $path -Name BrowserGuestModeEnabled
+                }
+                Remove-ItemProperty -LiteralPath $path -Name FamilyPCManagedGuest
+            }
             if ($values.FamilyPCManagedIncognito -eq 1 -and
                 $PSCmdlet.ShouldProcess("Chrome for $($child.name)", 'Remove Family PC Incognito restriction')) {
                 if ($values.IncognitoModeAvailability -is [int] -and $values.IncognitoModeAvailability -eq 1) {

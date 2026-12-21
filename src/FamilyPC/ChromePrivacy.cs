@@ -20,6 +20,30 @@ public static class ChromePrivacy
         return Action.Apply;
     }
 
+    [SupportedOSPlatform("windows")]
+    public static Action Guest(RegistryKey hive,bool enforce,bool enabled)
+    {
+        const string setting="BrowserGuestModeEnabled",receipt="FamilyPCManagedGuest";
+        using var current=hive.OpenSubKey(Path);
+        bool managed=current?.GetValue(receipt) is 1;
+        var value=current?.GetValue(setting);
+        if(!enforce)return managed?Action.Retained:Action.Ignore;
+        if(!enabled)
+        {
+            if(!managed)return Action.Ignore;
+            using var owned=hive.OpenSubKey(Path,true);
+            if(owned?.GetValue(setting) is 0)owned.DeleteValue(setting,false);
+            owned?.DeleteValue(receipt,false);
+            return Action.Ignore;
+        }
+        if(value is 0)return Action.Ignore;
+        if(value!=null)return Action.Conflict;
+        using var key=hive.CreateSubKey(Path);
+        key.SetValue(receipt,1,RegistryValueKind.DWord);
+        key.SetValue(setting,0,RegistryValueKind.DWord);
+        return Action.Apply;
+    }
+
     // The caller supplies only a loaded, enrolled child's hive.
     [SupportedOSPlatform("windows")]
     public static Action Sync(RegistryKey childHive, bool enforce, bool enabled = true)

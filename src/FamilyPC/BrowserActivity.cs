@@ -51,7 +51,11 @@ public sealed class BrowserActivity
             bool same=old!=null && previous!.Alive(now) && old.Page.Host==page.Host && old.Page.Url==page.Url &&
                 old.Blocked==signal.Blocked;
             sample=same ? old! with {Page=page} : new(Guid.NewGuid().ToString("N"),now,page,signal.Blocked);
-            if (!same || old!.Page!=page)db.Seen(child,sample,zone);
+            if (!same || old!.Page!=page)
+            {
+                db.Seen(child,sample,zone);
+                if(signal.Blocked)db.Event(child,"blocked","site",page.Host,now);
+            }
         }
         latest[child]=new(now,signal.Version,signal.Blocked?null:sample,focused && mode.Media && signal.Audible);
         return mode;

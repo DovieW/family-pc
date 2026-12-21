@@ -1,6 +1,6 @@
 # Only the test subtree and a disposable directory are modified.
 $ErrorActionPreference = 'Stop'
-foreach ($file in 'Chrome.ps1','Common.ps1','Set-ChromeExtension.ps1','Restore-Browsers.ps1','Inspect-PC.ps1') {
+foreach ($file in 'Application-Control.ps1','Policy.ps1','Chrome.ps1','Common.ps1','Set-ChromeExtension.ps1','Restore-Browsers.ps1','Inspect-PC.ps1') {
     $parseErrors = $null
     [void][Management.Automation.Language.Parser]::ParseFile(
         (Resolve-Path "$PSScriptRoot/../ops/$file").Path, [ref]$null, [ref]$parseErrors)
@@ -68,6 +68,12 @@ try {
     Invoke-Sample Required
     Invoke-Sample Required
     Assert-Setting force_installed
+    $feed='https://downloads.example.org/family-pc/updates.xml'
+    Assert-Refusal { Set-FamilyPCChromeHost $hive $sid $first $id Required $feed } 'Self-hosted*'
+    Assert-Refusal { Set-FamilyPCChromeHost $hive $sid $first $id Required 'http://example.org/family-pc/updates.xml' -EnterpriseManaged } 'Self-hosted*'
+    Set-FamilyPCChromeHost $hive $sid $first $id Required $feed -EnterpriseManaged
+    $actual=($rules.GetValue('ExtensionSettings') | ConvertFrom-Json).$id
+    if ($actual.update_url -cne $feed -or $actual.override_update_url -ne $true -or $actual.installation_mode -cne 'force_installed' -or $actual.toolbar_pin) { throw 'Incorrect private feed policy' }
     Update-FamilyPCChromeHosts $second
     Assert-Bridge $second
     Update-FamilyPCChromeHosts $first

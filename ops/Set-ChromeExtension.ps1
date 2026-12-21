@@ -6,6 +6,8 @@ param(
     [Parameter(Mandatory)][string]$ChildId,
     [Parameter(ParameterSetName='Connect',Mandatory)][string]$ExtensionId,
     [Parameter(ParameterSetName='Connect')][ValidateSet('Manual','Recommended','Required')][string]$Mode='Manual',
+    [Parameter(ParameterSetName='Connect')][string]$UpdateUrl,
+    [Parameter(ParameterSetName='Connect')][switch]$EnterpriseManaged,
     [Parameter(ParameterSetName='Remove',Mandatory)][switch]$Remove
 )
 . "$PSScriptRoot\Common.ps1"
@@ -40,7 +42,7 @@ try {
     $hive = [Microsoft.Win32.Registry]::Users.OpenSubKey($sid,$true)
     if (-not $hive) { throw 'Sign into the child account, then switch to the administrator without signing the child out.' }
     try {
-        Set-FamilyPCChromeHost -Hive $hive -Sid $sid -Release $release -ExtensionId $ExtensionId -Mode $Mode
+        Set-FamilyPCChromeHost -Hive $hive -Sid $sid -Release $release -ExtensionId $ExtensionId -Mode $Mode -UpdateUrl $UpdateUrl -EnterpriseManaged:$EnterpriseManaged
     } finally { $hive.Dispose() }
     [ordered]@{child=$ChildId; mode=$Mode; registered=(-not $Remove); browserVerified=$false} | ConvertTo-Json
 } finally { $gate.Dispose() }

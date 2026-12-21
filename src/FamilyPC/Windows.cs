@@ -112,6 +112,8 @@ public static class Browsers
     public static string Apply(RegistryKey hive, Rule rule, bool enforce)
     {
         var privacy = ChromePrivacy.Sync(hive, enforce, rule.Controls.BlockIncognito);
+        var guest=ChromePrivacy.Guest(hive,enforce,rule.Controls.BlockGuest);
+        if(guest is ChromePrivacy.Action.Conflict or ChromePrivacy.Action.Retained)privacy=guest;
         if (!rule.Controls.Websites)
         {
             bool conflict = false;

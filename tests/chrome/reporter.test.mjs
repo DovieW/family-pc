@@ -1,0 +1,66 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {setImmediate as flush} from 'node:timers/promises';
+
+test('reporter probes Windows, respects mode, coalesces tab changes and reconnects',async t=>{
+  function event() {
+    const listeners=[];
+    return {addListener:f=>listeners.push(f),emit:(...args)=>listeners.forEach(f=>f(...args))};
+  }
+  const calls=[],timers=new Map(),badges=[],alarms=[],connections=[];
+  let mode={level:'full',media:true},focused=true,queries=0;
+  const tab={id:7,active:true,audible:true,title:'Fractions',url:'https://math.example/fractions?lesson=3&token=redact'};
+  const timer=t.mock.method(globalThis,'setTimeout',(fn,delay)=>{timers.set(fn,delay);return fn;});
+  t.mock.method(globalThis,'clearTimeout',fn=>timers.delete(fn));
+  async function tick(){
+    const [fn]=[...timers.entries()].sort((a,b)=>a[1]-b[1])[0];
+    timers.delete(fn);
+    fn();
+    await flush();
+  }
+  globalThis.chrome={
+    runtime:{getManifest:()=>({version:'2.0.0'}),onInstalled:event(),onStartup:event(),connectNative(name){
+      assert.equal(name,'app.family_pc.requests');
+      const channel={onDisconnect:event(),onMessage:event(),disconnect(){channel.onDisconnect.emit();},
+        postMessage(msg){calls.push(msg);queueMicrotask(()=>channel.onMessage.emit({reporting:mode}));}};
+      connections.push(channel);
+      return channel;
+    }},
+    alarms:{onAlarm:event(),get:async()=>null,create:async(name,info)=>alarms.push({name,...info})},
+    action:{setTitle(){},setBadgeText:({text})=>badges.push(text),setBadgeBackgroundColor(){}},
+    windows:{onFocusChanged:event(),getLastFocused:async()=>({focused,id:1})},
+    tabs:{onActivated:event(),onUpdated:event(),query:async()=>{queries++;return [tab];}},
+    webNavigation:{onErrorOccurred:event()}
+  };
+  t.after(()=>{delete globalThis.chrome;timer.mock.restore();});
+  await import('../../extension/reporter.js');
+  await flush();await tick();
+  assert.deepEqual(alarms,[{name:'family-pc-status',periodInMinutes:0.5}]);
+  assert.deepEqual(calls[0],{action:'report',signal:{version:'2.0.0',probe:true}});
+  assert.equal(calls[1].signal.url,'https://math.example/fractions?lesson=3');
+  assert.equal(calls[1].signal.title,'Fractions');
+  assert.equal(calls[1].signal.audible,true);
+  assert.equal(badges.at(-1),'ON');
+  await tick();await tick();
+  const before=calls.length;
+  for(let i=0;i<80;i++)chrome.tabs.onUpdated.emit(7,{title:'late'},tab);
+  await tick();
+  assert.equal(calls.length,before+2);
+  chrome.webNavigation.onErrorOccurred.emit({frameId:0,tabId:7,url:'https://blocked.example/',error:'net::ERR_BLOCKED_BY_ADMINISTRATOR'});
+  await flush();
+  assert.equal(calls.at(-1).signal.blocked,true);
+  assert.equal(calls.at(-1).signal.title,undefined);
+  assert.equal(calls.at(-1).signal.audible,false);
+  focused=false;
+  chrome.windows.onFocusChanged.emit(1);await tick();
+  assert.deepEqual(calls.at(-1).signal,{version:'2.0.0',focused:false});
+  focused=true;
+  connections[0].disconnect();
+  mode={level:'off',media:false};
+  const old=queries;
+  chrome.alarms.onAlarm.emit(alarms[0]);await tick();
+  assert.equal(connections.length,2);
+  assert.equal(queries,old);
+  assert.deepEqual(calls.at(-1).signal,{version:'2.0.0',focused:false});
+  assert.equal(badges.at(-1),'');
+});

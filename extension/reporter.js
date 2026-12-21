@@ -2,7 +2,7 @@ import { observation, disclosure } from './activity.js';
 
 const version = chrome.runtime.getManifest().version;
 const alarm = 'family-pc-status';
-let port, pending, busy = false, dirty = false, timer, lastAttempt, missed = 0;
+let deferredBlock, refocus, port, pending, busy = false, dirty = false, timer, lastAttempt, missed = 0;
 
 function reset() {
   const old = port;
@@ -39,7 +39,9 @@ function indicator(mode) {
   void chrome.action.setBadgeBackgroundColor({color:mode?'#155848':'#934825'});
 }
 async function inspect(blocked = null) {
-  if (busy) { dirty=true;return; }
+  if (busy) { dirty=true;if (blocked) deferredBlock=blocked;return; }
+  blocked ??= deferredBlock;
+  deferredBlock=undefined;
   busy=true;
   dirty=false;
   lastAttempt=Date.now();
@@ -81,7 +83,14 @@ async function initialize() {
 chrome.runtime.onInstalled.addListener(initialize);
 chrome.runtime.onStartup.addListener(initialize);
 chrome.alarms.onAlarm.addListener(a=>{if(a.name===alarm)schedule();});
-chrome.windows.onFocusChanged.addListener(schedule);
+function focusChanged() {
+  schedule();
+  // The PC companion samples its foreground application every two seconds.
+  // Confirm the focused tab again after a window switch, without holding a URL.
+  clearTimeout(refocus);
+  refocus=setTimeout(schedule,2250);
+}
+chrome.windows.onFocusChanged.addListener(focusChanged);
 chrome.tabs.onActivated.addListener(schedule);
 chrome.tabs.onUpdated.addListener((_id,change,tab)=>{
   if(tab.active && !tab.incognito && ('url' in change || 'title' in change || 'audible' in change ||
@@ -91,3 +100,4 @@ chrome.webNavigation.onErrorOccurred.addListener(detail=>{
   if(detail.frameId===0 && detail.error==='net::ERR_BLOCKED_BY_ADMINISTRATOR')void inspect(detail);
 });
 void initialize();
+focusChanged();

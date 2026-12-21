@@ -14,7 +14,7 @@ public sealed record ChildOptions(
     bool Weekdays = true, bool Exceptions = true, bool AutoRequest = true, bool AskInternet = true,
     bool WebHistory = false, bool FullHistory = false, bool SiteLimits = true, bool ProgramControl = false,
     bool InternetControl = false, bool RequireChrome = false, bool RecoverCompanion = true, bool RequireCompanion = true,
-    int SavedIdleMinutes = 10, int InactiveMinutes = 3, int WarningMinutes = 5, string Accounting = "playback")
+    int SavedIdleMinutes = 10, int InactiveMinutes = 3, int WarningMinutes = 5, string Accounting = "playback", bool BlockGuest = false)
 {
     public static readonly ChildOptions Defaults = new();
 
@@ -103,7 +103,7 @@ public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictio
     }
 
     private static readonly HashSet<string> NewFields = [
-        "weekdays","exceptions","autoRequest","askInternet","webHistory","fullHistory","siteLimits",
+        "blockGuest","weekdays","exceptions","autoRequest","askInternet","webHistory","fullHistory","siteLimits",
         "programControl","internetControl","requireChrome","recoverCompanion","requireCompanion",
         "savedIdleMinutes","inactiveMinutes","warningMinutes","accounting",
         "backups","renewCertificate","notifications","inventory"
@@ -185,6 +185,7 @@ public static class OptionsCatalog
         ]),
         new("Apps and browsing", [
             new("websites","Filter websites","Apply saved site rules in Chrome and Edge."),
+            new("blockGuest","Block Chrome Guest","Prevent guest profiles on this child account."),
             new("blockIncognito","Block Chrome Incognito","Prevent private windows in managed Chrome profiles."),
             new("appLimits","App limits","Apply daily program limits while recording activity.","activity"),
             new("programControl","Windows launch rules","Use the reviewed child AppLocker baseline when provisioned."),
