@@ -17,6 +17,18 @@ if (args is ["sign", var key, var archive])
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(ReleaseInfo.Sign(Path.GetFullPath(key),Path.GetFullPath(archive))));
     return 0;
 }
+if (args is ["restore-internet",var computer])
+{
+    if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
+    Guard.That(computer.Equals(Environment.MachineName,StringComparison.OrdinalIgnoreCase),"Computer name differs.");
+    var store=new Files(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"FamilyPC"));
+    var catalog=ProgramCatalog.Read(store);
+    (catalog with {Network=false}).Save(store);
+    InternetRules.Replace([]);
+    File.Delete(store.PathOf("internet-managed.json"));
+    Console.WriteLine("Removed Family PC network filters. Local network authorization is off.");
+    return 0;
+}
 if (action is not ("demo" or "validate" or "certificate" or "pair" or "serve" or "worker" or "care" or "quiet" or "health"))
 {
     Console.Error.WriteLine("FamilyPC demo [port] | export-settings|check-settings|apply-settings <store> <file> [expected-revision] | validate|certificate|pair|serve|worker|care|health|quiet <store> | release-key <directory> <owner/repo> | sign <directory> <archive>");
@@ -83,6 +95,8 @@ if (action == "worker")
     host.Services.AddSingleton(device);
     host.Services.AddSingleton<CompanionLink>();
     host.Services.AddHostedService(sp => OperatingSystem.IsWindows() ? sp.GetRequiredService<CompanionLink>() : throw new PlatformNotSupportedException());
+    host.Services.AddSingleton<AccessEngine>();
+    host.Services.AddHostedService(sp=>OperatingSystem.IsWindows()?sp.GetRequiredService<AccessEngine>():throw new PlatformNotSupportedException());
     host.Services.AddHostedService<Worker>();
     host.Services.AddHostedService<RefreshSupervisor>();
     await host.Build().RunAsync();

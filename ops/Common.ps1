@@ -136,7 +136,7 @@ function Copy-FamilyPCRelease {
     [void](New-Item -ItemType Directory $release)
     Copy-Item "$PSScriptRoot\app\*" $release -Recurse
     [void](New-Item -ItemType Directory "$release\support")
-    foreach ($file in 'Common.ps1','Release.ps1','Update.ps1','Refresh-Maintenance.ps1') {
+    foreach ($file in 'Common.ps1','Release.ps1','Update.ps1','Refresh-Maintenance.ps1','Application-Control.ps1','Policy.ps1') {
         Copy-Item -LiteralPath "$PSScriptRoot\$file" -Destination "$release\support"
     }
     $device = Get-Content "$root\device.json" -Raw -Encoding UTF8 | ConvertFrom-Json

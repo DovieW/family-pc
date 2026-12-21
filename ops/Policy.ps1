@@ -88,3 +88,40 @@ function New-FamilyPCPolicy {
     }
     return $doc
 }
+
+# Derive a subset of an already reviewed template. The only additions allowed
+# are exact executable denials for the SID in that row, from a local catalog.
+function Select-FamilyPCPolicy {
+    param([Parameter(Mandatory)][xml]$Template,[Parameter(Mandatory)][xml]$Original,
+          [Parameter(Mandatory)][string[]]$Roster,[object[]]$Rows=@(),[string[]]$Catalog=@())
+    if (-not $Rows.Count) { return [xml]$Original.OuterXml }
+    [xml]$doc=$Template.OuterXml
+    $bySid=@{}
+    foreach ($entry in $Rows) {
+        $sid=$entry.sid
+        if ($sid -cnotmatch '^S-1-5-21-(\d+-){3}\d+$' -or $sid -cnotin $Roster -or $bySid.ContainsKey($sid)) { throw 'Unreviewed or duplicate account.' }
+        $bySid[$sid]=$entry
+    }
+    foreach ($rule in @($doc.SelectNodes("//*[@Action='Deny' and starts-with(@Name,'Family PC - ')]"))) {
+        $sid=$rule.GetAttribute('UserOrGroupSid')
+        if ($sid -cnotin $Roster) { throw 'The reviewed template contains another account.' }
+        if (-not $bySid.ContainsKey($sid)) { [void]$rule.ParentNode.RemoveChild($rule) }
+    }
+    $collection=$doc.SelectSingleNode("/AppLockerPolicy/RuleCollection[@Type='Exe']")
+    foreach ($entry in $Rows) {
+        $sid=$entry.sid
+        $example=$collection.SelectSingleNode("FilePathRule[@Action='Deny' and @Name='Family PC - Restricted executable or directory' and @UserOrGroupSid='$sid']")
+        if (-not $example) { throw 'The template lacks this child.' }
+        foreach ($exe in $entry.blocked) {
+            if ($exe -cnotin $Catalog -or $exe -notmatch '\A[A-Za-z]:\\Program Files( \(x86\))?\\[^*?%:"<>|]+\.exe\z' -or $exe -match '\\\.\.?\\|[\r\n]') {
+                throw 'A program needs local review.'
+            }
+            $copy=$example.CloneNode($true)
+            $copy.SetAttribute('Name','Family PC - Current application limit')
+            $copy.SetAttribute('Id',[guid]::NewGuid().ToString())
+            $copy.SelectSingleNode("Conditions/FilePathCondition").SetAttribute('Path',$exe)
+            [void]$collection.AppendChild($copy)
+        }
+    }
+    return $doc
+}

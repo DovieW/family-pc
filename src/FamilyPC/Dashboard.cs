@@ -114,6 +114,7 @@ public static class Dashboard
             Guard.That(device.Children.Any(c=>c.Id==id),"Unknown child.");
             return files.History.Timeline(id,device.Zone(),from,to,before,search,requests??false);
         });
+        app.MapGet("/api/programs/{id}", (string id) => ProgramReport.For(files,device,id));
         app.MapGet("/api/home", () => control.Dashboard());
         app.MapGet("/api/options", () => new { child = OptionsCatalog.Child, computer = OptionsCatalog.Computer });
         app.MapPost("/api/children/{id}", (string id, Change input) =>

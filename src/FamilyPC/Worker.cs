@@ -3,7 +3,7 @@ using System.Runtime.Versioning;
 namespace FamilyPC;
 
 [SupportedOSPlatform("windows")]
-public sealed class Worker(Device device, Files files, CompanionLink link, ILogger<Worker> log) : ServiceLoop(log)
+public sealed class Worker(Device device, Files files, CompanionLink link, AccessEngine access, ILogger<Worker> log) : ServiceLoop(log)
 {
     protected override async Task RunLoop(CancellationToken cancellationToken)
     {
@@ -17,7 +17,8 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
         var nextHealth = DateTimeOffset.MinValue;
         ComputerOptions? lastChecks = null;
         var prior = new Dictionary<string, Reading>();
-        var notified = new HashSet<string>();
+        var notified = new Dictionary<string,(int Session,bool Websites,bool Details)>();
+        var lastDenied=new Dictionary<string,string?>();
         var fiveMinuteWarning = new HashSet<string>();
         var recoveries=device.Children.ToDictionary(c=>c.Id,_=>new Recovery());
         var cutoffs=device.Children.ToDictionary(c=>c.Id,_=>new DayCutoff());
@@ -58,6 +59,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
             bool failed = false;
             try { session = ConsoleSession.Read(); }
             catch (Exception e) { failed = true; log.LogError(e, "Cannot read console state"); }
+            var intents=new List<AccessIntent>();
             foreach (var child in device.Children)
             {
                 var signedIn = session?.Sid == child.Sid;
@@ -101,6 +103,13 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 }
                 var limits=AppState.Calculate(rule,decision,seconds,device.Enforce);
                 link.Set(child.Id, limits, rule, decision,unlocked);
+                var intent=AccessIntent.For(child,rule,limits,recovery.PauseChrome);
+                intents.Add(intent);
+                var applied=access.Read(intent);
+                var denied=app!=null && limits.Restricted.Contains(app)?app:null;
+                if(denied!=null && denied!=lastDenied.GetValueOrDefault(child.Id))
+                    files.History.Event(child.Id,"blocked","app",denied,now);
+                lastDenied[child.Id]=denied;
                 string web;
                 string? warning = failed ? "Cannot read the Windows session." : null;
                 try { web = Browsers.Sync(child, rule, device.Enforce); }
@@ -122,14 +131,14 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                     {
                         if (device.Enforce && (decision.Reason != "available" || recovery.Lock)) session!.Pause();
                         else if (device.Enforce && options.LocksAfter(session!.IdleTicks)) session.Pause(options);
-                        else if (options.Activity && !notified.Contains(child.Id))
+                        else if (options.Activity && notified.GetValueOrDefault(child.Id)!=(session!.Id,options.WebHistory,options.FullHistory))
                         {
                             session!.Notify((options.WebHistory ? options.FullHistory?
                                 "Your family records active websites, URLs, page titles and time on this PC. ":
                                 "Your family records active website domains and time. " : "")+
                                 "Family PC measures active time on this account. Your family can see app names, time and whether the PC is in use. History is kept permanently. " +
                                 (device.Enforce ? "Check My time for your current rules." : "Rules are in preview."));
-                            notified.Add(child.Id);
+                            notified[child.Id]=(session.Id,options.WebHistory,options.FullHistory);
                         }
                         else if (device.Enforce && options.Activity && options.DailyLimit && options.FiveMinuteWarning &&
                             decision.Remaining>0 && decision.Remaining<=options.WarningMinutes*60 && !fiveMinuteWarning.Contains(child.Id))
@@ -147,20 +156,22 @@ public sealed class Worker(Device device, Files files, CompanionLink link, ILogg
                 else notified.Remove(child.Id);
                 readings[child.Id] = new(state, web, warning, app, connected, storage,
                     shareReady && unlocked,new Coverage(recovery.ChildApp,recovery.Extension,
-                    options.ProgramControl?Protection.Pending("Review AppLocker setup"):Protection.Off(),
-                    options.InternetControl?Protection.Pending("Review network setup"):Protection.Off(),
+                    applied.Launch,applied.Internet,
                     Recovery.Status(web,options.Websites),Recovery.Status(storage,rule.StorageBlocked(now)),page?.Page.Host,playing));
                 var previous=prior.GetValueOrDefault(child.Id)?.Coverage;
                 void Problem(string kind,Protection? priorState,Protection current)
                 {
                     if(current.State=="unavailable" && current!=priorState)
                         files.History.Event(child.Id,"alert",kind,current.Detail,now);
-                    if(priorState?.State=="unavailable" && current.State=="verified")
+                    if(priorState?.State=="unavailable" && current.State is "verified" or "applied")
                         files.History.Event(child.Id,"recovered",kind,current.Detail,now);
                 }
                 Problem("companion",previous?.Companion,recovery.ChildApp);
                 Problem("chrome",previous?.Chrome,recovery.Extension);
+                Problem("programs",previous?.Launch,applied.Launch);
+                Problem("internet",previous?.Internet,applied.Internet);
             }
+            access.Submit([..intents],policy.Checks.Inventory);
             if (usage.Revision != policy.Revision || now - usage.Updated >= TimeSpan.FromSeconds(15) ||
                 readings.Any(r => !Equals(prior.GetValueOrDefault(r.Key), r.Value)))
             {

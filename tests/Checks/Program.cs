@@ -192,6 +192,7 @@ try
     CalendarChecks.Run(dir.FullName,Check);
     BrowserActivityChecks.Run(dir.FullName,Check);
     RecoveryChecks.Run(Check);
+    AccessChecks.Run(Check);
     await ChromeChecks.Run(dir.FullName,Check);
     ReadOnlyHistory.Run(dir.FullName,Check);
     if (!mutant) await Network.Test(files,device,Check);
