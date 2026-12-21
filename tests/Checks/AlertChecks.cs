@@ -88,7 +88,19 @@ internal static class AlertChecks
         files.History.Event("mia","requested","time","",start.AddSeconds(20));
         await Tick(21);
         check(receiver.Received.Count==3,"expired subscriptions stop");
+        // A phone can still have the old PushSubscription while the provider
+        // has already expired that address. Saving it must not restore "on".
+        const string renewal="MT-005  saving the provider-expired endpoint cannot reactivate phone alerts";
+        try{broker.Save(phone.Id,new(address,opts),start.AddSeconds(22));}
+        catch(InvalidDataException){ /* rejecting a known-expired destination is correct */ }
+        bool Subscribed()=>JsonSerializer.SerializeToElement(broker.Status(phone.Id),Files.Json)
+            .GetProperty("subscribed").GetBoolean();
+        if(Subscribed())throw new Exception(renewal+" (reported subscribed again after HTTP 410)");
+        check(true,renewal);
+        address=address with {Endpoint="https://web.push.apple.com/replacement-subscription"};
+        receiver.Status=HttpStatusCode.Created;
         broker.Save(phone.Id,new(address,opts),start.AddSeconds(22));
+        check(Subscribed(),"a fresh endpoint can restore delivery after expiry");
         var control=new Control(device,files,new TestTime(start),false);
         void Enable(bool enabled,bool import=false)
         {
@@ -115,11 +127,15 @@ internal static class AlertChecks
         Enable(true,true);
         broker=new Alerts(files,device,phones);
         await Tick(30);
-        check(receiver.Received.Count==4,"imported alert switches work between worker polls");
-        phones.Revoke(phone.Id);
-        files.History.Event("mia","requested","time","",start.AddSeconds(31));
+        check(receiver.Received.Count==4 && Subscribed(),"imported alert switches work between worker polls");
+        files.History.Event("mia","requested","site","after-import.example",start.AddSeconds(31));
         await Tick(32);
-        check(receiver.Received.Count==4 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")),
+        check(receiver.Received.Count==5 && receiver.Received.Last().Body.EndsWith("after-import.example"),
+            "a new request after the settings import is delivered");
+        phones.Revoke(phone.Id);
+        files.History.Event("mia","requested","time","",start.AddSeconds(33));
+        await Tick(34);
+        check(receiver.Received.Count==5 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")),
             "revoked phone never receives another alert and its delivery record is removed");
     }
 }
