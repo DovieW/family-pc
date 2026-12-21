@@ -3,6 +3,7 @@ import argparse
 from html import escape
 from pathlib import Path
 from shutil import copyfile
+from xml.etree import ElementTree
 from zipfile import ZipFile, ZIP_DEFLATED
 
 HERE = Path(__file__).resolve().parent
@@ -87,7 +88,10 @@ def build(windows, output):
     buttons = [f'<button type="button" data-filter="{k}">{v}</button>' for k, v in groups.items()]
     template = (HERE / "index.html").read_text(encoding="utf-8")
     page = template.replace("<!--grid-->", "\n".join(markup)).replace("<!--filters-->", "\n".join(buttons))
-    page = page.replace("<!--count-->", str(len(files)))
+    version = ElementTree.parse(PROJECT / "Directory.Build.props").findtext("./PropertyGroup/Version")
+    if not version:
+        raise ValueError("The gallery needs a project version")
+    page = page.replace("<!--count-->", str(len(files))).replace("<!--version-->", escape(version))
     (output / "screens").mkdir(parents=True, exist_ok=True)
     (output / "index.html").write_text(page, encoding="utf-8")
     for name in ["gallery.js", "gallery.css"]:
