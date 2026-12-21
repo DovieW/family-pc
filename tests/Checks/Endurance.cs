@@ -36,6 +36,7 @@ internal static class Endurance
         history.Save(usage,[],today);
         var browser=new BrowserActivity();
         var expected=new Dictionary<(string Child,DateOnly Date),int>();
+        var exempt=new Dictionary<(string Child,DateOnly Date),int>();
         var pending=new List<Slice>();
         var recovery=device.Children.ToDictionary(c=>c.Id,_=>new Recovery());
         var status=Protection.Pending("Fixture");
@@ -63,13 +64,21 @@ internal static class Endurance
                 var app=!active?null:tick%60<40?"chrome":"paint";
                 bool chrome=app=="chrome";
                 if(chrome && tick%4==0)
-                    browser.Accept(kid.Id,rule.Controls,new("2.1.0",true,tick%8==0,
+                    browser.Accept(kid.Id,rule.Controls,new("2.2.0",true,tick%8==0,
                         $"https://typing.com/lesson/{sample/20}","Keyboard practice",Source:"11111111111111111111111111111111"),now,true,history,device.Zone());
                 if(!chrome)browser.Clear(kid.Id);
                 var report=browser.Read(kid.Id);
                 var seconds=meter.Sample(kid.Id,now,active?n+1:null,app,pending,report?.Page,current);
-                if(active && tick>0)expected[(kid.Id,day)]=expected.GetValueOrDefault((kid.Id,day))+5;
-                var state=recovery[kid.Id].Check(rule,now,true,active,active,chrome,report?.Alive(now)==true,report?.Version);
+                if(active && tick>0)
+                {
+                    // This interval belongs to the activity at the previous sample.
+                    var key=(kid.Id,day);
+                    expected[key]=expected.GetValueOrDefault(key)+5;
+                    if((tick-1)%60<40)exempt[key]=exempt.GetValueOrDefault(key)+5;
+                }
+                bool reporting=report?.SupportsProfiles==true && report.Reporting(now,chrome);
+                if(chrome && !reporting)throw new Exception("Missing profile-capable Chrome report");
+                var state=recovery[kid.Id].Check(rule,now,true,active,active,chrome,reporting,report?.Version);
                 var ledger=meter.Ledger(day);
                 var evaluation=BudgetEngine.Evaluate(current,kid.Id,now,device.Zone(),ledger,
                     id=>history.Totals(id,day,ledger,pending),app,report?.Page?.Page.Host);
@@ -109,18 +118,46 @@ internal static class Endurance
                 historyBytes=new FileInfo(path).Length,elapsed=timer.Elapsed.TotalSeconds}));
         }
         history.CheckIntegrity();
+        int intervals=0;
         foreach(var (key,total) in expected)
         {
             var stored=history.Day(key.Child,key.Date);
             var report=history.Report(key.Child,key.Date,key.Date);
+            int school=exempt[key],regular=total-school;
+            var ledger=history.Ledger(key.Date,Usage.Empty());
             if(stored.Hours.Sum()!=total || report.Current.Total!=total ||
-                report.Current.Websites.Sum(s=>s.Seconds)!=stored.Apps.Single(a=>a.App=="chrome").Seconds)
-                throw new Exception("Archived totals changed during simulation");
+                report.Current.Websites.Sum(s=>s.Seconds)!=school || stored.Apps.Single(a=>a.App=="chrome").Seconds!=school ||
+                ledger.Get(key.Child,"category","school")!=school || ledger.Get(key.Child,"category","other")!=regular ||
+                ledger.Get(key.Child,"pool","afternoon")!=regular || ledger.Regular(key.Child,total)!=regular)
+                throw new Exception("Archived activity, categories, exemptions or shared charges changed during simulation");
+            int seconds=0,online=0;
+            long? before=null;
+            long next=long.MaxValue;
+            while(true)
+            {
+                var page=history.Spans(key.Child,key.Date,before);
+                if(page.Length==0)break;
+                foreach(var span in page)
+                {
+                    bool web=span.App=="chrome";
+                    var at=DateTimeOffset.FromUnixTimeSeconds(span.At);
+                    string profile=at.Hour switch {14 or 15=>"Homework",16 or 17=>"Free time",_=>"Everyday"};
+                    if(span.At+span.Seconds>next || span.Seconds<=0 || DateOnly.FromDateTime(at.UtcDateTime)!=key.Date ||
+                        span.Profile!=profile || span.Category!=(web?"Schoolwork":"Other") || span.Site!=(web?"typing.com":null))
+                        throw new Exception("Activity timeline lost its profile, category, order or website");
+                    next=span.At;
+                    seconds+=span.Seconds;
+                    if(web)online+=span.Seconds;
+                    intervals++;
+                }
+                before=page[^1].Id;
+            }
+            if(seconds!=total || online!=school)throw new Exception("Archived timeline disagrees with billing");
         }
         if(blocked==0 || maxHandleGrowth>24 || maxManagedGrowth>12_000_000 || maxPrivateGrowth>128_000_000)
             throw new Exception("Missing limits or excessive sustained resource growth");
         Console.WriteLine(JsonSerializer.Serialize(new{simulatedHours=hours,passed=true,workerTicks=hours*720,writes,reads,blocked,
-            chargedSeconds=expected.Values.Sum(),maxHandleGrowth,maxManagedGrowth,maxPrivateGrowth,
+            chargedSeconds=expected.Values.Sum(),exemptSeconds=exempt.Values.Sum(),intervals,maxHandleGrowth,maxManagedGrowth,maxPrivateGrowth,
             cpuSeconds=(process.TotalProcessorTime-startCpu).TotalSeconds,elapsedSeconds=timer.Elapsed.TotalSeconds}));
     }
 }
