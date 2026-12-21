@@ -100,6 +100,20 @@ public sealed partial class History
         {
             if(changes.GetValueOrDefault(key)==until){changes.Remove(key);continue;}
             bool expired=until<=now.ToUnixTimeSeconds();
+            if(!expired && changes.Remove(key,out long replacement))
+            {
+                // A longer deadline is continuous access. No revocation or
+                // expiration should reach the notification queue in this case.
+                Append(cmd,key.Item1,replacement>until?"extended":"shortened",key.Item2,key.Item3,now);
+                cmd.Parameters.Clear();
+                cmd.CommandText="UPDATE permission_watch SET until_s=$u WHERE child=$c AND kind=$k AND target=$t";
+                cmd.Parameters.AddWithValue("$u",replacement);
+                cmd.Parameters.AddWithValue("$c",key.Item1);
+                cmd.Parameters.AddWithValue("$k",key.Item2);
+                cmd.Parameters.AddWithValue("$t",key.Item3);
+                cmd.ExecuteNonQuery();
+                continue;
+            }
             Append(cmd,key.Item1,expired?"expired":"revoked",key.Item2,key.Item3,expired?DateTimeOffset.FromUnixTimeSeconds(until):now);
             cmd.Parameters.Clear();
             cmd.CommandText="DELETE FROM permission_watch WHERE child=$c AND kind=$k AND target=$t";
