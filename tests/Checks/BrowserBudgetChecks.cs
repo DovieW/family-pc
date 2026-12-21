@@ -15,12 +15,20 @@ internal static class BrowserBudgetChecks
         var now=DateTimeOffset.Parse("2026-12-20T23:58:55Z");
         var day=DateOnly.FromDateTime(now.Date);
         var options=new ChildOptions(WebHistory:true,FullHistory:true,InternetControl:true,RequireChrome:true);
+        var requestsOnly=new ChildOptions(WebHistory:false,Accounting:"input");
+        check(!ReportingMode.NeedsFocus(requestsOnly) && ReportingMode.NeedsFocus(options) &&
+            ReportingMode.NeedsFocus(requestsOnly with{RequireChrome=true,InternetControl=true}) &&
+            !ReportingMode.NeedsFocus(options with{Activity=false,InternetControl=false}),
+            "requests-only reporting does not expect a foreground observation when website and media tracking are off");
         var rule=files.LoadPolicy(device).Rules[child.Id] with
         {
             Options=options,SiteLimits=new(){{"play.example",1},{"book.play.example",2}},
             BlockedSites=["ads.book.play.example","other.example"],
             Sites=["typing.com","book.play.example","film.play.example"]
         };
+        var off=rule with {Options=options with {Activity=false,Requests=false,RequireChrome=false}};
+        check(new Recovery().Check(off,now,true,true,true,true,false).Extension.State=="disabled",
+            "turning off requests and tracking removes optional Chrome warnings");
         const string a="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",b="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
         var focused=new BrowserSignal("2.1.0",true,true,"https://live.play.example/video?lesson=4","Video",Source:a);
         var inactive=new BrowserSignal("2.1.0",Source:b);

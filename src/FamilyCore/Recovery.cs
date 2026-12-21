@@ -69,7 +69,8 @@ public sealed class Recovery
             rule.Has("companionRecovery","",now)?Protection.Missing("Parent recovery exception is active"):
             missing>=10?Protection.Missing(recover?"Attempting to recover the child dashboard":"No child dashboard connection"):
             Protection.Pending("Waiting for the child dashboard");
-        Protection chromeState=!required && !o.ChromeRequests && !o.WebHistory ? Protection.Off():
+        Protection chromeState=!required && !(o.Requests && o.ChromeRequests) && !(o.Activity && o.WebHistory)
+            ?Protection.Off():
             !unlocked || !chromeOpen?Protection.Pending("Waiting for an open Chrome window"):
             cutoffFailed?Protection.Missing(pause?"Chrome could not stop a limited tab. Internet suspension requested.":
                 "Chrome could not stop an open tab after the website limit."):

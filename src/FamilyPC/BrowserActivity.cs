@@ -42,6 +42,8 @@ public sealed record BudgetSnapshot(TabBudget Rules,DateTimeOffset At,DateOnly D
 
 public sealed record ReportingMode(string Level,bool Media,bool Required,bool Profiles=true,TabBudget? Budget=null)
 {
+    public static bool NeedsFocus(ChildOptions o)=>
+        o.Activity && (o.WebHistory || o.Accounting=="playback") || o.InternetControl && o.Websites && o.RequireChrome;
     public static ReportingMode From(ChildOptions o)=>new(
         o.Activity && o.WebHistory ? o.FullHistory?"full":"domains":"off",
         o.Activity && o.Accounting=="playback",o.InternetControl && o.Websites && o.RequireChrome);

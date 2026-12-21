@@ -87,7 +87,7 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 var report=link.Browser.Read(child.Id);
                 bool cutoffFailed=device.Enforce && unlocked && options is {Websites:true,Activity:true,WebHistory:true,SiteLimits:true} &&
                     rule.DomainLimits.Count!=0 && link.Browser.CutoffFailed(child.Id,now);
-                bool reporting=report?.Reporting(now,app=="chrome")==true;
+                bool reporting=report?.Reporting(now,app=="chrome" && ReportingMode.NeedsFocus(options))==true;
                 bool chromeOpen=link.ChromeOpen(child.Id) || app=="chrome";
                 bool playing=unlocked && connected && (app=="chrome" ? reporting && report!.Playing : link.Playing(child.Id,now));
                 bool measuring=unlocked && rule.Chargeable(TimeSpan.FromTicks(session!.IdleTicks),playing);

@@ -56,8 +56,11 @@ export function reports(ui) {
   }
   function explore(person,initial='summary',date=null) {
     const today=person.days.at(-1).date;
-    const first=date||shiftDay(today,-6);
+    const first=date??(['requests','programs'].includes(initial)?'':shiftDay(today,-6));
     const form=el('form','reportForm');
+    // WebKit can block submit on an empty optional date even when its
+    // validity.valid is true. Validate the actual bounds in load instead.
+    form.noValidate=true;
     const start=field('From','from','date',first,{max:today,required:false});
     const end=field('Through','to','date',date||today,{max:today,required:false});
     const type=el('select');
@@ -65,10 +68,11 @@ export function reports(ui) {
     for(const [key,name] of [['summary','Time comparison'],['sites','Visited pages'],['requests','Requests & replies'],['events','All events'],['programs','Program changes']])
       type.append(new Option(name,key));
     type.value=initial;
-    if((initial==='requests'||initial==='programs') && date==null)start.querySelector('input').value='';
     const search=Object.assign(el('input'),{type:'search',maxLength:128,placeholder:'Search titles, URLs or domains',autocomplete:'off'});
     search.setAttribute('aria-label','Search history');
     const results=el('section','reportResults');
+    const range=info('');
+    range.setAttribute('aria-live','polite');
     const recent=el('div','shortcuts');
     for(const days of [1,7,30,90])recent.append(button('',()=>{
       form.elements.from.value=shiftDay(today,1-days);
@@ -77,7 +81,7 @@ export function reports(ui) {
     },days===1?'Today':days+' days'));
     const all=button('',()=>{form.elements.from.value='';form.elements.to.value='';load();},'All time');
     recent.append(all);
-    form.append(type,el('div','rangeFields',start,end),recent,search,el('button','primary','Show report'));
+    form.append(type,el('div','rangeFields',start,end),recent,range,search,el('button','primary','Show report'));
     let sequence=0;
     async function load(before=null) {
       const id=++sequence;
@@ -87,10 +91,24 @@ export function reports(ui) {
       search.hidden=kind==='summary';
       search.placeholder=kind==='programs'?'Find a program, publisher or version':events?'Find a program, site or decision':'Search titles, URLs or domains';
       all.hidden=!events;
+      range.hidden=true;
+      if([form.elements.from,form.elements.to].some(input=>input.validity.badInput ||
+          input.value && (!input.validity.valid || input.value>today))) {
+        results.replaceChildren(info('Choose valid dates through today.'));
+        return;
+      }
+      if(from && to && from>to) {
+        results.replaceChildren(info('Choose a start date on or before the end date.'));
+        return;
+      }
       if(!events && (!from||!to)) {
         form.elements.from.value=shiftDay(today,-6);
         form.elements.to.value=today;
         return load();
+      }
+      if(events && (!from || !to)) {
+        range.hidden=false;
+        range.textContent=from?'From '+from+' onward':to?'All history through '+to:'All saved history';
       }
       const controls=results.querySelector('.pageMore');
       if(!before)results.replaceChildren(info('Loading history…'));
