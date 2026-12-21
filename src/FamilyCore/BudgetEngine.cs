@@ -4,10 +4,12 @@ public sealed record CategoryTime(string Id,string Name,int Used,int Minutes,boo
 {
     public int? Remaining=>Minutes<0?null:Math.Max(0,Minutes*60-Used);
 }
-public sealed record PoolTime(string Id,string Name,string Mode,int Used,int Remaining,int Reserved,int Flexible);
+public sealed record PoolTime(string Id,string Name,string Mode,int Used,int Remaining,int Reserved,int Flexible,
+    int Hosted=0,int Joined=0);
+public sealed record TogetherTime(bool Personal,int Remaining,string[] Members);
 public sealed record TimeView(string Profile,string Source,Transition? Next,int Regular,int Personal,
     CategoryTime[] Categories,PoolTime? Pool,PoolTime? Together,string? Session,DateTimeOffset? Until,
-    string Explanation,string? Category=null,bool Allowed=true,bool ExemptOnly=false,int? GroupActivityRemaining=null)
+    string Explanation,string? Category=null,bool Allowed=true,bool ExemptOnly=false,int? GroupActivityRemaining=null,TogetherTime? Group=null)
 {
     public bool Limited(ChildOptions options)=>options.Activity &&
         (options.DailyLimit || Pool?.Mode=="cap" || Session!=null);
@@ -117,7 +119,8 @@ public static class BudgetEngine
             if(member==id)reserved=Math.Max(0,reserve-spent);
         }
         flexible=Math.Max(0,flexible);
-        return new(pool.Id,pool.Name,pool.Mode,used,Math.Max(0,Math.Min(pool.Minutes*60-used,reserved+flexible)),reserved,flexible);
+        return new(pool.Id,pool.Name,pool.Mode,used,Math.Max(0,Math.Min(pool.Minutes*60-used,reserved+flexible)),reserved,flexible,
+            ledger.Get(id,"hosted",pool.Id),ledger.Get(id,"together",pool.Id));
     }
 
     // During personal charging several siblings can drain the same pool at once.
@@ -197,7 +200,8 @@ public static class BudgetEngine
             "Together · "+all.First(x=>!x.View.Allowed).View.Explanation;
         return me with {Effective=effective,Decision=me.Decision with {Remaining=left},BlockedApps=restricted,
             Exhausted=all.SelectMany(x=>x.Exhausted).Distinct().ToArray(),
-            View=me.View with {Allowed=allowed,Explanation=why,GroupActivityRemaining=guestRemaining,Next=all.Select(a=>a.View.Next).Where(n=>n!=null).MinBy(n=>n!.At)}};
+            View=me.View with {Allowed=allowed,Explanation=why,GroupActivityRemaining=guestRemaining,
+                Group=new(joint.Personal,left,joint.Members),Next=all.Select(a=>a.View.Next).Where(n=>n!=null).MinBy(n=>n!.At)}};
     }
 
     static Evaluation Single(Policy policy,string id,DateTimeOffset now,TimeZoneInfo zone,DayLedger ledger,

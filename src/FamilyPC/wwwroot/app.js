@@ -288,6 +288,11 @@ function today() {
     actions.lastElementChild.remove();
     actions.append(button('secondary',()=>preferences(false),icon('clock'),'Controls'));
   }
+  const session=family.activeSession();
+  if(session.length) {
+    if(limited&&!label)hero.querySelector('p:last-child').textContent=duration(Math.ceil(child.time.personal/60))+' personal time left';
+    actions.lastElementChild.replaceWith(button('secondary',family.endSession,icon('close'),'End session'));
+  }
   const summary = el('section','card rows',row('clock','Today’s hours',options.hours===false?'Off':openings(d),access.calendar),
     row('web','Approved sites',options.websites===false?'Filtering off':child.sites.length + ' domains',() => navigate('rules')));
   const most = child.activity.slice(0,3);
@@ -303,7 +308,7 @@ function today() {
   summary.append(row('devices','Protection status',current?'Review Windows and Chrome signals':'Waiting for a report',()=>access.coverage()));
   const detail=options.accounting==='unlocked'?'Counts all unlocked time.':'Stops after '+options.inactiveMinutes+
     ' minutes without input'+(options.accounting==='playback'?', except during foreground playback.':'.');
-  return [hero, actions, ...inbox, sharing(),...family.home(),...(g.count?[el('h2','','Temporary access'),g.list]:[]),week(), list, summary,
+  return [hero, actions, ...session, ...inbox, sharing(),...family.home(),...(g.count?[el('h2','','Temporary access'),g.list]:[]),week(), list, summary,
     info(!tracking ? 'New activity recording is off. You can still review earlier history.' : detail)];
 }
 function field(label, name, type, value, options={}) {

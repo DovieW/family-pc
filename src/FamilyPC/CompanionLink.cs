@@ -59,7 +59,8 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         var now = DateTimeOffset.UtcNow;
         if (!rules.TryGetValue(child.Id, out var status)) return new(0,false,"Starting up.", Activity:false, Limited:false);
         var (limits, rule, decision, _,evaluation,policy,letter) = status;
-        bool CanAsk(string kind)=>evaluation?.Current.CanAsk(kind)??rule.Controls.CanAsk(kind);
+        bool CanAsk(string kind)=>(kind!="together" || policy?.Live?.Joint==null || policy.Live.Joint.Until<=now) &&
+            (evaluation?.Current.CanAsk(kind)??rule.Controls.CanAsk(kind));
         MyFamily? Family()
         {
             if(evaluation==null || policy?.Family==null)return null;

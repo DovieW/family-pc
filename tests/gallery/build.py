@@ -30,6 +30,7 @@ CATEGORIES = {
         "weekly": "Weekly profile assignment", "vacation": "Family vacation dates",
         "categories": "Activity budgets", "category": "Choose category activities",
         "pools": "Family time and reserves", "pool": "Edit a shared group", "together": "Start a Together session",
+        "watching": "Who is using the screen", "watching-detail": "Time and charges while watching together",
         "messages": "Parent messages and wish list", "restrictions": "Reason for a block", "digest": "Weekly digest",
         "timeline": "Activity timeline", "history": "Parent change history", "restore": "Review settings before undo",
     }),
@@ -69,7 +70,7 @@ CATEGORIES = {
     }),
     "child": ("My time", "Windows", {
         "child-family": "Current profile and switch user", "my-day-0": "My budgets and next profile",
-        "my-day-1": "Ask to watch together", "my-day-2": "Read a parent message", "my-day-3": "My wish list",
+        "my-day-1": "Ask to watch together", "my-day-active": "Watching together", "my-day-2": "Read a parent message", "my-day-3": "My wish list",
         "my-time": "Access and remaining time", "pending-time": "Check an existing request",
         "ask-internet": "Ask for internet access", "my-requests": "Replies and reminders",
         "my-history": "Earlier requests", "child": "With website history off",

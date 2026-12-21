@@ -79,6 +79,41 @@ async page => {
     await hub(/^Change history/);await button(/^Demo parent/).first().waitFor({timeout:3000});await shot('history');
     await hit(/^Demo parent · family/);
     await wait('Restore selected settings');await shot('restore');await commit('Restore selected settings');
+    await hit('Noah');await hit('Resume');await button('Pause').first().waitFor({timeout:4000});
+    await hit('Mia');await hub(/^Shared screen time/);await hit('Edit group');
+    await page.getByLabel('Daily minutes',{exact:true}).fill('10');
+    for(const who of ['Mia','Noah'])await page.getByLabel('Reserved minutes for '+who).fill('0');
+    await commit('Save shared time');
+    for(const cost of ['joint','personal']) {
+      await hub(/^Shared screen time/);await hit('Start together');
+      await page.getByRole('combobox',{name:'Charge to'}).selectOption(cost);
+      await commit('Approve session');
+      const status=await (await page.request.get(base.origin+'/api/home',{headers:{'X-Family-PC':'1'}})).json();
+      const clock=status.children.find(c=>c.id==='mia').time.group;
+      if(!clock||clock.personal!==(cost==='personal')||clock.members.join(',')!=='mia,noah')throw Error('Incorrect charging choice');
+      // The host is reading an exempt website. Only the guest spends the ten-minute cap.
+      if(clock.remaining!==(cost==='personal'?600:1800))throw Error('Wrong session clock '+JSON.stringify(clock));
+      const title=cost==='personal'?'Personal time for each child':'Joint allowance';
+      const line=button(/^Together · /);
+      await line.first().waitFor({timeout:4000});
+      if(!(await line.first().innerText()).includes(title))throw Error('Missing funding on host');
+      if(cost==='personal'){await page.evaluate(()=>window.scrollTo(0,0));await shot('watching');}
+      await hit('Noah');
+      if(!(await line.first().innerText()).includes(title))throw Error('Missing funding on guest');
+      if(cost==='personal'){
+        await hit(/^Together · /);
+        await wait('Mia hosts · '+title);
+        await shot('watching-detail');
+        await commit('End together session');
+      } else {
+        await hit('End session');
+        await hit('Cancel');
+        await hit('End session');
+        await commit('End for everyone');
+      }
+      if(await line.count())throw Error('Together remained active after a parent ended it');
+      await hit('Mia');
+    }
     const log=await (await page.request.get(base.origin+'/api/events/noah',{headers:{'X-Family-PC':'1'}})).json();
     const item=log.items.find(e=>e.event==='digest');
     if(!item)throw Error('Missing weekly reminder');

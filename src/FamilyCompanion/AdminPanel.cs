@@ -291,7 +291,8 @@ internal sealed partial class AdminPanel : Form
                 device.LocalTime(x.Wish.Updated).ToString("g"),x.Wish.Reminders.ToString()})));
             var ledger=files.History.Ledger(today,usage);
             var activeRules=device.Children.ToDictionary(c=>c.Id,c=>BudgetEngine.Evaluate(policy,c.Id,now,device.Zone(),ledger,
-                k=>files.History.Totals(k,today,ledger)));
+                k=>files.History.Totals(k,today,ledger),fresh?usage.Now.GetValueOrDefault(c.Id)?.App:null,
+                fresh?usage.Now.GetValueOrDefault(c.Id)?.Coverage?.Domain:null));
             var evaluation=activeRules[Id];
             evaluation=evaluation.Offline(active?.App,fresh && usage.Revision==policy.Revision &&
                 active?.Coverage?.Launch==FamilyPC.Protection.OfflineOnly);
@@ -313,8 +314,15 @@ internal sealed partial class AdminPanel : Form
             if(evaluation.View.ExemptOnly)left="Offline activities only";
             if(evaluation.Current.Plan.Features.Profiles)summary=evaluation.View.Profile+"   ·   "+summary;
             if(evaluation.View.Next is {} arrival)state.Text+="   ·   Next is "+arrival.Name+" at "+device.LocalTime(arrival.At).ToString("t");
+            var group=policy.Live?.Joint;
+            var session=group!=null && group.Members.Contains(Id)?activeRules[group.Host].View.Group:null;
+            if(session!=null)
+            {
+                left=Ui.Minutes(session.Remaining)+" together";
+                summary=session.Personal?"Personal time for each child":"Joint allowance";
+            }
             allowance.Set(people.Text + activeApp,left,summary+"   ·   "+hours,Reason(time.Reason),
-                limited ? Math.Clamp(100*time.Remaining/Math.Max(1,time.Budget*60),0,100) : -1);
+                limited && session==null ? Math.Clamp(100*time.Remaining/Math.Max(1,time.Budget*60),0,100) : -1);
             static string Reason(string code)=>code switch
             {
                 "available"=>"Available", "paused"=>"Paused","limit"=>"Limit reached", "schedule"=>"Outside hours",_=>"Waiting"

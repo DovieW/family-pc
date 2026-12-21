@@ -18,10 +18,16 @@ internal static class SessionExercise
         parent.Show();
         var scratch=new Files(Directory.CreateDirectory(files.PathOf("exercise-family")).FullName);
         Demo.Create(scratch,true);
-        var detail=new FamilyPC.Control(scratch.LoadDevice(),scratch,new DemoTime(),true).Detail("mia");
+        var control=new FamilyPC.Control(scratch.LoadDevice(),scratch,new DemoTime(),true);
+        var detail=control.Detail("mia");
         var family=new MyFamily(detail.Time,detail.Plan.Features,
             detail.Plan.Profiles.Select(p=>new Choice(p.Id,p.Name)).ToArray(),
             [new("noah","Noah")],detail.Letters,detail.Wishes,ChildPlan.Requests);
+        control.Apply("noah",new(1,"pause",Paused:false));
+        control.Apply("mia",new(2,"joint",Minutes:30,Members:["noah"],Personal:false));
+        var shared=family with {Time=control.Detail("mia").Time,CanAsk=family.CanAsk.Except(["together"]).ToArray()};
+        if(shared.Time.Group is not {Personal:false,Remaining:1800})throw new Exception("Missing Together fixture");
+        control.Apply("mia",new(3,"endJoint",Key:shared.Time.Session));
         using var source=new Bitmap(1280,800);
         using(var g=Graphics.FromImage(source))g.Clear(Color.Teal);
         var timer=Stopwatch.StartNew();
@@ -52,7 +58,7 @@ internal static class SessionExercise
         }
         do
         {
-            panel.Display(view with {Remaining=5400-cycle%5400,Grants=cycle%2==0?
+            panel.Display(view with {Family=cycle%40<20?family:shared,Remaining=5400-cycle%5400,Grants=cycle%2==0?
                 [new("site","reading.example",DateTimeOffset.UtcNow.AddMinutes(30))]:[]});
             if(cycle%10==0)
             {
@@ -75,7 +81,7 @@ internal static class SessionExercise
                 {
                     desk.ShowPage(index);
                     day.SelectPage(index%4);
-                    day.UpdateView(family);
+                    day.UpdateView(index%4==1?shared:family);
                     Application.DoEvents();
                 }
                 using var sheet=cycle%40==0?desk.EditProfile():desk.Simulator();

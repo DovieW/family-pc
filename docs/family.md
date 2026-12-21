@@ -13,7 +13,7 @@ A child signs into their own standard Windows account. Everyday is the ordinary 
 
 ## How time works
 
-**Profiles.** A temporary choice takes priority over vacation dates, then weekly assignments, then Everyday. A date range includes its last day. A time range includes the start and ends just before the stated end. Split an overnight assignment at midnight. Two assignments with the same priority cannot overlap. A vacation can cover multiple children, each using their own profile with the chosen name. All times follow the PC clock and its configured time zone.
+**Profiles.** A temporary choice takes priority over vacation dates, then weekly assignments, then Everyday. A date range includes its last day. A time range includes the start and ends just before the stated end. Split an overnight assignment at midnight. Two assignments with the same priority cannot overlap. A vacation can cover multiple children, each using their own profile with the chosen name. All times follow the PC clock and its configured time zone. When a local hour repeats, the same schedule applies both times. The countdown accounts for a skipped or repeated hour.
 
 **Categories.** Time in a category follows its ID all day. Playing for 20 minutes under a 45-minute Games limit leaves 25 minutes. Homework can temporarily block Games, and the 25 minutes return when the original limit applies again. An activity top-up increases that category's finite allowance today. It never adds regular minutes, opens a closed schedule or lifts separate program and website restrictions. Use −1 for unlimited, 0 to block, or 1–1,440 minutes. Keep IDs stable when renaming or moving categories.
 
@@ -36,6 +36,8 @@ Create a group under **Shared screen time** or **Shared time** and enable the ma
 | Together | A child chooses siblings in **My day → Together** or a parent starts a session. The approving parent chooses to spend the joint allowance once, or each participant's own applicable time. The physical activity is recorded once. Individual category, app and site limits still apply. |
 
 Only cap groups support reservations. A membership edit releases unused reservations without refunding time already spent that day. Keep the group ID stable. In Together, a joint allowance can fund a session after personal minutes run out. The personal option still respects individual exemptions, caps and extra pools.
+
+The live session shows the participants, how the time is being paid for and the current countdown. For example, two children using personal time with ten flexible minutes in a shared cap have five minutes together if both are spending regular time. Reservations, different personal balances and individual exemptions can change that estimate. The weekly digest distinguishes time spent hosting from time spent joining a sibling. Only the host records the physical screen time.
 
 The signed-in account hosts the session. Everyone must have activity enabled. A guest's website budget requires website history on the host. Family PC combines everyone's access restrictions, including opening hours, program blocks, website rules, USB storage, internet lists and the earliest idle lock. It keeps the host's recording preferences and turns off Live View. The group ends when the host locks or switches accounts. If a participant is paused, their hours close, the selected time runs out or the approved duration ends, the enforcing worker requests a lock before returning to ordinary access. An adult can explicitly end the session. Only one Together session can run at once.
 

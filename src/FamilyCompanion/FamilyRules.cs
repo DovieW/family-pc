@@ -127,9 +127,20 @@ internal sealed partial class FamilyDesk
         }));
         SharedPool Selected()=>Plan.Pools.Single(p=>p.Id==Pick(table));
         var joint=policy.Live?.Joint;
-        var detail=joint==null?"One cap or extra pool and one together group per child. Enable each mode in Features.":
-            "Together · "+string.Join(", ",joint.Members.Select(NameOf))+" until "+device.LocalTime(joint.Until).ToString("t");
-        return Ui.Stack(1,Ui.Text(detail),table,Ui.Row(Act("New group",()=>Open(EditGroup()),true),
+        string detail="One cap or extra pool and one together group per child. Enable each mode in Features.";
+        if(joint!=null)
+        {
+            var group=(joint.Host==id?time:control.Detail(joint.Host).Time).Group;
+            detail=NameOf(joint.Host)+" hosts · "+string.Join(", ",joint.Members.Select(NameOf))+" · "+
+                (joint.Personal?"Personal time for each child":"Joint allowance")+" · "+
+                (group==null?"Ending":Ui.Minutes(group.Remaining)+" left")+
+                " · Approved until "+device.LocalTime(joint.Until).ToString("t");
+        }
+        if(time.Together is {} stats && (stats.Hosted!=0 || stats.Joined!=0))
+            detail+=Environment.NewLine+"Today · Hosted "+Ui.Minutes(stats.Hosted)+" · Joined "+Ui.Minutes(stats.Joined);
+        var description=Ui.Text(detail);
+        description.MaximumSize=new(670,0);
+        return Ui.Stack(1,description,table,Ui.Row(Act("New group",()=>Open(EditGroup()),true),
             Act("Edit",()=>Open(EditGroup(Selected()))),Act("Delete",()=>
             {
                 var p=Selected();

@@ -99,7 +99,9 @@ internal sealed partial class FamilyDesk
             var report=files.History.Digest(id,DateOnly.FromDateTime(end.Value),device.Zone());
             summary.Text=Ui.Minutes(report.Seconds)+" this week   ·   "+Ui.Minutes(report.Previous)+" preceding   ·   "+
                 report.Requests+" requests   ·   "+report.Blocked+" blocks";
-            highlights.Text=(report.Seconds>0?$"Busiest hour · {Array.IndexOf(report.Hours,report.Hours.Max()):00}:00   ":"")+
+            highlights.Text=(report.Hosted>0?Ui.Minutes(report.Hosted)+" of this time hosted Together.   ":"")+
+                (report.Joined>0?"Also joined a sibling for "+Ui.Minutes(report.Joined)+".   ":"")+
+                (report.Seconds>0?$"Busiest hour · {Array.IndexOf(report.Hours,report.Hours.Max()):00}:00   ":"")+
                 string.Join("   ",report.Highlights.Take(3));
             assignments.Clear();
             var rows=report.Apps.Select(a=>(Item:a,Site:false)).Concat(report.Sites.Select(a=>(Item:a,Site:true)));

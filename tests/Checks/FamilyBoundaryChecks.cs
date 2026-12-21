@@ -42,9 +42,12 @@ internal static class FamilyBoundaryChecks
         foreach(bool personal in new[]{false,true})
         {
             var room=new Files(Path.Combine(root,personal?"charge-each":"charge-joint"));
-            Demo.Create(room);
+            Directory.CreateDirectory(room.PathOf("control"));
+            Directory.CreateDirectory(room.PathOf("reports"));
+            Files.Write(room.PathOf("device.json"),device);
             Files.Write(room.PolicyFile,policy);
             var db=room.History;
+            db.Save(Usage.Empty(),[],day);
             Policy Latest()=>room.LoadPolicy(device);
             db.Submit("mia","together","noah",now,zone:zone,latest:Latest,explanation:"Movie night");
             var request=db.Requests("mia").Single();
@@ -56,6 +59,8 @@ internal static class FamilyBoundaryChecks
                 session.Personal==personal && session.Until==now.AddMinutes(15) &&
                 db.Requests("mia").Single() is {Actor:"Jamie",Note:"Enjoy!",Status:"approved",Explanation:"Movie night"},
                 $"Together approval records the parent's choice and both messages (personal={personal})");
+            Reject(()=>db.Submit("mia","together","noah",now.AddMinutes(2),zone:zone,latest:Latest),
+                "an active Together session cannot generate a second request");
             var measured=Usage.Empty();
             var meter=new Meter(measured,zone,db);
             List<Slice> samples=[];
@@ -68,6 +73,19 @@ internal static class FamilyBoundaryChecks
                 spent.Get("mia","pool","movie")== (personal?0:15) && spent.Get("noah","pool","movie")==0 &&
                 spent.Get("noah","guestApp","paint")==15 && db.Spans("mia",day) is [{Seconds:15}],
                 $"reloaded history bills the selected allowance and keeps one physical session (personal={personal})");
+            var hostWeek=db.Digest("mia",day,zone);
+            var guestWeek=db.Digest("noah",day,zone);
+            var activeGroup=BudgetEngine.Evaluate(approved,"mia",now.AddSeconds(15),zone,spent,k=>db.Totals(k,day,spent));
+            check(hostWeek is {Hosted:15,Joined:0,Seconds:15} && guestWeek is {Hosted:0,Joined:15,Seconds:0} &&
+                activeGroup.View.Group is {Remaining:885,Members:["mia","noah"]} currentGroup && currentGroup.Personal==personal &&
+                activeGroup.View.Together is {Hosted:15,Joined:0} &&
+                BudgetEngine.Pool(approved,"noah",spent,true) is {Hosted:0,Joined:15},
+                "daily and weekly reports distinguish hosting from joining without duplicating the physical total");
+            check(db.Digest("mia",day.AddDays(6),zone).Hosted==15 &&
+                db.Digest("noah",day.AddDays(7),zone).Joined==0 && db.Digest("mia",day.AddDays(-1),zone).Hosted==0,
+                "the selected week includes the first and last days and excludes adjacent activity");
+            check(db.Submit("mia","together","noah",now.AddMinutes(15),zone:zone,latest:Latest)==History.RequestSent,
+                "a new Together request is possible at the exact end of an approved session");
         }
 
         history.Weekly("mia",day.AddDays(3),now.AddDays(3));

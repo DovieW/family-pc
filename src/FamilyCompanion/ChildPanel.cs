@@ -366,8 +366,10 @@ internal sealed partial class ChildPanel : Form
         if(view.Reason=="schedule" && view.NextHours!=null)hours="Next opening · "+view.NextHours;
         string detail=hours+(options.Activity && options.DailyLimit ? $"    ·    {view.Budget} min today" : "")+
             (options.IdleLockMinutes>0 ? $"    ·    Locks after {options.IdleLockMinutes} min away" : "");
+        var group=family?.Time.Group;
+        if(group!=null)detail="Together    ·    "+(group.Personal?"Each person’s time":"Joint allowance")+"    ·    "+hours;
         banner.Set("Hi, "+view.Name+"!",title,detail,view.Enforce ? "Family rules on" : "Preview only",
-            limited ? Math.Clamp(view.Remaining*100/Math.Max(1,view.Budget*60),0,100) : -1);
+            limited && group==null ? Math.Clamp(view.Remaining*100/Math.Max(1,view.Budget*60),0,100) : -1);
         List<ChildRow> rows =
         [
             new("web","site","Websites",!options.Websites ? "Family PC filtering is off" :

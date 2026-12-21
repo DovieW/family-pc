@@ -91,6 +91,8 @@ internal sealed class MyDay : Form
     private readonly ChildList budgets=new("My time budgets"),messages=new("Messages"),wishlist=new("Wish list");
     private readonly Label status=Ui.Text("",10,true);
     private readonly Label reason=Ui.Text("",10);
+    private readonly Label togetherTitle=Ui.Text("",15,true),togetherDetail=Ui.Text("",10);
+    private readonly Action compose;
     private readonly TextBox note=new(){PlaceholderText="Why do you need this? (optional)",Width=355,MaxLength=200,AccessibleName="Optional reason"};
     private readonly ComboBox profiles=new(){Width=215,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Choose a profile"};
     private readonly CheckedListBox siblings=new(){CheckOnClick=true,IntegralHeight=false,Dock=DockStyle.Fill,
@@ -132,8 +134,8 @@ internal sealed class MyDay : Form
         var profileRow=Ui.Row(profiles,askProfile);
         profileRow.Visible=f.Profiles && f.AskProfile;
         pages.Add(Ui.Page("My budgets",Ui.Stack(1,reason,budgets,Ui.Row(askMinutes,profileRow))));
-        if(f.Together)pages.Add(Ui.Page("Together",Ui.Stack(2,Ui.Text("Who’s watching with you?",15,true),
-            Ui.Text(model.Siblings.Length>0?"Choose one or more names. A parent chooses how to count time. Everyone’s rules apply.":"Ask a parent to add a sibling to your group."),siblings,Ui.Row(askTogether))));
+        togetherTitle.MaximumSize=togetherDetail.MaximumSize=new(650,0);
+        if(f.Together)pages.Add(Ui.Page("Together",Ui.Stack(2,togetherTitle,togetherDetail,siblings,Ui.Row(askTogether))));
         if(f.Messages)
         {
             letterBody.MaximumSize=new(660,0);
@@ -169,8 +171,9 @@ internal sealed class MyDay : Form
         void Compose()
         {
             noteRow.Visible=f.Explanations && (tabs.SelectedIndex==0 && (f.AskCategory || f.AskProfile) ||
-                tabs.SelectedIndex==1 && f.Together && f.AskTogether);
+                tabs.SelectedIndex==1 && f.Together && f.AskTogether && current.Time.Session==null);
         }
+        compose=Compose;
         tabs.SelectedIndexChanged+=(_,_)=>{status.Text="";Compose();};
         Compose();
         var close=Ui.Button("Back to My Time",Close);
@@ -204,6 +207,9 @@ internal sealed class MyDay : Form
         current=model;
         var t=model.Time;
         var next=t.Next==null?"Your current profile":"Next · "+t.Next.Name+" at "+t.Next.At.LocalDateTime.ToString("t");
+        var watching=t.Group;
+        if(watching!=null)next=Ui.Minutes(watching.Remaining)+" left together · "+
+            (watching.Personal?"Each person’s time":"Joint allowance");
         banner.Set("My day",t.Profile,next,t.Session==null?t.Source:"Together",-1);
         reason.Text=model.Features.Reasons?t.Explanation:"Daily totals follow you across profiles.";
         var rows=t.Categories.Select(c=>new ChildRow(c.Id,"time",c.Name,
@@ -217,8 +223,33 @@ internal sealed class MyDay : Form
         if(budgets.SelectedIndex<0 && model.CanAsk.Contains("category"))
             budgets.SelectedIndex=Array.FindIndex(t.Categories,c=>c.Remaining!=null);
         askProfile.Enabled=model.CanAsk.Contains("profile") && profiles.Items.Count>0;
-        askTogether.Visible=model.Features.AskTogether;
-        askTogether.Enabled=model.CanAsk.Contains("together") && siblings.Items.Count>0;
+        if(model.Features.Together)
+        {
+            if(watching!=null)
+            {
+                var names=model.Siblings.Where(s=>watching.Members.Contains(s.Id)).Select(s=>s.Name);
+                togetherTitle.Text="Watching with "+string.Join(", ",names);
+                togetherDetail.Text=(watching.Personal?"Everyone uses their own time.":"You’re sharing one allowance.")+
+                    " Everyone’s rules apply. Save your work before Together ends.";
+            }
+            else
+            {
+                togetherTitle.Text="Who’s watching with you?";
+                togetherDetail.Text=model.Siblings.Length>0?
+                    "Choose one or more names. A parent chooses how to count time. Everyone’s rules apply.":
+                    "Ask a parent to add a sibling to your group.";
+            }
+            if(watching!=null || !siblings.Enabled)
+                for(int i=0;i<model.Siblings.Length;i++)
+                {
+                    bool included=watching?.Members.Contains(model.Siblings[i].Id)==true;
+                    if(siblings.GetItemChecked(i)!=included)siblings.SetItemChecked(i,included);
+                }
+            siblings.Enabled=watching==null;
+            askTogether.Visible=model.Features.AskTogether && t.Session==null;
+            askTogether.Enabled=model.CanAsk.Contains("together") && siblings.Items.Count>0 && t.Session==null;
+            compose();
+        }
         askMinutes.Visible=model.Features.AskCategory && model.Features.Budgets;
         UpdateRequest();
         messages.ShowRows(model.Messages.Length==0?[new("empty","message","No messages yet","New notes will appear here.","")]:
@@ -235,6 +266,8 @@ internal sealed class MyDay : Form
             if(wishlist.Parent==null)wishlist.Dispose();
             if(letterBody.Parent==null)letterBody.Dispose();
             if(siblings.Parent==null)siblings.Dispose();
+            if(togetherTitle.Parent==null)togetherTitle.Dispose();
+            if(togetherDetail.Parent==null)togetherDetail.Dispose();
             if(askTogether?.Parent==null)askTogether?.Dispose();
         }
         base.Dispose(disposing);

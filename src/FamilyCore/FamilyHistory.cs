@@ -10,7 +10,7 @@ public record Edit(long Id,int Revision,long At,string Actor,string Action,strin
 public record Delta(string Path,string Before,string After);
 public record Review(long Id,Delta[] Changes);
 public record Recap(int Seconds,int Previous,AppTime[] Apps,AppTime[] Sites,string[] NewApps,string[] NewSites,
-    int Requests,int Blocked,int[] Hours,string[] Highlights,DateOnly From,DateOnly To);
+    int Requests,int Blocked,int[] Hours,string[] Highlights,DateOnly From,DateOnly To,int Hosted=0,int Joined=0);
 
 public sealed partial class History
 {
@@ -206,6 +206,8 @@ public sealed partial class History
         var previous=report.Previous;
         using var db=Open(false);
         using var cmd=db.CreateCommand();
+        bool hasGroupTime=Exists(cmd,"family_seconds");
+        cmd.Parameters.Clear();
         cmd.Parameters.AddWithValue("$c",child);
         cmd.Parameters.AddWithValue("$first",DayKey(start));
         cmd.Parameters.AddWithValue("$last",DayKey(end));
@@ -227,6 +229,18 @@ public sealed partial class History
         }
         cmd.Parameters.AddWithValue("$from",StartOf(start,zone));
         cmd.Parameters.AddWithValue("$to",StartOf(end.AddDays(1),zone));
+        int hosted=0,joined=0;
+        if(hasGroupTime)
+        {
+            cmd.CommandText="""
+                SELECT kind,SUM(seconds) FROM family_seconds
+                WHERE child=$c AND day BETWEEN $first AND $last AND kind IN ('hosted','together')
+                GROUP BY kind
+                """;
+            using var rows=cmd.ExecuteReader();
+            while(rows.Read())
+                if(rows.GetString(0)=="hosted")hosted=rows.GetInt32(1);else joined=rows.GetInt32(1);
+        }
         List<string> highlights=[];
         int delta=current.Total-previous.Total;
         if(previous.Total>0 && Math.Abs(delta)>=Math.Max(1800,previous.Total/4))
@@ -234,6 +248,6 @@ public sealed partial class History
         for(int i=0;i<24;i++)
             if(current.Hours[i]>=1800 && previous.Hours[i]==0)highlights.Add($"New activity around {i:00}:00 · {current.Hours[i]/60} minutes");
         return new(current.Total,previous.Total,current.Apps,current.Websites,New("activity","app"),New("sites","host"),
-            Count("'requested','cutoff'"),Count("'blocked'"),current.Hours,[..highlights],start,end);
+            Count("'requested','cutoff'"),Count("'blocked'"),current.Hours,[..highlights],start,end,hosted,joined);
     }
 }

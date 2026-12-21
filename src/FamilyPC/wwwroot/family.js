@@ -96,13 +96,28 @@ export function familyTools(ui) {
         return save({...familyWith({...plan(),features}),undo:undo.checked},'Family features saved');
       },...groups,el('fieldset','',el('legend','','All children'),check('Configuration restore',undo,'Keep local copies for undo.'))));
   }
+  function endSession() {
+    const j=data().joint;
+    if(!j)return;
+    confirm('End Together?',people([j.host])+' can continue alone under their usual rules. Everyone else should leave the screen.',
+      'End for everyone',()=>update({action:'endJoint',key:j.id},'Session ended',j.host));
+  }
+  function activeSession() {
+    const j=data().joint;
+    if(!j||!j.members.includes(child().id))return [];
+    const host=data().children.find(c=>c.id===j.host);
+    const group=host?.time.group;
+    const heading=group?'Together · '+display(group.remaining)+' left':'Together is ending';
+    const funding=j.personal?'Personal time for each child':'Joint allowance';
+    const names=people(j.members);
+    return [card(row('clock',heading,names+' · '+funding,pools))];
+  }
   function home() {
     const p=plan(),f=p.features,t=child().time;
     if(!Object.values(f).some(Boolean))return [];
     const panel=el('section','card family summaryPanel',
       el('div','spread',el('div','',sub(t.source==='Everyday'?'Active profile':t.source),heading(t.profile)),action('Manage',hub)));
     if(t.next)panel.append(info('Next · '+t.next.name+' · '+dateTime(t.next.at)));
-    if(t.session)panel.append(info('Together until '+dateTime(t.until)));
     if(t.regular!==child().used)panel.append(sub(display(child().used)+' on screen · '+display(t.regular)+' toward regular time'));
     if(f.budgets)for(const c of t.categories.slice(0,3))panel.append(bar(c));
     if(t.pool)panel.append(row('clock',t.pool.name,display(t.pool.remaining)+' available',pools));
@@ -294,12 +309,16 @@ export function familyTools(ui) {
         sub(people(Object.keys(pool.members))));
       if(current)box.append(info(display(current.remaining)+' available to '+child().name+(pool.mode==='cap'?
         ' · '+display(current.reserved)+' reserved · '+display(current.flexible)+' flexible':'')));
+      if(current?.hosted)box.append(sub('Hosted today · '+display(current.hosted)));
+      if(current?.joined)box.append(sub('Joined a sibling today · '+display(current.joined)));
       box.append(action('Edit group',()=>poolEditor(pool)));
       if(pool.mode==='together'&&current&&!data().joint)box.append(action('Start together',()=>together(pool)));
       return box;
     });
     const j=data().joint;
-    show('Shared screen time',...(j?[info('Together · '+people(j.members)+' until '+dateTime(j.until)),
+    show('Shared screen time',...(j?[heading('Together · '+people(j.members)),
+      info(people([j.host])+' hosts · '+(j.personal?'Personal time for each child':'Joint allowance')),
+      sub('Approved until '+dateTime(j.until)+'. Earlier limits still apply.'),
       action('End together session',()=>update({action:'endJoint',key:j.id},'Session ended',j.host))]:[]),
       action('New group',()=>poolEditor()),...list,
       info('Turn on Shared cap or extra time and Together sessions for the participants in Family features.'),action('Family features',settings));
@@ -464,6 +483,8 @@ export function familyTools(ui) {
       box.replaceChildren(el('div','actions',action('Previous week',()=>digest(shiftDay(end,-7))),next),
         el('div','callout',sub(child().name+' · '+dayLabel(report.from)+' – '+dayLabel(report.to)),heading(display(report.seconds)+' on screen'),
           info(display(report.previous)+' in the previous week'),sub(report.seconds?'Busiest hour · '+String(peak).padStart(2,'0')+':00':'No recorded activity')),
+        ...(report.hosted?[info(display(report.hosted)+' of that time was spent hosting a Together session.')]:[]),
+        ...(report.joined?[info('Also joined a sibling for '+display(report.joined)+'. That screen time is counted on the host account.')]:[]),
         info(report.requests+' requests · '+report.blocked+' observed blocks'),...report.highlights.map(info),
         ...totals('Favorite programs',report.apps,false),...totals('Top websites',report.sites,true),
         heading('First seen'),info([...report.newApps,...report.newSites].join(' · ')||'No new apps or sites recorded.'));
@@ -548,5 +569,5 @@ export function familyTools(ui) {
     return [...(f.timeline?[row('activity','Activity timeline','See this day in order',()=>timeline(day))]:[]),
       ...(f.digest?[row('clock','Weekly digest','7 days ending '+dayLabel(day),()=>digest(day))]:[])];
   }
-  return {home,hub,historyRows,assignActivity,simulate,plan,digestNotice};
+  return {home,hub,activeSession,endSession,historyRows,assignActivity,simulate,plan,digestNotice};
 }

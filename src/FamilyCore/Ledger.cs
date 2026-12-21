@@ -41,6 +41,7 @@ public sealed class DayLedger(DateOnly day)
         var state=policy.Resolve(host,at,zone);
         var hostCategory=state.Classify(slice.App,slice.Page?.Page.Host);
         bool detailed=state.Plan.Features.Timeline && state.Rule.Controls.Activity;
+        if(joint!=null)Charge(host,"hosted",joint.Pool,seconds);
         if(funded)Charge(host,"pool",joint!.Pool,seconds);
         foreach(var id in members)
         {

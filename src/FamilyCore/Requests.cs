@@ -168,6 +168,8 @@ public sealed partial class History
         }
         string Together()
         {
+            Guard.That(active?.Live?.Joint is not {} session || session.Until<=now,
+                "A Together session is in progress. Check My day.");
             var keys=(input??"").Split(',').Where(k=>k!=child).Distinct().Order().ToArray();
             Guard.That(keys.Length>0 && active!=null && keys.All(k=>BudgetEngine.CanJoin(active,child,k)),
                 "Choose eligible siblings in your together group.");

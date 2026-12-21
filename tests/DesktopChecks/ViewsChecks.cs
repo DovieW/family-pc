@@ -92,6 +92,19 @@ internal static class ViewsChecks
             siblings.SetItemChecked(0,true);
             Hit(day,"Ask to use together");
             Expect(sent=="together","native joint request");
+            control.Apply("noah",new(3,"pause",Paused:false));
+            control.Apply("mia",new(4,"joint",Minutes:15,Members:["noah"],Personal:true));
+            var approved=model with {Time=control.Detail("mia").Time,CanAsk=model.CanAsk.Except(["together"]).ToArray()};
+            day.UpdateView(approved);
+            Application.DoEvents();
+            Expect(!siblings.Enabled && siblings.CheckedItems.Count==1 &&
+                Find<Label>(day).Any(l=>l.Visible && l.Text=="Watching with Noah") &&
+                !Find<Button>(day).Any(b=>b.Visible && b.Text=="Ask to use together"),"show approved Together participants");
+            capture(day,"my-day-active");
+            control.Apply("mia",new(5,"endJoint",Key:approved.Time.Session));
+            day.UpdateView(model);
+            Application.DoEvents();
+            Expect(siblings.Enabled && siblings.CheckedItems.Count==0,"clear participants after Together ends");
         }
         using(var panel=new ChildPanel())
         {
