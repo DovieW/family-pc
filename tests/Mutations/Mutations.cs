@@ -14,6 +14,17 @@ static class Mutations
         ("Profiles.cs","Features.Profiles)return null","Features.Schedule)return null"),
         ("Profiles.cs","Plan.Features.Exemptions &&","false &&"),
         ("Profiles.cs","site.Length>length","site.Length<length"),
+        ("OfflineWorkspace.cs","EnforcementMode\")!=\"Enabled\"","EnforcementMode\")==\"Enabled\""),
+        ("OfflineWorkspace.cs"," || (now-Checked).TotalSeconds is <0 or >40",""),
+        ("OfflineWorkspace.cs","if(!allowed.Contains(file))return false;",""),
+        ("OfflineWorkspace.cs","support?.Contains(p,StringComparer.OrdinalIgnoreCase)==true","true"),
+        ("OfflineWorkspace.cs","return present;","return true;"),
+        ("OfflineWorkspace.cs","Sid!=sid || ",""),
+        ("OfflineWorkspace.cs","if(!Denies(\"Appx\",\"FilePublisherRule\").Any(AllPackages))return null;",""),
+        ("BudgetEngine.cs","!verified || Decision.Reason","Decision.Reason"),
+        ("BudgetEngine.cs","!OfflineCandidates().Contains(app)","false"),
+        ("BudgetEngine.cs","Effective.Network.Length!=0","false"),
+        ("BudgetEngine.cs","foreach(var member in policy.Rules.Keys)","foreach(var member in pool.Members.Keys)"),
         ("BudgetEngine.cs"," || !policy.Rules[member].Controls.Activity",""),
         ("BudgetEngine.cs","joint.Until<=now","joint.Until<now"),
         ("BudgetEngine.cs","flexible-=Math.Max(spent,reserve)","flexible-=spent"),
@@ -278,7 +289,7 @@ static class Mutations
                     yield return new(tree,expression.Span,expression.ToString(),right+" - "+left);
                     continue;
                 }
-                if(token.Text=="+" && left.ToString()=="RequestTables" && right.ToString()=="BrowsingSchema")
+                if(token.Text=="+" && right.ToString() is "FamilySchema" or "RequestTables" or "BrowsingSchema")
                 {
                     foreach(var only in new[]{left,right})yield return new(tree,expression.Span,expression.ToString(),only.ToString());
                     continue;
