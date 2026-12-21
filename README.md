@@ -14,9 +14,9 @@ Manage a shared Windows PC from an iPhone Home Screen app on home Wi-Fi, or use 
 
 | Interface | Examples with fictional data |
 | --- | --- |
-| Parent on Wi-Fi | [Today](docs/preview/today.png) · [Reply to a request](docs/preview/request.png) · [Live View](docs/preview/live.png) · [Phone alerts](docs/preview/alerts.png) |
+| Parent on Wi-Fi | [Today](docs/preview/today.png) · [Reply to a request](docs/preview/request.png) · [Live View](docs/preview/live.png) · [Phone alerts](docs/preview/alerts.png) · [Open a software alert](docs/preview/program-notice.png) |
 | Rules and history | [Child controls](docs/preview/controls.png) · [Split schedule](docs/preview/calendar.png) · [Programs](docs/preview/programs.png) · [Software changes](docs/preview/program-changes.png) · [Day](docs/preview/history.png) · [Compare periods](docs/preview/compare.png) · [Visits](docs/preview/visits.png) |
-| Windows administrator | [Overview](docs/preview/parent.png) · [Protection status](docs/preview/protection.png) · [Review settings](docs/preview/review.png) |
+| Windows administrator | [Overview](docs/preview/parent.png) · [Protection status](docs/preview/protection.png) · [Software history](docs/preview/software-history.png) · [Review settings](docs/preview/review.png) |
 | Child | [My time](docs/preview/child.png) · [Chrome popup](docs/preview/chrome.png) · [Website time is up](docs/preview/website-time.png) · [Sharing invitation](docs/preview/prompt.png) |
 
 ## Family controls

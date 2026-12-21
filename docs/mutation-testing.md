@@ -56,10 +56,16 @@ The runner checks the original build and a clean recompilation of each target. I
 | Chrome budgets, program history, service diagnostics and activation checks | 495 | 8 | 20 | 0 |
 | Profile, deadline, subscription and overnight test improvements | 501 | 2 | 20 | 0 |
 | Per-event notification retry tracking and six verified replays | 502 | 2 | 20 | 0 |
+| Program notification preferences and delivery retries | 511 | 3 | 20 | 0 |
+| Check opt-out on a phone waiting for another delivery attempt | 515 | 2 | 20 | 0 |
+| Mutate individual choices and elapsed intervals | 549 | 4 | 0 | 0 |
+| [Exercise failed frames and overlapping recovery windows](https://github.com/DovieW/family-pc/commit/69af4e0) | 551 | 2 | 0 | 0 |
 
 In MT-005 the simulated provider kept returning HTTP 410 after the expiry case. That fixture problem prompted a check of what happens if the actual app posts the same address again. Both the original server and the browser reproduced the incorrect result. The test provider now accepts a new address and verifies delivery of the first event after unmuting. Only the product failure counts.
 
-The expanded runs include upgrades, storage, recovery deadlines, browser reporting, alerts, schedule exceptions, the request ledger, timers and policy settings. Twenty edits could not compile. Both surviving changes produced equivalent decisions.
+Twenty changes in earlier runs could not compile. The runner now removes one option from a pattern, reverses an elapsed interval or tests one part of a schema at a time. It also avoids leaving a pattern variable unassigned when changing a condition. All 553 mutations in the latest run compiled.
+
+Tests now cover opting out of software notifications during a retry, a failed Live View frame and separate, overlapping recovery windows for the child companion and Chrome. The unmodified program passed those new checks, so they did not add to the six confirmed defects. Both remaining changes produce equivalent decisions.
 
 - In `Control.TemporaryStorage`, a grant with exactly the same deadline either returns immediately or sets the deadline to its existing value. The regression tests also exercise shorter, longer and permanent approvals.
 - In `UpdateSettings.InWindow`, the explicit equality case returns false before the comparison of start and end hours. The validator also rejects an equal start and end.
