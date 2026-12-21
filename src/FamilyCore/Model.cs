@@ -100,6 +100,7 @@ public sealed record Policy(int Revision, Dictionary<string, Rule> Rules, Comput
             device.Children.All(c => Rules.ContainsKey(c.Id)), "Policy must match the enrolled accounts.");
         foreach (var rule in Rules.Values) rule.Validate();
         Family?.Validate(this);
+        Live?.Validate(this);
     }
 }
 

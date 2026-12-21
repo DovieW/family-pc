@@ -96,7 +96,8 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         var day=DateOnly.FromDateTime(local);
         var panel = message.Panel ? new ChildView(child.Name, device.Enforce, decision.Reason, limits.Remaining,
             decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
-            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers,now,zone),decision.Budget,rule.Controls,
+            rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers,now,zone)
+                .Select(w=>w.ForDisplay(evaluation?.Current.Plan??ChildPlan.Empty,device)).ToArray(),decision.Budget,rule.Controls,
             rule.NextHours(local,decision.Remaining),rule.Active(now),rule.Network,rule.DomainLimits,
             message.Before!=null?files.History.Timeline(child.Id,zone,before:message.Before,requestsOnly:true,size:25):null,
             rule.Day(day).Describe(),rule.AllowStorageUntil>now?rule.AllowStorageUntil:null,
@@ -104,7 +105,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
             rule.DomainLimits.Count>0?files.History.WebsiteSeconds(child.Id,day):null,Family()) : null;
         return new(limits.Remaining, app != null && limits.Restricted.Contains(app), feedback, panel,
             rule.Paused || (device.Enforce && decision.Reason != "available") ? "off" : rule.ShareMode,
-            rule.Controls.Activity, rule.Controls.Activity && rule.Controls.DailyLimit, CanAsk("app"),
+            rule.Controls.Activity, evaluation?.View.Limited(rule.Controls)??(rule.Controls.Activity && rule.Controls.DailyLimit), CanAsk("app"),
             rule.Controls.Activity && rule.Controls.Accounting=="playback",letter);
     }
 
@@ -159,7 +160,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
                     var now=DateTimeOffset.UtcNow;
                     bool foreground=console.GetValueOrDefault(child.Id) && Recent(child.Id,now).App=="chrome";
                     var answer = ChromeRequests.Handle(buffer.AsSpan(1,count-2), files.History, child,
-                        device.Enforce, status.Rule, status.Decision,now,Browser,foreground,zone,latest:()=>files.LoadPolicy(device),budget:status.Budget);
+                        device.Enforce, status.Rule, status.Decision,now,Browser,foreground,zone,latest:()=>files.LoadPolicy(device),budget:status.Budget,evaluation:status.Evaluation);
                     output = JsonSerializer.Serialize(answer, ChromeRequests.Json);
                 }
                 else if (buffer[0] == (byte)'{')

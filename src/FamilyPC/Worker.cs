@@ -101,9 +101,11 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 var options = rule.Controls;
                 bool unlocked=state is "active" or "idle";
                 var report=link.Browser.Read(child.Id);
+                bool profileTabs=features.Budgets || features.Profiles || BudgetEngine.Session(policy,child.Id,now)!=null;
                 bool cutoffFailed=device.Enforce && unlocked && options is {Websites:true,Activity:true,WebHistory:true} &&
-                    (features.Budgets || options.SiteLimits && rule.DomainLimits.Count!=0) && link.Browser.CutoffFailed(child.Id,now);
+                    (profileTabs || options.SiteLimits && rule.DomainLimits.Count!=0) && link.Browser.CutoffFailed(child.Id,now);
                 bool reporting=report?.Reporting(now,app=="chrome" && ReportingMode.NeedsFocus(options))==true;
+                bool compatible=!profileTabs || !options.WebHistory || report?.SupportsProfiles==true;
                 bool chromeOpen=link.ChromeOpen(child.Id) || app=="chrome";
                 bool playing=unlocked && connected && (app=="chrome" ? reporting && report!.Playing : link.Playing(child.Id,now));
                 bool measuring=unlocked && rule.Chargeable(TimeSpan.FromTicks(session!.IdleTicks),playing);
@@ -131,11 +133,11 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 if(cutoffs[child.Id].Reached(device.Enforce,unlocked,rule,decision,date) && resolved.CanAsk("time"))
                     files.History.Submit(child.Id,"time",null,now,date,zone);
                 var recovery=recoveries[child.Id].Check(rule,now,device.Enforce,unlocked,connected,chromeOpen,
-                    reporting,report?.Version,report?.At,cutoffFailed);
+                    reporting && compatible,report?.Version,report?.At,cutoffFailed);
                 rule=eval.Effective;
                 options=rule.Controls;
-                BudgetSnapshot? budget=TabBudget.For(rule,eval.Exhausted,device.Enforce,unlocked,features.Budgets || eval.View.Session!=null) is {} limitsForTabs?
-                    new(limitsForTabs,now,date,features.Budgets || eval.View.Session!=null):null;
+                BudgetSnapshot? budget=TabBudget.For(rule,eval.Exhausted,device.Enforce,unlocked,profileTabs) is {} limitsForTabs?
+                    new(limitsForTabs,now,date,profileTabs):null;
                 var limits=new AppState(decision.Remaining,device.Enforce?eval.BlockedApps.ToHashSet():[]);
                 link.Set(child.Id,limits,rule,decision,unlocked,budget,eval,policy);
                 var intent=AccessIntent.For(child,rule,limits,recovery.PauseChrome);

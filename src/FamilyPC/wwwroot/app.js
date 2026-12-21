@@ -275,7 +275,7 @@ function today() {
     meter.hidden=true;
     const [summary,detail]=hero.querySelectorAll('p');
     summary.textContent='used today';
-    detail.textContent=label || 'No daily limit';
+    detail.textContent=label || (child.time?.session || child.time?.pool?.mode==='cap' ? remaining+' left · shared time' : 'No daily limit');
     if (!tracking) {
       hero.querySelector('h1').textContent='Tracking off';
       summary.textContent='Activity is not being recorded.';
@@ -524,12 +524,12 @@ function devices() {
       try {
         if (!await request('phones/'+p.id+'/revoke',{})) return;
         dialog.close();
-        if (p.current) showPair(); else await refresh(true);
+        showPair();
       } catch(e) { error(e); }
     };
     if (!p.current) {list.append(row('devices',p.parent||'Unassigned phone','Managed on Windows'));continue;}
     list.append(button('row', () => confirm('Remove device?', 'It will need a new pairing code.', 'Remove access', revoke),
-      el('span','desc', p.current ? 'This device · '+(p.parent||'Assign on Windows') : 'Paired phone', sub('Paired '+dateTime(p.paired)+' · Renews by '+dateTime(p.expires))), icon('right')));
+      el('span','desc', 'This device · '+(p.parent||'Assign on Windows'), sub('Paired '+dateTime(p.paired)+' · Renews by '+dateTime(p.expires))), icon('right')));
   }
   const health = el('section','card',el('h2','','PC health'));
   health.append(row('devices','PC options','Health checks and automatic updates',()=>preferences(true)));

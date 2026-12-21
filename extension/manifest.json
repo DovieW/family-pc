@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Family PC — Requests and activity",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Ask a parent, check replies and see when your family records active websites, URLs and page titles on this Windows PC.",
   "icons": {
     "16": "icon16.png",

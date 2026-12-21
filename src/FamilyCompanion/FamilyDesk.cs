@@ -128,7 +128,7 @@ internal sealed partial class FamilyDesk : Form
             error.Text="";
             for(int i=0;i<navigation.Count;i++)navigation[i].Active=i==index;
             caption.Text=NameOf(id)+"   /   "+Labels[index];
-            detail.Text=time.Profile+"   ·   "+time.Source+(time.Next==null?"":"   ·   Next is "+time.Next.Name+" at "+device.LocalTime(time.Next.At).ToString("g"))+
+            detail.Text=time.Profile+(time.Source==time.Profile?"":"   ·   "+time.Source)+(time.Next==null?"":"   ·   Next is "+time.Next.Name+" at "+device.LocalTime(time.Next.At).ToString("g"))+
                 (device.Enforce?"":"   ·   Preview");
             var next=index switch
             {

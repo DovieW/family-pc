@@ -67,3 +67,16 @@ test('detailed URLs and titles are filtered locally before transmission',()=>{
   assert.equal(observation(page,full,true).title,undefined);
   assert.equal(observation(page,full,true).audible,false);
 });
+
+test('website cutoff requests use the most specific category or the fallback',async()=>{
+  const {stoppedCategory}=await import('../../extension/domain.js');
+  const family={categories:[
+    {id:'games',sites:['game.example'],remaining:0},
+    {id:'math',sites:['learn.game.example'],remaining:null},
+    {id:'other',sites:[],remaining:0,fallback:true}
+  ]};
+  assert.equal(stoppedCategory('fun.game.example',family).id,'games');
+  assert.equal(stoppedCategory('learn.game.example',family),undefined);
+  assert.equal(stoppedCategory('new.example',family).id,'other');
+  assert.equal(stoppedCategory('game.example'),undefined);
+});

@@ -307,7 +307,7 @@ public sealed partial class Control(Device device, Files files, TimeProvider clo
                         c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
                         schedule=rule.Calendar, nextHours=rule.NextHours(local.DateTime,decision.Remaining), grants=rule.Active(now),
                         internetApps=rule.Network, siteLimits=rule.DomainLimits, rule.ShareMode, options = rule.Controls,
-                        requests = files.History.Requests(c.Id, rule.Answers,now,zone),
+                        requests = files.History.Requests(c.Id, rule.Answers,now,zone).Select(w=>w.ForDisplay(policy.Plan.For(c.Id),device)).ToArray(),
                         storageBlocked = rule.StorageBlocked(now), rule.AllowStorageUntil,
                         used, decision, time=evaluation.View, reading, rule.WebMode, blockedSites = rule.BlockedSites ?? [],
                         firstDay = files.History.FirstDay(c.Id, today), apps = rule.Apps ?? [], activity = files.History.Day(c.Id, today).Apps,

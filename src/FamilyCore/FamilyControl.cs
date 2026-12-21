@@ -140,7 +140,8 @@ public sealed partial class Control
                 var ledger=files.History.Ledger(date,usage);
                 var candidate=policy with {Live=live with {Joint=joint}};
                 var evaluation=BudgetEngine.Evaluate(candidate,id,now,zone,ledger,k=>files.History.Totals(k,date,ledger));
-                Guard.That(!evaluation.EndJoint && evaluation.View.Session!=null,"Check everyone's pause, hours and time allowances.");
+                Guard.That(evaluation.View.Session!=null && !evaluation.EndJoint,
+                    "Check everyone’s pause, hours and allowances. A website budget also needs website history on the host.");
                 Guard.That(demo || usage.Now.GetValueOrDefault(id)?.State is "active" or "idle","Sign into the host account first.");
                 live=candidate.Runtime;
                 break;

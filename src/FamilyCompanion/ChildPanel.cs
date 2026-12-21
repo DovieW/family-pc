@@ -346,7 +346,7 @@ internal sealed partial class ChildPanel : Form
             ready=true;
             SetOptions(controls);
         }
-        bool limited=options.Activity && (options.DailyLimit || family?.Time.Pool?.Mode=="cap" || family?.Time.Session!=null);
+        bool limited=family?.Time.Limited(options)??(options.Activity && options.DailyLimit);
         int minutes=(int)Math.Ceiling(view.Remaining/60.0);
         string title=view.Reason switch
         {
@@ -358,7 +358,7 @@ internal sealed partial class ChildPanel : Form
         string hours=options.Hours ? TimeOfDay(view.Start)+" – "+TimeOfDay(view.End) : "No set hours";
         if(options.Hours && !string.IsNullOrEmpty(view.HoursToday))hours=view.HoursToday;
         if(view.Reason=="schedule" && view.NextHours!=null)hours="Next opening · "+view.NextHours;
-        string detail=hours+(limited ? $"    ·    {view.Budget} min today" : "")+
+        string detail=hours+(options.Activity && options.DailyLimit ? $"    ·    {view.Budget} min today" : "")+
             (options.IdleLockMinutes>0 ? $"    ·    Locks after {options.IdleLockMinutes} min away" : "");
         banner.Set("Hi, "+view.Name+"!",title,detail,view.Enforce ? "Family rules on" : "Preview only",
             limited ? Math.Clamp(view.Remaining*100/Math.Max(1,view.Budget*60),0,100) : -1);

@@ -17,6 +17,8 @@ async page => {
       window.queries=0;
       if(flags.has('disabled')||flags.has('restrictedActions'))profile.options={
         enabled:!flags.has('disabled'),site:false,time:false,reminders:false,hasLimit:false};
+      if(flags.has('family'))profile.family={profile:'Homework',profiles:[{id:'free',name:'Free time'}],askCategory:true,explain:true,
+        categories:[{id:'games',name:'Games',sites:['games.example'],remaining:0}]};
       if(flags.has('responses'))profile.requests=[
         {kind:'site',target:'science.example',status:'pending',id:'a',reminders:0,waitSeconds:0},
         {kind:'time',target:'',status:'approved',id:'b',reminders:0,waitSeconds:0},
@@ -104,6 +106,16 @@ async page => {
     await go('');
     await shot('dark');
     await page.emulateMedia({colorScheme:'light'});
+    await go('?family');
+    await page.getByLabel('Reason (optional)').fill('I finished my reading');
+    await shot('family');
+    await hit('Ask to switch');
+    ensure(await page.evaluate(()=>window.sent[1].explanation==='I finished my reading' && window.sent[1].value==='free'
+      && window.sent[1].action==='profile'),'profile request and explanation');
+    await go('?family');
+    await page.getByLabel('Profiles and time').selectOption('category:games');
+    await hit('Ask for more time');
+    ensure(await page.evaluate(()=>window.sent[1].action==='category'&& window.sent[1].value==='games'),'category from popup');
     await page.setViewportSize({width:864,height:640});
     const limit=async suffix=>{
       await page.goto(url.origin+'/limit.html'+suffix);
@@ -117,6 +129,11 @@ async page => {
     ensure((await snap()).includes('waiting for a parent') && await page.evaluate(()=>window.sent[1].value)==='games.example',
       'site was not requested');
     await shot('limit-pending');
+    await limit('?family#kids.games.example');
+    ensure((await snap()).includes('Games time is up'),'category cutoff explanation');
+    await shot('category-limit');
+    await hit('Ask a parent');
+    ensure(await page.evaluate(()=>window.sent[1].action==='category' && window.sent[1].value==='games'),'wrong request from category limit');
     await limit('?responses#science.example');
     await hit('Send a reminder');
     ensure((await snap()).includes('Reminder sent.') && !await button('Send a reminder').count(),'no reminder cooldown');

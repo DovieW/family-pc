@@ -93,7 +93,8 @@ internal sealed class MyDay : Form
     private readonly Label reason=Ui.Text("",10);
     private readonly TextBox note=new(){PlaceholderText="Why do you need this? (optional)",Width=355,MaxLength=200,AccessibleName="Optional reason"};
     private readonly ComboBox profiles=new(){Width=215,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Choose a profile"};
-    private readonly CheckedListBox siblings=new(){CheckOnClick=true,Height=108,Width=265,AccessibleName="Who is joining?"};
+    private readonly CheckedListBox siblings=new(){CheckOnClick=true,IntegralHeight=false,Dock=DockStyle.Fill,
+        MinimumSize=new(230,65),BorderStyle=BorderStyle.None,ForeColor=Ui.Ink,Font=Ui.Face(12,true),AccessibleName="Who is joining?"};
     private readonly Label letterBody=Ui.Text("",11);
     private readonly Button askProfile,askMinutes,askTogether;
     private readonly Action<string,string?,string?> send;
@@ -108,7 +109,8 @@ internal sealed class MyDay : Form
         var f=model.Features;
         var pages=new List<Panel>();
         profiles.Items.AddRange(model.Profiles.Select(v=>v.Name).ToArray());
-        if(profiles.Items.Count>0)profiles.SelectedIndex=0;
+        if(profiles.Items.Count>0)
+            profiles.SelectedIndex=Math.Max(0,Array.FindIndex(model.Profiles,p=>p.Name!=model.Time.Profile));
         siblings.Items.AddRange(model.Siblings.Select(v=>v.Name).ToArray());
         askProfile=Ui.Button("Ask to switch",()=>
         {
@@ -130,7 +132,7 @@ internal sealed class MyDay : Form
         profileRow.Visible=f.Profiles && f.AskProfile;
         pages.Add(Ui.Page("My budgets",Ui.Stack(1,reason,budgets,Ui.Row(askMinutes,profileRow))));
         if(f.Together)pages.Add(Ui.Page("Together",Ui.Stack(2,Ui.Text("Who’s watching with you?",15,true),
-            Ui.Text("A parent chooses how to count time. Everyone’s rules apply."),siblings,Ui.Row(askTogether))));
+            Ui.Text(model.Siblings.Length>0?"Choose one or more names. A parent chooses how to count time. Everyone’s rules apply.":"Ask a parent to add a sibling to your group."),siblings,Ui.Row(askTogether))));
         if(f.Messages)
         {
             letterBody.MaximumSize=new(660,0);
@@ -149,10 +151,10 @@ internal sealed class MyDay : Form
         {
             var type=new ComboBox{Width=126,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Wish type"};
             type.Items.AddRange(["Website","App","Game"]);type.SelectedIndex=0;
-            var name=new TextBox{PlaceholderText="What would you like?",Width=265,MaxLength=60,AccessibleName="Wish name"};
+            var name=new TextBox{PlaceholderText="What would you like?",Width=220,MaxLength=253,AccessibleName="Wish name"};
             type.SelectedIndexChanged+=(_,_)=>name.MaxLength=type.SelectedIndex==0?253:60;
             pages.Add(Ui.Page("Wish list",Ui.Stack(1,Ui.Text("Save ideas for later. This won’t send a permission request."),wishlist,
-                Ui.Row(type,name,Ui.Button("Save wish",()=>
+                Ui.Row(type,Ui.Text("Name"),name,Ui.Button("Save wish",()=>
                 {
                     if(string.IsNullOrWhiteSpace(name.Text)){Feedback("Add a name first.");return;}
                     send(new[]{"wish-site","wish-app","wish-game"}[type.SelectedIndex],name.Text.Trim(),null);
@@ -162,11 +164,18 @@ internal sealed class MyDay : Form
                 })))));
         }
         tabs.AddPages([..pages]);
-        note.Visible=f.Explanations;
+        var noteRow=Ui.Row(Ui.Text("Optional reason"),note);
+        void Compose()
+        {
+            noteRow.Visible=f.Explanations && (tabs.SelectedIndex==0 && (f.AskCategory || f.AskProfile) ||
+                tabs.SelectedIndex==1 && f.Together && f.AskTogether);
+        }
+        tabs.SelectedIndexChanged+=(_,_)=>{status.Text="";Compose();};
+        Compose();
         var close=Ui.Button("Back to My Time",Close);
         CancelButton=close;
         status.MaximumSize=new(660,0);
-        Controls.Add(Ui.Stack(1,banner,tabs,Ui.Row(close,note),status));
+        Controls.Add(Ui.Stack(1,banner,tabs,Ui.Row(close,noteRow),status));
         UpdateView(model);
     }
 
@@ -199,8 +208,9 @@ internal sealed class MyDay : Form
         if(rows.Count==0)rows.Add(new("empty","time","Regular time","Check My Time for today’s hours.",""));
         budgets.ShowRows(rows);
         askProfile.Enabled=model.CanAsk.Contains("profile") && profiles.Items.Count>0;
+        askTogether.Visible=model.Features.AskTogether;
         askTogether.Enabled=model.CanAsk.Contains("together") && siblings.Items.Count>0;
-        askMinutes.Visible=model.Features.AskCategory;
+        askMinutes.Visible=model.Features.AskCategory && model.Features.Budgets;
         askMinutes.Enabled=model.CanAsk.Contains("category") && t.Categories.Length!=0;
         messages.ShowRows(model.Messages.Length==0?[new("empty","message","No messages yet","New notes will appear here.","")]:
             model.Messages.Select(m=>new ChildRow(m.Id.ToString(),"message",m.Author,m.Body,m.Read==null?"New":"Read")));

@@ -7,10 +7,24 @@ public sealed record CategoryTime(string Id,string Name,int Used,int Minutes,boo
 public sealed record PoolTime(string Id,string Name,string Mode,int Used,int Remaining,int Reserved,int Flexible);
 public sealed record TimeView(string Profile,string Source,Transition? Next,int Regular,int Personal,
     CategoryTime[] Categories,PoolTime? Pool,PoolTime? Together,string? Session,DateTimeOffset? Until,
-    string Explanation,string? Category=null,bool Allowed=true);
+    string Explanation,string? Category=null,bool Allowed=true)
+{
+    public bool Limited(ChildOptions options)=>options.Activity &&
+        (options.DailyLimit || Pool?.Mode=="cap" || Session!=null);
+}
 public sealed record ActivityTotals(Dictionary<string,int> Apps,Dictionary<string,int> Sites);
 public sealed record Evaluation(Resolved Current,Rule Effective,Decision Decision,TimeView View,
-    string[] BlockedApps,string[] Exhausted,bool EndJoint=false);
+    string[] BlockedApps,string[] Exhausted,bool EndJoint=false)
+{
+    public string SiteReason(string host)
+    {
+        if(View.Session!=null && !Effective.StandingAccess("site",host))return "Together · site restricted by a participant’s rules";
+        var category=Current.Classify("chrome",host);
+        var cause=BudgetEngine.WebsiteReason(Effective,host,Exhausted,
+            View.Categories.FirstOrDefault(c=>c.Id==category?.Id && c.Remaining==0));
+        return cause==null?"Browser reported a restriction outside the current site rules":cause+" · "+View.Profile;
+    }
+}
 
 // Compute the concrete policy for one instant. No clock reads or writes are allowed here.
 // The worker, preview, native dashboard and web app supply their own snapshots.
@@ -19,10 +33,23 @@ public static class BudgetEngine
     public static Joint? Session(Policy policy,string host,DateTimeOffset now)
     {
         if(policy.Live?.Joint is not {} joint || joint.Host!=host || joint.Start>now || joint.Until<=now ||
-            joint.Members.Length<2 || !joint.Members.Contains(host) || policy.Plan.Pool(host,true) is not {} group ||
+            joint.Members.Length<2 || joint.Members.Distinct().Count()!=joint.Members.Length || !joint.Members.Contains(host) || policy.Plan.Pool(host,true) is not {} group ||
             group.Id!=joint.Pool || !joint.Members.All(id=>group.Members.ContainsKey(id) &&
                 policy.Plan.For(id).Features.Together && policy.Rules[id].Controls.Activity))return null;
+        // A guest's website budget cannot silently enable history on another account.
+        var controls=policy.Rules[host].Controls;
+        if(!controls.WebHistory && joint.Members.Any(id=>NeedsWebsiteTimes(policy,id)))return null;
         return joint;
+    }
+
+    static bool NeedsWebsiteTimes(Policy policy,string id)
+    {
+        var rule=policy.Rules[id];
+        var plan=policy.Plan.For(id);
+        return rule.Controls is {Activity:true,WebHistory:true,Websites:true} &&
+            (rule.Controls.SiteLimits && (rule.DomainLimits.Count!=0 || plan.Features.Profiles &&
+                plan.Profiles.Any(p=>p.SiteLimits?.Count>0)) ||
+                plan.Features.Budgets && plan.Categories.Any(c=>c.Sites.Length>0));
     }
 
     public static PoolTime? Pool(Policy policy,string id,DayLedger ledger,bool together=false)
@@ -31,11 +58,14 @@ public static class BudgetEngine
         if(!(together?f.Together:f.Shared) || !policy.Rules[id].Controls.Activity ||
             policy.Plan.Pool(id,together) is not {} pool)return null;
         int used=0,flexible=pool.Minutes*60,reserved=0;
-        foreach(var (member,minutes) in pool.Members)
+        // A membership edit releases unused reservations. It must never refund
+        // seconds already spent by a child removed from the group today.
+        foreach(var member in policy.Rules.Keys)
         {
+            int minutes=pool.Members.GetValueOrDefault(member);
             int spent=ledger.Get(member,"pool",pool.Id);
             used+=spent;
-            int reserve=policy.Plan.For(member).Features.Shared && policy.Rules[member].Controls.Activity?minutes*60:0;
+            int reserve=!together && policy.Plan.For(member).Features.Shared && policy.Rules[member].Controls.Activity?minutes*60:0;
             flexible-=Math.Max(spent,reserve);
             if(member==id)reserved=Math.Max(0,reserve-spent);
         }
@@ -116,28 +146,32 @@ public static class BudgetEngine
         if(depleted.Count>0)
         {
             var stopped=state.Plan.Categories.Where(c=>depleted.Contains(c.Id)).ToArray();
+            bool bySite=options.WebHistory && options.Websites && state.Plan.Categories.Any(c=>c.Sites.Length!=0);
             if(options.AppLimits)
             {
-                blocked.UnionWith(stopped.SelectMany(c=>c.Apps));
-                if(categoryDenied && app is {Length:>0} && !Guard.ProtectedApps.Contains(app) && app!="chrome")
-                    blocked.Add(app);
+                blocked.UnionWith(stopped.SelectMany(c=>c.Apps).Where(name=>name!="chrome" || !bySite));
+                if(categoryDenied && app is {Length:>0} && !Guard.ProtectedApps.Contains(app) &&
+                    (app!="chrome" || !bySite))blocked.Add(app);
             }
             if(options.WebHistory && options.Websites)
             {
-                var sites=stopped.SelectMany(c=>c.Sites).ToHashSet();
-                if(categoryDenied && host!=null)sites.Add(host);
-                exhausted=exhausted.Union(sites).ToArray();
-                // A category allowance is independent of a temporary grant for one website.
-                var allowed=effective.Sites.Where(s=>!sites.Any(d=>Rule.MatchesDomain(s,d))).ToHashSet();
-                foreach(var sub in state.Plan.Categories.Where(c=>!depleted.Contains(c.Id)).SelectMany(c=>c.Sites))
-                    if(sites.Any(d=>Rule.MatchesDomain(sub,d)) && effective.StandingAccess("site",sub))allowed.Add(sub);
-                effective=effective with {Sites=[..allowed],BlockedSites=[..(effective.BlockedSites??[]).Union(sites)]};
+                // Intersect both domain trees at every boundary. This preserves
+                // a permitted subdomain without overriding a more specific block.
+                var assigned=state.Plan.Categories.SelectMany(c=>c.Sites).ToArray();
+                bool Denied(string? domain)=>state.Classify("chrome",domain) is {} c && depleted.Contains(c.Id);
+                bool closed=Denied(null);
+                var boundaries=assigned.Concat(effective.Sites).Concat(effective.BlockedSites??[]).Distinct().ToArray();
+                var approved=boundaries.Where(d=>!Denied(d) && effective.StandingAccess("site",d)).ToHashSet();
+                var denied=boundaries.Where(d=>!approved.Contains(d)).ToArray();
+                effective=effective with {Sites=[..approved],BlockedSites=denied,WebMode=closed?"approved":effective.WebMode};
+                exhausted=exhausted.Union(denied.Where(Denied)).ToArray();
             }
         }
-        bool siteBlocked=host!=null && options.Websites && !effective.StandingAccess("site",host);
+        var verdict=host==null?null:WebsiteReason(effective,host,exhausted,categoryDenied?
+            categories.FirstOrDefault(c=>c.Id==category!.Id):null);
+        bool siteBlocked=verdict!=null;
         bool appBlocked=app!=null && blocked.Contains(app);
         bool allowedNow=decision.Reason=="available" && !siteBlocked && !appBlocked;
-        var matched=host==null?null:(effective.BlockedSites??[]).Where(d=>Rule.MatchesDomain(host,d)).MaxBy(d=>d.Length);
         string explanation=decision.Reason switch
         {
             "paused"=>"Paused by a parent",
@@ -145,14 +179,24 @@ public static class BudgetEngine
             "limit"=>cause+(categories.Any(c=>c.Exempt && c.Remaining!=0)?" · Exempt-only access requires verified restrictions.":""),
             _ when categoryDenied && (siteBlocked || appBlocked)=>category!.Name+" budget used up",
             _ when appBlocked=>$"{app} · {effective.Apps?.GetValueOrDefault(app!)??0} minute program limit",
-            _ when siteBlocked && exhausted.Any(d=>Rule.MatchesDomain(host!,d))=>"Website time limit · "+matched,
-            _ when siteBlocked=>matched==null?"Only approved websites are available":"Blocked website · "+matched,
+            _ when siteBlocked=>verdict!,
+            _ when host!=null && rule.Active(now).Any(g=>g.Kind=="site" && Rule.MatchesDomain(host,g.Target))=>"Temporary website access",
+            _ when app!=null && rule.Has("app",app,now)=>"Temporary program access",
             _=>"Allowed by "+state.Name
         };
         var next=transitions?state.Plan.Next(now,zone,policy.Live?.Manual.GetValueOrDefault(id)):null;
         return new(state,effective,decision,new(state.Name,state.Source,next,regular,personal,categories,pool,together,joint?.Id,
             joint?.Until??(state.Source=="Temporary"?policy.Live?.Manual.GetValueOrDefault(id)?.Until:null),
             explanation,category?.Id,allowedNow),[..blocked],exhausted);
+    }
+
+    internal static string? WebsiteReason(Rule effective,string host,string[] exhausted,CategoryTime? stopped)
+    {
+        if(!effective.Controls.Websites || effective.StandingAccess("site",host))return null;
+        if(stopped!=null)return stopped.Name+" budget used up";
+        var matched=(effective.BlockedSites??[]).Where(d=>Rule.MatchesDomain(host,d)).MaxBy(d=>d.Length);
+        if(matched==null)return "Only approved websites are available";
+        return (exhausted.Contains(matched)?"Website time limit · ":"Blocked website · ")+matched;
     }
 
     // Test every boundary in both domain trees. Simply intersecting literal strings

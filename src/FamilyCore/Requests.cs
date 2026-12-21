@@ -3,17 +3,27 @@ using Microsoft.Data.Sqlite;
 namespace FamilyPC;
 
 public sealed record Wish(string Id, string Kind, string Target, DateTimeOffset Created,
-    DateTimeOffset Updated, int Reminders, string Status, string? Note = null,string? Explanation=null,string? Actor=null)
+    DateTimeOffset Updated, int Reminders, string Status, string? Note = null,string? Explanation=null,string? Actor=null,string? Label=null)
 {
+    public Wish ForDisplay(ChildPlan plan,Device device) => this with
+    {
+        Label=Kind switch
+        {
+            "profile"=>plan.Profiles.FirstOrDefault(p=>p.Id==Target)?.Name??"Removed profile",
+            "category"=>plan.Categories.FirstOrDefault(c=>c.Id==Target)?.Name??"Removed category",
+            "together"=>string.Join(", ",Target.Split(',').Select(id=>device.Children.FirstOrDefault(c=>c.Id==id)?.Name??"Former member")),
+            _=>null
+        }
+    };
     public string Description() => Kind switch
     {
         "time" => Status=="pending"?"15 more minutes today":"15 more minutes",
         "site" => "Open " + Target,
         "app" => "Use " + Target,
         "internet" => "Connect " + Target + " to the internet",
-        "profile" => "Switch profile · "+Target,
-        "category" => "More time · "+Target,
-        "together" => "Together with "+Target,
+        "profile" => "Switch profile · "+(Label??Target),
+        "category" => "More time · "+(Label??Target),
+        "together" => "Together with "+(Label??Target),
         "install" => "Ask an adult to install " + Target,
         "usb" => "Use removable storage for 15 minutes",
         _ => throw new InvalidDataException("Unsupported request.")

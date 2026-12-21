@@ -214,7 +214,7 @@ internal sealed partial class AdminPanel : Form
         people.SelectedIndex=who;
         var wish = files.History.Requests(Id,selected?.Answers,DateTimeOffset.UtcNow,device.Zone()).FirstOrDefault(w=>w.Id==pieces[1] && w.Status=="pending");
         if (wish == null) { feedback.Text="Already answered."; return; }
-        Dialog(()=>new PermissionEditor(people.Text,revision,wish,allow),f=>((PermissionEditor)f).Result);
+        Dialog(()=>new PermissionEditor(people.Text,revision,wish.ForDisplay(files.LoadPolicy(device).Plan.For(Id),device),allow),f=>((PermissionEditor)f).Result);
     }
 
     private void Apply(string action, int? amount=null, bool? paused=null,string? site=null,string? program=null,
@@ -284,7 +284,7 @@ internal sealed partial class AdminPanel : Form
             web.Text = selected.WebMode=="approved" ? "Approved sites only · change":"Allow except blocked · change";
             sharing.Text = "Live View · " + (selected.ShareMode switch { "ask"=>"Ask each time", "off"=>"Off", _=>"Per sign-in" });
             var inbox = device.Children.SelectMany(c => files.History.Requests(c.Id,policy.Rules[c.Id].Answers,now,device.Zone())
-                .Select(w => (Child:c,Wish:w))).OrderByDescending(x=>x.Wish.Status=="pending").ThenByDescending(x=>x.Wish.Updated).ToList();
+                .Select(w => (Child:c,Wish:w.ForDisplay(policy.Plan.For(c.Id),device)))).OrderByDescending(x=>x.Wish.Status=="pending").ThenByDescending(x=>x.Wish.Updated).ToList();
             int total = inbox.Count(x=>x.Wish.Status=="pending");
             tabs.Pages[1].Text=$"Requests ({total})";
             Ui.Rows(requests,inbox.Select(x=>(x.Child.Id+":"+x.Wish.Id,new[]{x.Child.Name,x.Wish.Description(),char.ToUpperInvariant(x.Wish.Status[0])+x.Wish.Status[1..]+(x.Wish.Actor==null?"":" · "+x.Wish.Actor),
@@ -326,7 +326,7 @@ internal sealed partial class AdminPanel : Form
                     var settings=policy.Rules[c.Id].Controls;
                     string status=live?.State switch { "active"=>"Active","idle"=>"Idle","away"=>"Away","locked"=>"Locked",_=>"Unknown" };
                     return (c.Id,new[]{c.Name,status,settings.Activity && live?.App is string label?Ui.AppName(label):"—",
-                        settings.Activity ? Ui.Minutes(used) : "Off",settings.Activity && settings.DailyLimit ? Ui.Minutes(decision.Remaining):"Off",Reason(decision.Reason),
+                        settings.Activity ? Ui.Minutes(used) : "Off",activeRules[c.Id].View.Limited(settings) ? Ui.Minutes(decision.Remaining):"Off",Reason(decision.Reason),
                         inbox.Count(x=>x.Child.Id==c.Id && x.Wish.Status=="pending").ToString()});
                 }));
             if (tabs.SelectedIndex==2)

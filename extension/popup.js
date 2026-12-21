@@ -1,5 +1,5 @@
 import { disclosure } from './activity.js';
-import { domain, suggested, ruleFor, displayTime } from './domain.js';
+import { domain, suggested, ruleFor, displayTime, stoppedCategory } from './domain.js';
 
 const $ = id => document.getElementById(id);
 const nameField = $('domain');
@@ -31,6 +31,7 @@ function refreshSite() {
   if (!state) return;
   const site = domain(nameField.value);
   const match = state.requests.some(w => w.kind === 'site' && w.target === site && w.status === 'pending');
+  const category=stoppedCategory(site,state.family);
   const rule = site ? ruleFor(site, state) : '';
   const hints = {
     approved: 'Approved for HTTPS in your family rules.',
@@ -38,20 +39,39 @@ function refreshSite() {
     request: 'This site needs approval.',
     open: 'No block in your saved rules. Try the HTTPS page first.'
   };
-  $('rule').textContent = match ? 'You already asked. Check My requests.' :
+  $('rule').textContent = category ? category.name+' time is up.'+(state.family.askCategory?' Ask for category time below.':'') : match ? 'You already asked. Check My requests.' :
     (hints[rule] || 'Enter a domain like typing.com, without a path or port.');
-  $('send').disabled = busy || state.options?.site === false || !site || match || rule === 'approved';
-  $('send').textContent = match ? 'Waiting for a reply' : rule === 'approved' ? 'Already approved' : 'Ask to open this site';
+  $('send').disabled = busy || state.options?.site === false || !site || !!category || match || rule === 'approved';
+  $('send').textContent = category ? 'Category time used up' : match ? 'Waiting for a reply' : rule === 'approved' ? 'Already approved' : 'Ask to open this site';
 }
 
 function render() {
   const wishes = state.requests;
   const pending = wishes.filter(w => w.status === 'pending');
-  $('person').textContent = state.name;
+  const family=state.family;
+  $('person').textContent = state.name+(family?.profile?' · '+family.profile:'');
+  const choice=$('choice');
+  const previous=choice.value;
+  choice.replaceChildren();
+  for(const p of family?.profiles||[]) if(p.name!==family.profile)
+    choice.add(new Option('Switch to '+p.name,'profile:'+p.id));
+  for(const c of family?.categories||[]) if(family.askCategory && c.remaining!=null)
+    choice.add(new Option(c.name+' · '+displayTime(c.remaining),'category:'+c.id));
+  $('family').hidden=!choice.length;
+  if([...choice.options].some(o=>o.value===previous))choice.value=previous;
+  choice.onchange=()=>{
+    const [kind,id]=choice.value.split(':');
+    const asked=pending.some(w=>w.kind===kind && w.target===id);
+    $('askChoice').disabled=asked;
+    $('askChoice').textContent=asked?'Waiting for a reply':kind==='profile'?'Ask to switch':'Ask for more time';
+  };
+  choice.onchange();
   const opt = state.options ?? {site:true,time:true,reminders:true,hasLimit:true};
   $('site').hidden = !opt.site;
   $('extra').hidden = !opt.time;
-  $('none').hidden = opt.site || opt.time;
+  $('none').hidden = !!(opt.site || opt.time || choice.length);
+  $('reasonBox').hidden = !family?.explain || !$('none').hidden;
+  if($('reasonBox').hidden)$('why').value='';
   $('nudge-note').hidden = !opt.reminders;
   $('time').textContent = opt.hasLimit ? displayTime(state.remaining) : 'No daily limit';
   if (opt.site && !suggestedOnce) { suggestedOnce = true; void prefill(); }
@@ -65,17 +85,20 @@ function render() {
   $('list').replaceChildren();
   if (!wishes.length) {
     const empty = el('div', '', 'card');
-    empty.append(el('h2','No requests yet'),el('p','Your website and time requests will appear here.'));
+    empty.append(el('h2','No requests yet'),el('p','Your requests and replies will appear here.'));
     $('list').append(empty);
   }
   for (const w of wishes) {
     const item = el('article', '', 'card');
     const row = el('div', '', 'row');
-    row.append(el('strong', w.kind === 'site' ? w.target : '15 more minutes'),
+    const title={site:w.target,profile:'Switch to '+(w.label||'profile'),category:'More time for '+(w.label||'activity'),time:'15 more minutes'};
+    row.append(el('strong', title[w.kind]||'Request'),
       el('span', w.status.charAt(0).toUpperCase() + w.status.slice(1), 'badge ' + w.status));
     item.append(row);
+    if(w.explanation)item.append(el('p',w.explanation));
     if(w.note)item.append(el('p',w.note));
-    if (w.status === 'pending' && opt.reminders && (w.kind === 'site' ? opt.site : opt.time)) {
+    if (w.status === 'pending' && opt.reminders && ({site:opt.site,time:opt.time,category:family?.askCategory,
+        profile:family?.profiles.some(p=>p.id===w.target)})[w.kind]) {
       const text = w.reminders === 1 ? '1 reminder sent' : w.reminders + ' reminders sent';
       const wait = w.waitSeconds ? ' · Try again in ' + Math.ceil(w.waitSeconds / 60) + ' min' : '';
       const remind = el('button', 'Remind a parent');
@@ -95,7 +118,10 @@ async function send(action = 'status', value = null) {
   $('refresh').disabled = $('retry').disabled = true;
   notice(action === 'status' ? 'Checking your time…' : 'Sending…');
   try {
-    const next = await chrome.runtime.sendNativeMessage('app.family_pc.requests', {action, value});
+    const message={action,value};
+    if(state?.family?.explain && !['status','remind'].includes(action) && $('why').value.trim())
+      message.explanation=$('why').value.trim();
+    const next = await chrome.runtime.sendNativeMessage('app.family_pc.requests', message);
     if (!next || !Array.isArray(next.requests) || !Array.isArray(next.approved) || !Array.isArray(next.blocked)
         || !Number.isInteger(next.remaining) || next.remaining < 0) throw new Error('No current profile');
     $('disclosure').textContent = disclosure(next.reporting);
@@ -104,12 +130,13 @@ async function send(action = 'status', value = null) {
       state = null;
       panel.hidden = $('offline').hidden = true;
       $('list').replaceChildren();
-      nameField.value = '';
+      $('why').value=nameField.value = '';
       suggestedOnce = changed = false;
       notice('');
       return;
     }
     state = next;
+    if(next.feedback==='Request sent.')$('why').value='';
     if (action !== 'status') pendingView = true;
     render();
     panel.hidden = false;
@@ -132,6 +159,10 @@ $('ask').onclick = () => { notice(''); showInbox(false); };
 $('inbox').onclick = () => { notice(''); showInbox(true); };
 $('extra').onclick = () => send('time');
 $('retry').onclick = $('refresh').onclick = () => send();
+$('family').onsubmit=e=>{
+  e.preventDefault();
+  if(state && !$('askChoice').disabled && $('choice').value)send(...$('choice').value.split(':'));
+};
 $('site').onsubmit = event => {
   event.preventDefault();
   refreshSite();
@@ -139,7 +170,7 @@ $('site').onsubmit = event => {
 };
 nameField.oninput = () => { changed = true; refreshSite(); };
 
-// The request contains just the chosen domain. The separate activity reporter
+// Only the chosen domain and optional reason go with a site request. The separate activity reporter
 // follows the current policy even when no popup is open.
 async function prefill() {
   try {

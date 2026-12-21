@@ -57,12 +57,19 @@ public sealed class Meter(Usage usage, TimeZoneInfo zone, History? database=null
             days[day] = before + seconds;
             pending?.Add(slice);
         }
+        // Expiry timestamps need not land on the fractional second of the
+        // poll. Split at the first billed second on or after each boundary.
+        var runtime=sample.Policy?.Live;
+        bool Between(DateTimeOffset? at,DateTimeOffset next)=>local<at && at<=next;
+        var joint=runtime?.Joint;
         for (int i = 1; i < elapsed; i++)
         {
             var next = TimeZoneInfo.ConvertTime(sample.Unbilled.AddSeconds(i),zone);
             if (local.Date == next.Date && local.Hour == next.Hour &&
                 (sample.Policy?.Family==null || local.Minute==next.Minute &&
-                    !(sample.Policy.Live?.Manual.GetValueOrDefault(id)?.Until==next || sample.Policy.Live?.Joint?.Until==next)))continue;
+                    !Between(runtime?.Manual.GetValueOrDefault(id)?.Until,next) &&
+                    (joint==null || !Between(joint.Until,next) && !joint.Members.Any(member=>
+                        Between(runtime?.Manual.GetValueOrDefault(member)?.Until,next)))))continue;
             Save(i);
             local = next;
             begin = i;

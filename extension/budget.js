@@ -4,14 +4,14 @@ import {suggested} from './domain.js';
 // Only a matching HTTP(S) page can be replaced. Keep the original navigation
 // in the tab's own Back history. Never copy a path or query to the limit page.
 export function limitedHost(tab,budget) {
-  if(!budget?.stopped?.length || !Number.isInteger(tab?.id) || tab.id<0 ||
+  if((!budget?.stopped?.length && !budget?.onlyAllowed) || !Number.isInteger(tab?.id) || tab.id<0 ||
       tab.incognito || tab.discarded || tab.pendingUrl) return '';
   const host=suggested(tab.url);
   for(let part=host;part.includes('.');part=part.slice(part.indexOf('.')+1)) {
     if(budget.allowed.includes(part) && tab.url.startsWith('https:')) return '';
     if(budget.stopped.includes(part))return host;
   }
-  return '';
+  return budget.onlyAllowed ? host : '';
 }
 
 export function budgetMonitor() {
@@ -21,7 +21,7 @@ export function budgetMonitor() {
   return async function enforce(budget,tabs,limitPage,now=Date.now()) {
     const previous=attempts;
     attempts=new Map();
-    if(!budget?.stopped?.length) return true;
+    if(!budget?.stopped?.length && !budget?.onlyAllowed) return true;
     let ok=true;
     let open;
     try {open=await tabs.query({});} catch {return false;}

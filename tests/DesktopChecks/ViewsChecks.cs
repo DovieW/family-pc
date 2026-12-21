@@ -80,7 +80,10 @@ internal static class ViewsChecks
             Hit(day,"Ask to switch");
             Expect(sent=="profile","native profile request");
             day.SelectPage(1);
-            Find<CheckedListBox>(day).Single().SetItemChecked(0,true);
+            var siblings=Find<CheckedListBox>(day).Single();
+            Expect(siblings.Visible && siblings.Items.Count==1 && siblings.ClientSize.Height>=siblings.ItemHeight &&
+                siblings.GetItemRectangle(0).IntersectsWith(siblings.ClientRectangle),"sibling choice visible");
+            siblings.SetItemChecked(0,true);
             Hit(day,"Ask to use together");
             Expect(sent=="together","native joint request");
         }

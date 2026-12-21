@@ -85,13 +85,16 @@ public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictio
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(info =>
         {
-            if (info.Type == typeof(ChildOptions) || info.Type == typeof(ComputerOptions))
+            if (info.Type == typeof(ChildOptions) || info.Type == typeof(ComputerOptions) || info.Type == typeof(Features))
             {
                 foreach (var field in info.Properties.ToArray())
                 {
                     field.IsRequired = !legacy || !NewFields.Contains(field.Name);
                 }
             }
+            if (info.Type == typeof(FamilyPlan) || info.Type == typeof(SharedPool) || info.Type == typeof(Category))
+                foreach (var field in info.Properties)
+                    field.IsRequired = true;
             if (info.Type == typeof(ProfileSettings))
                 foreach (var field in info.Properties.ToArray())
                     if (field.Name is "schedule" or "internetApps" or "siteLimits")
@@ -122,7 +125,7 @@ public sealed record FamilySettings(int Schema, ComputerOptions Computer, Dictio
             "Use schema 3 for family settings.");
         if(legacy)
         {
-            const string wrong="Use schema 2 for new settings.";
+            const string wrong="Use schema 3 for new settings.";
             Guard.That(!raw.GetProperty("computer").EnumerateObject().Any(p=>NewFields.Contains(p.Name)),wrong);
             foreach(var profile in raw.GetProperty("profiles").EnumerateObject())
                 Guard.That(profile.Value.ValueKind==JsonValueKind.Object &&

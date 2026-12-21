@@ -45,3 +45,14 @@ test('blocked navigations, refused transitions and enumeration errors report fai
   assert.equal(await enforce(policy,{...tabs,update:async()=>{throw Error();}},page),false);
   assert.equal(await enforce(policy,{query:async()=>{throw Error();}},page),false);
 });
+
+test('profile changes close unmatched websites but retain specific HTTPS exceptions',()=>{
+  const strict={onlyAllowed:true,stopped:['ads.book.example'],allowed:['book.example']};
+  assert.equal(limitedHost(tab,strict),'kids.play.example');
+  assert.equal(limitedHost({...tab,url:'https://read.book.example/'},strict),'');
+  assert.equal(limitedHost({...tab,url:'https://ads.book.example/'},strict),'ads.book.example');
+  assert.equal(limitedHost({...tab,url:'http://book.example/'},strict),'book.example');
+  assert.equal(limitedHost({...tab,url:'chrome://settings'},strict),'');
+  assert.equal(limitedHost(tab,{...strict,stopped:[]}), 'kids.play.example');
+  assert.equal(limitedHost(tab,{...strict,onlyAllowed:false}), '');
+});

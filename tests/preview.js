@@ -64,8 +64,8 @@ async original=>{
     sample.health={'Codex CLI':'Check · Codex is not running','AC power':'Sleep and hibernation disabled on AC',
       'Automatic updates':'Waiting for the quiet window','OpenSSH':'Running · Automatic','Local backup':'Verified sample snapshot'};
     await page.route('**/api/home',route=>unpaired?route.fulfill({status:401,body:''}):route.fulfill({json:sample}));
-    await page.route('**/api/phones',route=>route.fulfill({json:[{id:'example',paired:'2026-12-12',expires:'2027-03-12',current:true},
-      {id:'example2',paired:'2026-12-01',expires:'2027-03-01',current:false}]}));
+    await page.route('**/api/phones',route=>route.fulfill({json:[{id:'example',parent:'Alex',paired:'2026-12-12',expires:'2027-03-12',current:true},
+      {id:'example2',parent:'Jamie',paired:'2026-12-01',expires:'2027-03-01',current:false}]}));
     await page.route('**/api/pair',route=>route.fulfill({status:401,body:''}));
     await page.reload();
     await visible(btn('Pair this device'));
@@ -81,7 +81,9 @@ async original=>{
     await shot('review-health');
     await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
     await shot('phones');
-    await sheet('revoke-phone',/^Paired phone/);
+    if(await btn(/Jamie|^Paired phone/).count())throw Error('Phones may only remove themselves.');
+    await visible(page.getByText('Managed on Windows'));
+    await sheet('revoke-phone',/^This device/);
     if(errors.length)throw Error(errors.join('\n'));
     return {captured:count.length};
   } finally {await context.close()}

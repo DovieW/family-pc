@@ -46,7 +46,7 @@ public static class Demo
         }};
         var preview=Protection.Pending("Preview only");
         usage.Now["mia"]=new("active","preview",null,"chrome",true,"preview",true,
-            new(Protection.Verified("Dashboard connected"),Protection.Verified("Reporting · v2.1.0"),preview,preview,preview,preview,
+            new(Protection.Verified("Dashboard connected"),Protection.Verified("Reporting · v2.2.0"),preview,preview,preview,preview,
             "typing.com",false));
         var history=files.History;
         history.Save(usage,[],day);
@@ -67,7 +67,7 @@ public static class Demo
         history.ChildAction("mia",policy.Plan.For("mia").Features,"wish-game","Space explorer",now.AddMinutes(-34));
         history.Submit("mia","internet","blocks",now.AddMinutes(-27));
         history.Submit("mia","time",null,now.AddMinutes(-5));
-        history.Event("mia","blocked","site","games.example",now.AddMinutes(-15));
+        history.Event("mia","blocked","site","games.example",now.AddMinutes(-15),"Games budget used up · Homework");
         history.Seen("mia",new(Guid.NewGuid().ToString("N"),now.AddMinutes(-15),new("games.example","https://games.example/",null),true),device.Zone());
         history.Seen("mia",new(Guid.NewGuid().ToString("N"),now.AddMinutes(-6),new("library.example","https://library.example/exhibits","The Solar System")),device.Zone());
     }

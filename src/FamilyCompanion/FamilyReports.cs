@@ -69,9 +69,11 @@ internal sealed partial class FamilyDesk
         var table=Ui.List(("When",165),("From",115),("Message or wish",320),("Read",148));
         Ui.Rows(table,letters.Select(l=>("m"+l.Id,new[]{Stamp(l.At),l.Author,l.Body,l.Read is {} at?Stamp(at):"Unread"}))
             .Concat(wishes.Select(w=>("w"+w.Id,new[]{Stamp(w.At),"Wish · "+w.Kind,w.Name,"Saved"}))));
+        var title=Ui.Text("Messages and saved ideas for "+NameOf(id),12,true);
+        if(!On.Messages)return Ui.Stack(1,title,table,Ui.Text("Messages are off."));
         var body=new TextBox{Width=440,MaxLength=400,AccessibleName="Message",PlaceholderText="A note for "+NameOf(id)};
         var send=Act("Send message",()=>{control.Message(id,body.Text);ShowPage(page);},true);
-        return Ui.Stack(1,Ui.Text("Messages and saved ideas for "+NameOf(id),12,true),table,On.Messages?Ui.Row(body,send):Ui.Text("Messages are off."));
+        return Ui.Stack(1,title,table,Ui.Row(body,send));
     }
 
     private WinControl Digest()

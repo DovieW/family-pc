@@ -1,4 +1,4 @@
-import {domain,ruleFor} from './domain.js';
+import {domain,ruleFor,stoppedCategory} from './domain.js';
 
 const $=id=>document.getElementById(id);
 const host=domain(location.hash.slice(1));
@@ -27,17 +27,23 @@ async function refresh(action='status',value) {
     if(!host) {show('Open Family PC from Extensions to check your websites.');return;}
     const state=await chrome.runtime.sendNativeMessage('app.family_pc.requests',{action,value});
     if(!state?.options)throw new Error();
-    if(!state.options.site) {
+    const category=stoppedCategory(host,state.family);
+    const kind=category?'category':'site', target=category?.id||host;
+    if(category && !state.family.askCategory) {
+      show(category.name+' time is up. Talk to a parent if you need more time.');
+      return;
+    }
+    if(!category && !state.options.site) {
       show('Website requests are turned off. Talk to a parent if you need more time.');
       return;
     }
     const rule=ruleFor(host,state);
-    const wish=state.requests.find(w=>w.kind==='site' && w.target===host);
+    const wish=state.requests.find(w=>w.kind===kind && w.target===target);
     if(wish?.note) {
       $('reply').textContent='Parent reply · '+wish.note;
       $('reply').hidden=false;
     }
-    if(!state.enforce || rule==='approved' || rule==='open') {
+    if(!state.enforce || !category && (rule==='approved' || rule==='open')) {
       show('Your family rules allow this site now. You can return when you’re ready.','Go back to the site',goBack);
     } else if(wish?.status==='pending') {
       const wait=Math.ceil(wish.waitSeconds/60);
@@ -48,8 +54,8 @@ async function refresh(action='status',value) {
         nudge && wait===0?'Send a reminder':null,()=>refresh('remind',wish.id));
     } else {
       const text=state.feedback || (wish?.status==='declined'?'A parent declined your last request.':
-        'You’ve used your time on this website today.');
-      show(text+' You can ask a parent for more time.','Ask a parent',()=>refresh('site',host));
+        category?category.name+' time is up.':'This site is unavailable under your current rules.');
+      show(text+' You can ask a parent for more time.','Ask a parent',()=>refresh(kind,target));
     }
   } catch {
     show('Can’t check with Family PC right now. Check again in a moment.');

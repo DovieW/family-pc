@@ -10,9 +10,8 @@ export function permissions(ui) {
   const stack = (...items)=>el('div','stack',...items);
   const card = (...items)=>el('section','card rows',...items);
   const what = w=>({time:w.status==='pending'?'15 more minutes today':'15 more minutes',usb:'Use storage for 15 minutes',app:'Use '+appName(w.target),
-    profile:'Switch to '+(ui.data().family.children[Object.keys(ui.data().family.children).find(k=>ui.data().children.find(c=>c.id===k)?.requests.some(r=>r.id===w.id))]?.profiles.find(p=>p.id===w.target)?.name||w.target),
-    together:'Together with '+w.target.split(',').map(k=>ui.data().children.find(c=>c.id===k)?.name||k).join(', '),
-    category:'Extra time for '+(Object.values(ui.data().family.children).flatMap(p=>p.categories).find(c=>c.id===w.target)?.name||w.target),
+    profile:'Switch to '+(w.label||w.target),together:'Together with '+(w.label||w.target),
+    category:'Extra time for '+(w.label||w.target),
     site:'Approve '+w.target,internet:'Internet for '+appName(w.target),install:'Install '+w.target})[w.kind] || w.kind;
   function durationFields(kind) {
     const pick=el('select');

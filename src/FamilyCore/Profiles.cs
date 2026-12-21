@@ -50,10 +50,10 @@ public record ChildPlan(Features Features,Profile[] Profiles,Assignment[] Schedu
             Guard.That(c.Minutes is >=-1 and <=1440 && (c.Id!="other" || (!c.Exempt && c.Apps.Length+c.Sites.Length==0)),
                 "Use −1 for unlimited or 0–1,440 minutes. Other is the non-exempt fallback.");
             foreach(var app in c.Apps)
-                Guard.That(Guard.App(app)==app && !Guard.ProtectedApps.Contains(app) && apps.Add(app),
+                Guard.That(app!=null && Guard.App(app)==app && !Guard.ProtectedApps.Contains(app) && apps.Add(app),
                     "Use each program in only one category and leave system programs unassigned.");
             foreach(var site in c.Sites)
-                Guard.That(Guard.Domain(site)==site && sites.Add(site),"Assign each domain only once.");
+                Guard.That(site!=null && Guard.Domain(site)==site && sites.Add(site),"Assign each domain only once.");
         }
         Guard.That(apps.Count<=100 && sites.Count<=200,"Use up to 100 apps and 200 domains across categories.");
         foreach(var p in Profiles)
@@ -63,27 +63,32 @@ public record ChildPlan(Features Features,Profile[] Profiles,Assignment[] Schedu
             if(p.Windows!=null)new DayPlan(p.Minutes??0,p.Windows).Validate();
             Guard.That(p.Limits==null || p.Limits.All(k=>Categories.Any(c=>c.Id==k.Key) && k.Value is >=-1 and <=1440),
                 "Choose a known category and use −1 for unlimited or 0–1,440 minutes.");
-            Guard.That(p.RequestKinds==null || p.RequestKinds.All(Requests.Contains),"Unknown request permission.");
-            Override(rule,p,new DateOnly(2026,1,1)).Validate();
+            Guard.That(p.RequestKinds==null || p.RequestKinds.Distinct().Count()==p.RequestKinds.Length && p.RequestKinds.All(Requests.Contains),"Unknown request permission.");
+            // An override is transient. It must not replace the rest of the calendar.
+            Override(rule with {Schedule=null},p,new DateOnly(2026,1,1)).Validate();
         }
         var ids=Profiles.Select(p=>p.Id).ToHashSet();
         foreach(var w in Schedule)
         {
             Guard.That(ids.Contains(w.Profile) && (w.Vacation
-                ? w.Weekday==null && w.To>=w.From
+                ? w.Weekday==null && w.From?.Year is >=1900 and <9999 && w.To>=w.From && w.To?.Year<9999
                 : w.To==null && w.Weekday!=null && CalendarRules.IsWeekday(w.Weekday)),"Check the day or date range and profile.");
             new DayPlan(0,[new(w.Start,w.End)]).Validate();
         }
         // Split overnight windows in the editor. Only compare entries of equal priority.
+        if(Schedule.Length<2)return;
+        Span<int> ends=stackalloc int[1440];
         foreach(var group in Schedule.GroupBy(w=>w.Weekday))
         {
-            var ends=new DateOnly?[1440];
+            ends.Fill(-1);
             foreach(var w in group.OrderBy(w=>w.From))
-                for(int i=TimeWindow.Minute(w.Start),end=TimeWindow.Minute(w.End,true);i<end;i++)
-                {
-                    Guard.That(ends[i]==null || ends[i]<w.From,"Two profiles overlap. Choose separate hours.");
-                    ends[i]=w.To??DateOnly.MaxValue;
-                }
+            {
+                int start=TimeWindow.Minute(w.Start),end=TimeWindow.Minute(w.End,true);
+                int from=w.From?.DayNumber??0;
+                foreach(var seen in ends[start..end])
+                    Guard.That(seen<from,"Two profiles overlap. Choose separate hours.");
+                ends[start..end].Fill(w.To?.DayNumber??DateOnly.MaxValue.DayNumber);
+            }
         }
     }
 
@@ -95,7 +100,9 @@ public record ChildPlan(Features Features,Profile[] Profiles,Assignment[] Schedu
         {
             // Only the active date is changed, even when the weekday is customized.
             var key=day.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
-            r=r with {Schedule=new CalendarRules([],new(){{key,new(p.Minutes??d.Minutes,p.Windows??d.Windows)}})};
+            var dates=new Dictionary<string,DayPlan>(o.Exceptions?r.Calendar.Dates:[])
+                {[key]=new(p.Minutes??d.Minutes,p.Windows??d.Windows)};
+            r=r with {Schedule=new CalendarRules(r.Calendar.Week,dates)};
             o=o with {Exceptions=true};
         }
         return r with {Sites=p.Sites??r.Sites,BlockedSites=p.BlockedSites??r.BlockedSites,WebMode=p.WebMode??r.WebMode,
@@ -158,7 +165,19 @@ public record ChildPlan(Features Features,Profile[] Profiles,Assignment[] Schedu
                 if(w.Vacation ? day>w.To : w.Weekday!=day.DayOfWeek.ToString())continue;
                 Add(day,TimeWindow.Minute(w.Start)); Add(day,TimeWindow.Minute(w.End,true));
             }
-            if(w.To>=anchor)Add(w.To.Value,TimeWindow.Minute(w.End,true));
+            if(w.To>=anchor)
+            {
+                Add(w.To.Value,TimeWindow.Minute(w.End,true));
+                // A long vacation can hide the first eight days of the weekly cycle.
+                if(Features.Schedule)
+                    foreach(var weekly in Schedule.Where(x=>!x.Vacation))
+                    {
+                        var day=w.To.Value;
+                        while(day.DayOfWeek.ToString()!=weekly.Weekday)day=day.AddDays(1);
+                        Add(day,TimeWindow.Minute(weekly.Start));
+                        Add(day,TimeWindow.Minute(weekly.End,true));
+                    }
+            }
         }
         foreach(var instant in candidates)
         {
@@ -176,6 +195,29 @@ public record Credit(DateOnly Date,Dictionary<string,int> Minutes);
 public record Joint(string Id,string Pool,string Host,string[] Members,bool Personal,DateTimeOffset Start,DateTimeOffset Until);
 public record FamilyLive(Dictionary<string,Activation> Manual,Dictionary<string,Credit> Extra,Joint? Joint=null)
 {
+    public void Validate(Policy policy)
+    {
+        foreach(var (id,value) in Manual)
+        {
+            Guard.That(policy.Rules.ContainsKey(id) && value!=null,"Unknown temporary profile.");
+            ChildPlan.CheckId(value!.Profile);
+        }
+        foreach(var (id,credit) in Extra)
+        {
+            Guard.That(policy.Rules.ContainsKey(id) && credit!=null &&
+                credit.Minutes.Values.All(n=>n is >=1 and <=1440),"Invalid extra category minutes.");
+            foreach(var key in credit!.Minutes.Keys)ChildPlan.CheckId(key);
+        }
+        if(Joint is {} j)
+        {
+            ChildPlan.CheckId(j.Id);
+            ChildPlan.CheckId(j.Pool);
+            Guard.That(j.Start<j.Until && j.Until-j.Start<=TimeSpan.FromHours(26) &&
+                j.Members.Length>=2 && j.Members.Contains(j.Host) &&
+                j.Members.Distinct().Count()==j.Members.Length &&
+                j.Members.All(k=>k!=null && policy.Rules.ContainsKey(k)),"Invalid participants or session times.");
+        }
+    }
     public static FamilyLive Empty=>new([],[]);
 }
 public record SharedPool(string Id,string Name,string Mode,int Minutes,Dictionary<string,int> Members,bool Enabled=true);

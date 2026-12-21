@@ -34,3 +34,16 @@ export function displayTime(seconds) {
   const label = [m >= 60 ? Math.floor(m / 60) + 'h' : '', m % 60 ? m % 60 + 'm' : ''];
   return label.filter(Boolean).join(' ') + ' left';
 }
+
+// The longest matching domain wins, including when the more specific
+// category is unlimited. Unassigned activity can have its own limit.
+export function stoppedCategory(host,family) {
+  if (!host || !family?.categories) return;
+  const choices=family.categories;
+  let match=choices.find(c=>c.fallback);
+  for(let part=host;part.includes('.');part=part.slice(part.indexOf('.')+1)) {
+    const category=choices.find(c=>c.sites.includes(part));
+    if(category){match=category;break;}
+  }
+  return match?.remaining===0 ? match : undefined;
+}

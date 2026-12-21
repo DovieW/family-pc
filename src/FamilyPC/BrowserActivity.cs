@@ -19,13 +19,16 @@ public sealed record BrowserSignal(string Version,bool Focused=false,bool Audibl
 
 // Send only domain names needed for the open-tab cutoff. The snapshot is
 // scoped to this child and the active console. No navigation data goes back.
-public sealed record TabBudget(string[] Stopped,string[] Allowed)
+public sealed record TabBudget(string[] Stopped,string[] Allowed,bool OnlyAllowed=false)
 {
     public static TabBudget? For(Rule effective,string[] exhausted,bool enforce,bool unlocked,bool categories=false)
     {
-        if(!enforce || !unlocked || effective.Controls is not {Websites:true, Activity:true, WebHistory:true, SiteLimits:true}
-            || effective.DomainLimits.Count==0)return null;
+        if(!enforce || !unlocked || effective.Controls is not {Websites:true, Activity:true, WebHistory:true} ||
+            !categories && (!effective.Controls.SiteLimits || effective.DomainLimits.Count==0))return null;
         var blocked=effective.BlockedSites??[];
+        // A switch to an approved-only profile can make an already open
+        // page unavailable without exhausting an individual domain timer.
+        if(categories)return new(blocked,effective.Sites,effective.WebMode=="approved");
         var parents=exhausted.Where(blocked.Contains).ToArray();
         if(parents.Length==0)return new([],[]);
         bool Relevant(string host)=>parents.Any(d=>Rule.MatchesDomain(host,d));
@@ -53,6 +56,7 @@ public sealed record BrowserReading(DateTimeOffset At,string Version,PageSample?
 {
     public bool Alive(DateTimeOffset now) => (now-At).TotalSeconds is >=0 and <=75;
     public bool Current=>Source!=null && System.Version.TryParse(Version,out var v) && v>=new Version(2,1,0);
+    public bool SupportsProfiles=>Current && System.Version.TryParse(Version,out var v) && v>=new Version(2,2,0);
     public bool Reporting(DateTimeOffset now,bool chromeForeground)=>Current && Alive(now) && (!chromeForeground || Focused);
 }
 
@@ -79,7 +83,7 @@ public sealed class BrowserActivity
     }
 
     public ReportingMode Accept(string child, ChildOptions settings, BrowserSignal signal,
-        DateTimeOffset now,bool active, History db,TimeZoneInfo zone)
+        DateTimeOffset now,bool active, History db,TimeZoneInfo zone,Evaluation? evaluation=null)
     {
         signal.Validate();
         var mode=ReportingMode.From(settings);
@@ -107,7 +111,8 @@ public sealed class BrowserActivity
                 if (!same || old!.Page!=page)
                 {
                     db.Seen(child,sample,zone);
-                    if(signal.Blocked)db.Event(child,"blocked","site",page.Host,now);
+                    if(signal.Blocked)db.Event(child,"blocked","site",page.Host,now,
+                        evaluation?.Current.Plan.Features.Reasons==true?evaluation.SiteReason(page.Host):null);
                 }
             }
             slot.Last=new(now,signal.Version,signal.Blocked?null:sample,focused && mode.Media && signal.Audible,signal.Source,focused);

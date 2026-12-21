@@ -38,11 +38,20 @@
       <button id="inbox" aria-pressed="false">My requests <span id="count"></span></button>
     </nav>
     <section id="compose">
+      <div id="reasonBox" class="card" hidden>
+        <label for="why">Reason (optional)</label>
+        <input id="why" autocomplete="off" maxlength="200" placeholder="What do you need it for?">
+      </div>
       <form id="site" class="card">
         <label for="domain">Website</label>
         <input id="domain" placeholder="example.org" required maxlength="253" autocomplete="off" spellcheck="false" autocapitalize="none">
         <p id="rule"></p>
         <button class="primary" id="send">Ask to open this site</button>
+      </form>
+      <form id="family" class="card" hidden>
+        <label for="choice">Profiles and time</label>
+        <select id="choice"></select>
+        <button class="primary" id="askChoice">Ask a parent</button>
       </form>
       <p id="none" hidden>New requests are off. You can still check previous replies.</p>
       <button id="extra">Ask for 15 more minutes</button>
