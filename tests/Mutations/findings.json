@@ -52,5 +52,14 @@
     "resolution": "Persist the opaque event or test identifier with the retry count. A different notice starts at attempt one, and a skipped queue can return to ready.",
     "red": "10ff525e9bd844e09e6643512d87d013b746174f",
     "green": "cf3d96c1a69c28b1b2e5758e32a1d534f59526eb"
+  },
+  {
+    "id": "MT-007",
+    "found": "2026-12-21",
+    "survivor": "Requests.cs — weakening the group membership checks and swapping the Together pool lookup passed the earlier tests. Comparing request eligibility to approval exposed a missing participant check.",
+    "failure": "A child could send a Together request for a sibling with activity recording disabled. The parent received a pending request that could never be approved.",
+    "resolution": "Use the same eligibility check when building both parent views, showing the child picker, accepting a request, approving and metering the session.",
+    "red": "0355505268a8f36b95d5b1f0c4a6452242456727",
+    "green": "a4cc3d24d49f8863864f12eaba95568cfca68170"
   }
 ]
