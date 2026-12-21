@@ -130,7 +130,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
         }
     }
 
-    public async Task Tick(ECDsa signing,HttpClient client,DateTimeOffset now,CancellationToken token)
+    public async Task Tick(ECDsa? signing,HttpClient client,DateTimeOffset now,CancellationToken token)
     {
         var paired=phones.Active();
         var local=TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,device.Zone()).DateTime);
@@ -141,6 +141,17 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
             if(Guid.TryParseExact(stale,"N",out _) && !paired.Any(p=>p.Id==stale) && File.GetLastWriteTimeUtc(file)<now.AddMinutes(-1))
                 Remove(stale);
         }
+        // The dashboard owns subscriptions. The worker owns delivery status.
+        // Discard the cursor of a removed or expired pairing, even while alerts are off.
+        foreach(string file in Directory.EnumerateFiles(files.PathOf("reports"),"alerts-*.json"))
+        {
+            var id=Path.GetFileNameWithoutExtension(file)["alerts-".Length..];
+            if(Guid.TryParseExact(id,"N",out _) && (!paired.Any(p=>p.Id==id) || !File.Exists(AddressFile(id))))
+                File.Delete(file);
+        }
+        long? newest=null;
+        long floor=files.NotificationFloor();
+        int? pending=null;
         foreach(var phone in paired)
         {
             var registration=Read(phone.Id);
@@ -155,18 +166,24 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
                 state=next;
             }
             if(state.Expired)continue;
-            long latest=files.History.NewestEvent();
-            if(!enabled || state.Through>latest)
+            long latest=newest??=files.History.NewestEvent();
+            if(!enabled)
             {
-                Save(state with{Through=latest,Tested=registration.Test,State=enabled?"Ready":"Paused",Retry=null});
+                Save(state with{Through=latest,Tested=registration.Test,State="Paused",Retry=null,Attempts=0});
                 continue;
             }
-            if(state.Retry>now)continue;
+            if(state.State=="Paused" || state.Through<floor || state.Through>latest)
+            {
+                long resume=state.Through>latest ? (floor>0 ? floor : latest) : Math.Max(floor,state.Through);
+                Save(state with{Through=Math.Min(resume,latest),State="Ready",Retry=null,Attempts=0});
+            }
+            if(signing==null || state.Retry>now)continue;
             bool test=registration.Test!=state.Tested;
             bool expiring=!test && phone.Expires<=now.AddDays(7) && !state.ExpirySent;
             PushNotice? notice=null;
             long cursor=state.Through;
-            var count=files.History.Pending();
+            if(!test && !expiring && latest<=cursor)continue;
+            int count=pending??=files.History.Pending();
             if(test)notice=new("Family PC","Alerts are working on this phone.","devices","family-test",count);
             else if(opts.Quiet(local))continue;
             else if(expiring)notice=new("Renew this pairing","Pair again on the home network within seven days.","devices","family-pair",count);
@@ -184,6 +201,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
                 if(skipped>state.Through)Save(state with {Through=skipped});
             }
             if(notice==null)continue;
+            if(!files.LoadPolicy(device).Checks.Notifications || files.NotificationFloor()!=floor)return;
             if(Read(phone.Id)?.Id!=registration.Id || !phones.Active().Any(p=>p.Id==phone.Id))continue;
             HttpStatusCode code=HttpStatusCode.ServiceUnavailable;
             try
@@ -224,8 +242,10 @@ internal sealed class AlertWorker(Files files,Device device,LocalVault vault,ILo
             {
                 try
                 {
-                    if(key==null && files.LoadPolicy(device).Checks.Notifications)key=WebPush.Open(files,vault);
-                    if(key!=null)await delivery.Tick(key,client,DateTimeOffset.UtcNow,token);
+                    bool active=files.LoadPolicy(device).Checks.Notifications;
+                    if(active)key??=WebPush.Open(files,vault);
+                    else if(key!=null){key.Dispose();key=null;}
+                    await delivery.Tick(key,client,DateTimeOffset.UtcNow,token);
                 }
                 catch(Exception error) when(!token.IsCancellationRequested)
                 { log.LogWarning("Phone alerts need review ({Kind}).",error.GetType().Name); }

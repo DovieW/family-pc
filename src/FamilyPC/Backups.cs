@@ -193,6 +193,7 @@ internal sealed class Backups(Files files,LocalVault vault,Func<long>? freeBytes
             if(updated!=null)Files.Write(files.PolicyFile,updated);
             files.History.CheckIntegrity();
             _=files.LoadPolicy(device);
+            files.ResetNotifications();
             File.Delete(Journal);
         }
         finally{File.Delete(tmp);}

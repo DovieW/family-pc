@@ -90,9 +90,35 @@ internal static class AlertChecks
         await Tick(21);
         check(receiver.Received.Count==3,"expired subscriptions stop");
         broker.Save(phone.Id,new(address,opts),start.AddSeconds(22));
+        var control=new Control(device,files,new TestTime(start),false);
+        void Enable(bool enabled,bool import=false)
+        {
+            var policy=files.LoadPolicy(device);
+            var next=policy.Checks with {Notifications=enabled};
+            if(import)control.Import(FamilySettings.From(policy with{Computer=next}),policy.Revision);
+            else control.Apply("mia",new(policy.Revision,"computer",Computer:next));
+        }
+        Enable(false);
+        broker=new Alerts(files,device,phones);
+        files.History.Event("mia","requested","site","paused.example",start.AddSeconds(23));
+        await broker.Tick(null,http,start.AddSeconds(24),CancellationToken.None);
+        files.History.Event("mia","requested","site","still-paused.example",start.AddSeconds(25));
+        Enable(true);
+        files.History.Event("mia","requested","site","resumed.example",start.AddSeconds(26));
+        await Tick(27);
+        await Tick(28);
+        check(receiver.Received.Count==4 && receiver.Received.Last().Body.EndsWith("resumed.example"),
+            "worker reboot during pause skips muted notices and keeps the first new request");
+        Enable(false,true);
+        files.History.Event("mia","requested","time","",start.AddSeconds(29));
+        Enable(true,true);
+        broker=new Alerts(files,device,phones);
+        await Tick(30);
+        check(receiver.Received.Count==4,"imported alert switches work between worker polls");
         phones.Revoke(phone.Id);
-        files.History.Event("mia","requested","time","",start.AddSeconds(23));
-        await Tick(24);
-        check(receiver.Received.Count==3,"revoked phone never receives another alert");
+        files.History.Event("mia","requested","time","",start.AddSeconds(31));
+        await Tick(32);
+        check(receiver.Received.Count==4 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")),
+            "revoked phone never receives another alert and its delivery record is removed");
     }
 }

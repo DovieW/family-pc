@@ -159,6 +159,18 @@ public sealed class Files(string root)
     }
     public Usage LoadUsage() => History.Snapshot();
 
+    // A muted period can span worker restarts or both switches can happen
+    // inside one polling interval. Record the exact event boundary before
+    // re-enabling delivery. This is live state and never part of an export.
+    private string NotificationStart=>PathOf("control/notification-start.json");
+    public long NotificationFloor()=>File.Exists(NotificationStart)?Read<long>(NotificationStart):0;
+    public void ResetNotifications()=>Write(NotificationStart,History.NewestEvent());
+    public void SavePolicy(Policy previous,Policy next)
+    {
+        if(!previous.Checks.Notifications && next.Checks.Notifications)ResetNotifications();
+        Write(PolicyFile,next);
+    }
+
     private const int MaxStoreBytes = 1024 * 1024;
     public static T Read<T>(string path, JsonSerializerOptions? format = null)
     {

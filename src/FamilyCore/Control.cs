@@ -181,7 +181,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             var next = policy with { Revision = checked(policy.Revision + 1),
                 Computer = change.Action == "computer" ? change.Computer : policy.Computer };
             next.Validate(device);
-            Files.Write(files.PolicyFile, next);
+            files.SavePolicy(policy,next);
         }
     }
 
@@ -193,7 +193,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             files.CheckReady();
             var policy = files.LoadPolicy(device);
             if (policy.Revision != expectedRevision) throw new StalePolicyException();
-            Files.Write(files.PolicyFile, settings.Merge(policy,device));
+            files.SavePolicy(policy,settings.Merge(policy,device));
         }
     }
 
