@@ -1,6 +1,8 @@
 # Family PC
 
-Set rules for each child on a shared Windows PC. Parents can use the native Windows dashboard or an iPhone Home Screen app over home Wi-Fi. Children get **My time** and **My day** to check their access and ask for changes. The PC hosts the app, stores history in SQLite and applies the rules while the phone is offline.
+Set rules for each child on a shared Windows PC. Parents can use the native Windows dashboard or the iPhone Home Screen web app over home Wi-Fi. Children get **My time** and **My day** to check their access and ask for changes. The PC hosts the app, stores history in SQLite and applies the rules while the phone is offline.
+
+**Native iOS development is permanently deferred.** All iPhone features, tests and releases belong to the [Home Screen progressive web app (PWA)](docs/windows.md#pair-the-phone).
 
 [Browse all 147 screens](https://github.com/DovieW/family-pc/tree/preview/screens-0.7) · [Download the offline gallery](https://github.com/DovieW/family-pc/archive/refs/heads/preview/screens-0.7.zip) · [Try a fictional household](#try-it-without-installing)
 
