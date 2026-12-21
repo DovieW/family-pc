@@ -20,14 +20,16 @@ export function permissions(ui) {
     if(kind!=='time') {
       options.push(['custom','Custom minutes']);
       if(!recovery)options.push(['today','Until midnight']);
-      if(['site','app','internet','usb'].includes(kind))options.push(['permanent','Always allow']);
+      if(['site','app','internet','usb'].includes(kind))options.push(['permanent',kind==='site'?'Add to approved sites':'Always allow']);
     }
     for(const [value,label] of options)pick.append(new Option(label,value));
     pick.value=['time','usb'].includes(kind)?'15':'30';
     const minutes=custom.querySelector('input');
     pick.onchange=()=>{minutes.disabled=custom.hidden=pick.value!=='custom';};
     pick.onchange();
-    return {nodes:[el('label','','Allow for',pick),custom],read:()=>
+    const nodes=[el('label','','Allow for',pick),custom];
+    if(kind==='site')nodes.push(info('Choose a timer to give extra website time. Approved sites still have daily limits.'));
+    return {nodes,read:()=>
       ['today','permanent'].includes(pick.value)?{duration:pick.value}:
       {duration:'minutes',minutes:Number(pick.value==='custom'?minutes.value:pick.value)}};
   }

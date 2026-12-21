@@ -42,6 +42,8 @@ async page => {
       ensure((await snap()).includes('Approve for Noah?'),'inbox associated with wrong child');
       const allow=page.getByRole('combobox',{name:'Allow for'});
       ensure(await allow.inputValue()==='30','default site duration');
+      ensure(await allow.locator('option[value=permanent]').textContent()==='Add to approved sites' &&
+        (await sheet.innerText()).includes('Approved sites still have daily limits.'),'website exception omits daily limit notice');
       await allow.selectOption('custom');
       await page.getByLabel('Custom minutes').fill('23');
       await page.getByLabel('Reply to Noah (optional)').fill('Have fun with the exhibition');

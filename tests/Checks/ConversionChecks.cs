@@ -45,5 +45,26 @@ internal static class ConversionChecks
         Observe();
         check(db.After(cursor).Single(e=>e.Event=="expired").Target=="typing.com",
             "only the real temporary override expires after permanent approvals");
+
+        cursor=db.NewestEvent();
+        Change(new(0,"blockSite",Site:"ads.library.example"));
+        foreach(var (kind,target) in new[]{("app","blocks"),("internet","blocks"),("site","library.example"),
+            ("site","read.library.example"),("site","ads.library.example"),("site","learn.typing.com")})
+            Change(new(0,"grant",Mode:kind,Key:target,Minutes:10));
+        Observe();
+        Change(new(0,"revoke",Mode:"app",Key:"blocks"));
+        Change(new(0,"revoke",Mode:"site",Key:"library.example"));
+        Change(new(0,"revoke",Mode:"site",Key:"ads.library.example"));
+        Observe();
+        clock.Time=clock.Time.AddMinutes(10);
+        Observe();
+        var timers=db.After(cursor);
+        check(db.Timeline("mia",device.Zone()).Items.Count(e=>e.Event=="timer ended" &&
+            e.Note=="The saved rule still allows access.")==4 && timers.All(e=>e.Note==null) &&
+            timers.Count(e=>new AlertOptions().Notice(e,"Mia",0,clock.Time)!=null)==2,
+            "ending redundant app, internet and site timers keeps the saved allowance without a loss-of-access alert");
+        check(timers.Single(e=>e.Event=="revoked").Target=="ads.library.example" &&
+            timers.Single(e=>e.Event=="expired").Target=="learn.typing.com",
+            "an explicit block and an inherited site budget still produce real revocation and expiration notices");
     }
 }

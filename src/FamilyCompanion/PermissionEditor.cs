@@ -67,7 +67,7 @@ internal sealed class PermissionEditor : Form
         {
             Add("custom","Custom minutes");
             if(!recovery)Add("today","Until midnight");
-            if(mode is "site" or "app" or "internet" or "usb")Add("permanent","Always allow");
+            if(mode is "site" or "app" or "internet" or "usb")Add("permanent",mode=="site"?"Add to approved sites":"Always allow");
         }
         minutes.Maximum=recovery?60:1440;
         duration.SelectedIndex=mode is "time" or "usb"?0:1;
@@ -79,7 +79,7 @@ internal sealed class PermissionEditor : Form
             "internet"=>"Only a locally reviewed executable can receive internet access.",
             "app"=>"Internet access is a separate decision.",
             "hours"=>"Daily limits and manual pauses still apply.",
-            "site"=>"Enter a domain. Saved website rules return after a temporary approval.",
+            "site"=>"Choose a timer to give extra website time. Approved sites still have daily limits.",
             "usb"=>"Windows may require reconnecting the drive.",
             "time"=>"Extra time expires at midnight on the PC.",
             _=>"Use only while repairing the connection. The usual check returns within an hour."

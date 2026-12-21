@@ -136,9 +136,16 @@ public sealed partial class History
                 cmd.ExecuteNonQuery();
                 continue;
             }
-            bool permanent=!overlay && policy.Rules.TryGetValue(key.Child,out var rule) && rule.StandingAccess(key.Kind,key.Target);
-            Append(cmd,key.Child,expired?"expired":permanent?"made permanent":"revoked",key.Kind,key.Target,
-                expired?DateTimeOffset.FromUnixTimeSeconds(until):now);
+            bool allowed=policy.Rules.TryGetValue(key.Child,out var rule) && rule.StandingAccess(key.Kind,key.Target);
+            bool permanent=!overlay && allowed;
+            // An extra timer on an unrestricted app or approved site can
+            // end without changing access. A real time-limit override still
+            // ends, including a cap inherited from the parent domain.
+            bool unchanged=overlay && allowed && !(key.Kind=="site" &&
+                rule!.DomainLimits.Keys.Any(domain=>Rule.MatchesDomain(key.Target,domain)));
+            Append(cmd,key.Child,unchanged?"timer ended":expired?"expired":permanent?"made permanent":"revoked",
+                key.Kind,key.Target,expired?DateTimeOffset.FromUnixTimeSeconds(until):now,
+                unchanged?"The saved rule still allows access.":null);
             cmd.Parameters.Clear();
             cmd.CommandText="DELETE FROM permission_watch WHERE child=$c AND kind=$k AND target=$t";
             cmd.Parameters.AddWithValue("$c",key.Child);

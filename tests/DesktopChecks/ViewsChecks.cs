@@ -87,6 +87,9 @@ internal static class ViewsChecks
         {
             Show(reply);
             Expect(reply.Read(2).Minutes==30,"default site duration");
+            Expect(Find<ComboBox>(reply).Any(c=>c.Items.Contains("Add to approved sites")) &&
+                Find<Label>(reply).Any(l=>l.Text.Contains("Approved sites still have daily limits.")),
+                "site approvals explain that saved limits still apply");
             Find<ComboBox>(reply).Single(c=>c.AccessibleName=="Allow for").SelectedIndex=3;
             Find<NumericUpDown>(reply).Single().Value=45;
             Find<TextBox>(reply).Single(t=>t.AccessibleName=="Parent reply").Text="Enjoy the space exhibit";
