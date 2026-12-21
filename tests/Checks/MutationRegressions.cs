@@ -80,6 +80,18 @@ internal static class MutationRegressions
             events.Length==1 && events[0].Event=="extended",
             "observed "+string.Join(", ",events.Select(e=>e.Event)));
 
+        // All of the membership checks in Together() survived the first pass.
+        // The approval path requires every participant to have activity enabled.
+        var household=files.LoadPolicy(device) with {Family=Demo.Examples()};
+        var guest=household.Rules["noah"];
+        household.Rules["noah"]=guest with {Paused=false,Options=guest.Controls with {Activity=false}};
+        bool refused=false;
+        try {archive.Submit("mia","together","noah",start,zone:device.Zone(),latest:()=>household);}
+        catch(InvalidDataException){refused=true;}
+        var pending=archive.Requests("mia").Any(w=>w.Kind=="together" && w.Status=="pending");
+        Expect("MT-007  together requests exclude siblings whose activity tracking is off",
+            refused && !pending,$"refused {refused}, pending {pending}");
+
         if (failures.Count>0) throw new Exception(string.Join(Environment.NewLine,failures));
     }
 }
