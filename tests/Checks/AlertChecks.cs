@@ -157,10 +157,27 @@ internal static class AlertChecks
         broker.Save(phone.Id,new(address,opts with{QuietStart=null,QuietEnd=null}),start.AddSeconds(43190));
         await Tick(43200);
         check(receiver.Received.Count==5,"yesterday's time requests, reminders and cutoff do not resurface after quiet hours");
+        // The first five failures belong to yesterday's time request.
+        // A new website request is still entitled to its own delivery retries.
+        const string rollover="MT-006  a stale alert cannot spend the next request's retries";
+        const int late=86400+11*3600+53*60;
+        files.History.Event("mia","requested","time","",start.AddSeconds(late));
+        receiver.Status=HttpStatusCode.ServiceUnavailable;
+        foreach(int second in new[]{0,15,45,105,225})await Tick(late+second);
+        check(receiver.Received.Count==10,"the same time request has failed delivery five times before midnight");
+        files.History.Event("mia","requested","site","newday.example",start.AddSeconds(late+450));
+        await Tick(late+465);
+        receiver.Status=HttpStatusCode.Created;
+        broker=new Alerts(files,device,phones);
+        await Tick(late+480);
+        await Tick(late+481);
+        int attempts=receiver.Received.Count(n=>n.Body.EndsWith("newday.example"));
+        if(attempts!=2)throw new Exception(rollover+" (new notice attempted "+attempts+" time(s) instead of twice)");
+        check(true,rollover);
         phones.Revoke(phone.Id);
-        files.History.Event("mia","requested","time","",start.AddSeconds(33));
-        await Tick(34);
-        check(receiver.Received.Count==5 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")),
+        files.History.Event("mia","requested","time","",start.AddSeconds(late+482));
+        await Tick(late+483);
+        check(receiver.Received.Count==12 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")),
             "revoked phone never receives another alert and its delivery record is removed");
     }
 }
