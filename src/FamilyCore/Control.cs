@@ -90,10 +90,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 var answers = (rule.Answers ?? []).OrderByDescending(kv => kv.Value.At).Take(31).ToDictionary();
                 answers[request.Id] = new(accept ? request.Kind == "install" ? "adult needed" : "approved" : "declined", now, note);
                 rule = rule with { Answers = answers };
-                // A pending 15-minute request may predate a permanent grant.
-                // Record the answer without shortening access an adult already allowed.
-                bool alreadyAllowed = request.Kind == "usb" && !rule.BlockStorage;
-                change = accept && !alreadyAllowed ? request.Approval(change.Revision,change.Duration,change.Minutes) : new(change.Revision,"manual");
+                change = accept ? request.Approval(change.Revision,change.Duration,change.Minutes) : new(change.Revision,"manual");
             }
             var blocked = rule.BlockedSites ?? [];
             var apps = new Dictionary<string,int>(rule.Apps ?? []);
@@ -154,6 +151,8 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                 "schedule" => rule with { School = change.School ?? throw invalid, Weekend = change.Weekend ?? throw invalid },
                 "app" => rule with { Apps = apps },
                 "manual" when answering => rule,
+                // A temporary request may predate permanent storage access.
+                // Preserve that allowance for direct actions and old approvals.
                 "usb" when change.Minutes is >=1 and <=1440 || change.Duration=="today" =>
                     !rule.BlockStorage ? rule : rule with { AllowStorageUntil=Grant.Expiration(now,zone,change.Duration,change.Minutes) },
                 "usb" when change.Paused.HasValue => rule with { BlockStorage=change.Paused.Value, AllowStorageUntil=null },
