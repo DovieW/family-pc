@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 
 namespace FamilyPC;
 
 public sealed record AlertOptions(bool Detailed=true,bool Requests=true,bool Reminders=true,bool Decisions=false,
-    bool Expirations=true,bool Health=true,bool Blocked=false,string? QuietStart=null,string? QuietEnd=null,bool Programs=false)
+    bool Expirations=true,bool Health=true,bool Blocked=false,string? QuietStart=null,string? QuietEnd=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Programs=false)
 {
     private static TimeOnly Parse(string? value)=>TimeOnly.ParseExact(value??"","HH:mm",CultureInfo.InvariantCulture);
     public void Validate()
@@ -69,21 +71,46 @@ public sealed record AlertChoice(PushAddress? Address,AlertOptions Options);
 internal sealed record Registration(string Id,PushAddress Address,AlertOptions Options,long From,DateTimeOffset Since,
     string? Test=null);
 internal sealed record Delivery(string Id,long Through,string State="Ready",DateTimeOffset? At=null,
-    DateTimeOffset? Retry=null,int Attempts=0,string? Tested=null,bool Expired=false,bool ExpirySent=false,string? RetryTag=null);
+    DateTimeOffset? Retry=null,int Attempts=0,string? Tested=null,bool Expired=false,bool ExpirySent=false,[property:JsonIgnore] string? RetryTag=null);
 internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo=false)
 {
     private readonly object gate=new();
     private string AddressFile(string id)=>files.PathOf("control/alerts-"+id+".json");
     private string StatusFile(string id)=>files.PathOf("reports/alerts-"+id+".json");
+    // 0.5 reads both of the files above with strict JSON. Keep optional
+    // extensions outside those records, scoped to a particular subscription.
+    private string ProgramFile(string phone)=>files.PathOf("control/program-notices-"+phone+".json");
+    private string RetryFile(string phone)=>files.PathOf("reports/notice-attempt-"+phone+".json");
+    private sealed record Attempt(string Id,long Through,int Attempts,DateTimeOffset? Retry,string Tag);
+    private static T? Optional<T>(string path) where T:class
+    {
+        if(!File.Exists(path))return null;
+        try{return Files.Read<T>(path);}
+        catch(FileNotFoundException){return null;}
+    }
     private Registration? Read(string id)
     {
         Guard.That(Guid.TryParseExact(id,"N",out _),"Choose a paired phone.");
-        return File.Exists(AddressFile(id))?Files.Read<Registration>(AddressFile(id)):null;
+        var value=Optional<Registration>(AddressFile(id));
+        return value!=null && Optional<string>(ProgramFile(id))==value.Id?
+            value with {Options=value.Options with {Programs=true}}:value;
+    }
+    private void Store(string phone,Registration value)
+    {
+        // Stop an old opt-in first. A new opt-in takes effect only after
+        // its registration and all other preferences are in place.
+        if(!value.Options.Programs)File.Delete(ProgramFile(phone));
+        Files.Write(AddressFile(phone),value with {Options=value.Options with {Programs=false}});
+        if(value.Options.Programs)Files.Write(ProgramFile(phone),value.Id);
     }
     private Delivery State(string phone,Registration registration)
     {
-        var status=File.Exists(StatusFile(phone))?Files.Read<Delivery>(StatusFile(phone)):null;
-        return status?.Id==registration.Id?status:new(registration.Id,registration.From);
+        var status=Optional<Delivery>(StatusFile(phone));
+        if(status?.Id!=registration.Id)return new(registration.Id,registration.From);
+        if(status.Attempts>0 && Optional<Attempt>(RetryFile(phone)) is {} attempt &&
+            attempt.Id==status.Id && attempt.Through==status.Through && attempt.Attempts==status.Attempts &&
+            attempt.Retry==status.Retry)return status with {RetryTag=attempt.Tag};
+        return status;
     }
 
     internal object Status(string phone)
@@ -102,7 +129,11 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
     }
     public void Remove(string phone)
     {
-        if(Guid.TryParseExact(phone,"N",out _))lock(gate)File.Delete(AddressFile(phone));
+        if(Guid.TryParseExact(phone,"N",out _))lock(gate)
+        {
+            File.Delete(AddressFile(phone));
+            File.Delete(ProgramFile(phone));
+        }
     }
 
     public void Save(string phone,AlertChoice choice,DateTimeOffset now)
@@ -128,7 +159,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
             }
             // Options belong to the same subscription. Preserve the queue cursor,
             // backoff and pending test when the phone hasn't rotated its keys.
-            Files.Write(AddressFile(phone),existing!=null?existing with {Options=choice.Options}:
+            Store(phone,existing!=null?existing with {Options=choice.Options}:
                 new Registration(Guid.NewGuid().ToString("N"),choice.Address,choice.Options,files.History.NewestEvent(),now));
         }
     }
@@ -139,7 +170,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
             var record=Read(phone)??throw new InvalidDataException("Turn on alerts for this phone first.");
             Guard.That(files.LoadPolicy(device).Checks.Notifications,"Phone alerts are off.");
             Guard.That(!State(phone,record).Expired,"Reopen Phone alerts and enable a new subscription.");
-            Files.Write(AddressFile(phone),record with {Test=Guid.NewGuid().ToString("N")});
+            Store(phone,record with {Test=Guid.NewGuid().ToString("N")});
         }
     }
 
@@ -161,7 +192,10 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
         {
             var id=Path.GetFileNameWithoutExtension(file)["alerts-".Length..];
             if(Guid.TryParseExact(id,"N",out _) && (!paired.Any(p=>p.Id==id) || !File.Exists(AddressFile(id))))
+            {
                 File.Delete(file);
+                File.Delete(RetryFile(id));
+            }
         }
         long? newest=null;
         long floor=files.NotificationFloor();
@@ -176,7 +210,10 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
             void Save(Delivery next)
             {
                 if(state==next)return;
+                if(next.RetryTag is {} tag)
+                    Files.Write(RetryFile(phone.Id),new Attempt(next.Id,next.Through,next.Attempts,next.Retry,tag));
                 Files.Write(StatusFile(phone.Id),next);
+                if(next.RetryTag==null)File.Delete(RetryFile(phone.Id));
                 state=next;
             }
             if(state.Expired)continue;
@@ -233,7 +270,7 @@ internal sealed class Alerts(Files files,Device device,Pairings phones,bool demo
                 Save(state with{Through=cursor,At=now,Retry=null,Attempts=0,RetryTag=null,State="Accepted by push service",
                     Tested=registration.Test,ExpirySent=state.ExpirySent||expiring});
             else if(code is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-                Save(state with{Expired=true,At=now,State="Subscription expired. Subscribe again."});
+                Save(state with{Expired=true,At=now,Retry=null,Attempts=0,RetryTag=null,State="Subscription expired. Subscribe again."});
             else
             {
                 // The previous event may since have expired or become muted.

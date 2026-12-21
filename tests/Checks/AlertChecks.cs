@@ -7,6 +7,13 @@ using Microsoft.AspNetCore.WebUtilities;
 
 internal static class AlertChecks
 {
+    // Mirror the 0.5 on-disk types. Its reader rejects unknown properties.
+    private sealed record Options05(bool Detailed,bool Requests,bool Reminders,bool Decisions,bool Expirations,
+        bool Health,bool Blocked,string? QuietStart,string? QuietEnd);
+    private sealed record Address05(string Id,PushAddress Address,Options05 Options,long From,DateTimeOffset Since,string? Test);
+    private sealed record Delivery05(string Id,long Through,string State,DateTimeOffset? At,DateTimeOffset? Retry,
+        int Attempts,string? Tested,bool Expired,bool ExpirySent);
+
     private sealed class TestProvider(ECDiffieHellman recipient,byte[] secret):HttpMessageHandler
     {
         internal List<PushNotice> Received {get;}=[];
@@ -77,8 +84,15 @@ internal static class AlertChecks
         receiver.Status=HttpStatusCode.Created;
         await Tick(10);
         check(receiver.Received.Count==1,"retry held until backoff expires");
-        broker.Save(phone.Id,new(address,opts with{Blocked=true}),start.AddSeconds(11));
+        broker.Save(phone.Id,new(address,opts with{Blocked=true,Programs=true}),start.AddSeconds(11));
         broker=new Alerts(files,device,phones);
+        var original=Files.Read<Address05>(files.PathOf("control/alerts-"+phone.Id+".json"));
+        var waiting=Files.Read<Delivery05>(files.PathOf("reports/alerts-"+phone.Id+".json"));
+        check(original.Id==waiting.Id && original.Options.Blocked && waiting.Attempts==1 &&
+            waiting.Retry==start.AddSeconds(16),"a rollback can read the paired address, updated settings and retry deadline");
+        bool Programs()=>JsonSerializer.SerializeToElement(broker.Status(phone.Id),Files.Json)
+            .GetProperty("options").Deserialize<AlertOptions>(Files.Json)!.Programs;
+        check(Programs(),"program alerts survive a restart without changing the older registration format");
         await Tick(13);
         check(receiver.Received.Count==1,"editing alerts on the same phone preserves its retry deadline");
         await Tick(16);
@@ -86,6 +100,8 @@ internal static class AlertChecks
         check(receiver.Received.Count==2 && receiver.Received.Last().Body=="Mia · Website · lesson.example",
             "editing phone options and restarting preserves a queued notification without duplicate delivery");
         broker.Test(phone.Id);
+        check(Programs() && Files.Read<Address05>(files.PathOf("control/alerts-"+phone.Id+".json")).Test!=null,
+            "a phone test keeps both program notifications and the rollback subscription");
         receiver.Status=HttpStatusCode.Gone;
         await Tick(19);
         files.History.Event("mia","requested","time","",start.AddSeconds(20));
@@ -110,6 +126,7 @@ internal static class AlertChecks
         receiver.Status=HttpStatusCode.Created;
         broker.Save(phone.Id,new(address,opts),start.AddSeconds(22));
         check(Subscribed(),"a fresh endpoint can restore delivery after expiry");
+        check(!Programs(),"a replacement subscription starts with its own program preference");
         var control=new Control(device,files,new TestTime(start),false);
         void Enable(bool enabled,bool import=false)
         {
@@ -163,7 +180,14 @@ internal static class AlertChecks
         const int late=86400+11*3600+53*60;
         files.History.Event("mia","requested","time","",start.AddSeconds(late));
         receiver.Status=HttpStatusCode.ServiceUnavailable;
-        foreach(int second in new[]{0,15,45,105,225})await Tick(late+second);
+        foreach(int second in new[]{0,15,45,105,225})
+        {
+            broker=new Alerts(files,device,phones);
+            await Tick(late+second);
+        }
+        var delayed=Files.Read<Delivery05>(files.PathOf("reports/alerts-"+phone.Id+".json"));
+        check(delayed.Attempts==5 && delayed.Retry==start.AddSeconds(late+465),
+            "restarting between failures remembers the individual alert and its exponential backoff");
         check(receiver.Received.Count==10,"the same time request has failed delivery five times before midnight");
         files.History.Event("mia","requested","site","newday.example",start.AddSeconds(late+450));
         await Tick(late+465);
@@ -174,10 +198,14 @@ internal static class AlertChecks
         int attempts=receiver.Received.Count(n=>n.Body.EndsWith("newday.example"));
         if(attempts!=2)throw new Exception(rollover+" (new notice attempted "+attempts+" time(s) instead of twice)");
         check(true,rollover);
+        check(!File.Exists(files.PathOf("reports/notice-attempt-"+phone.Id+".json")),
+            "successful delivery clears the separate retry identity");
+        broker.Save(phone.Id,new(address,opts with{Programs=true}),start.AddSeconds(late+481));
         phones.Revoke(phone.Id);
         files.History.Event("mia","requested","time","",start.AddSeconds(late+482));
         await Tick(late+483);
-        check(receiver.Received.Count==12 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")),
+        check(receiver.Received.Count==12 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")) &&
+            !File.Exists(files.PathOf("control/program-notices-"+phone.Id+".json")),
             "revoked phone never receives another alert and its delivery record is removed");
     }
 }
