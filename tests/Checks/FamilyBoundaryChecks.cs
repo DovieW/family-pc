@@ -39,6 +39,11 @@ internal static class FamilyBoundaryChecks
         var noGroup=policy with {Family=policy.Plan with {Pools=[policy.Plan.Pools[0]]}};
         Reject(()=>history.Submit("mia","together","noah",now,latest:()=>noGroup),"ordinary caps do not authorize group requests");
 
+        history.Weekly("mia",day.AddDays(3),now.AddDays(3));
+        var alert=history.NewestEvent();
+        check(history.WeeklyEvent(device,alert)==("mia",day.AddDays(-1)) &&
+            history.WeeklyEvent(device with {Children=[device.Children[1]]},alert)==null &&
+            history.ProgramEvent(device,alert)==null,"a weekly link requires a known child and resolves the previous Sunday");
         var ledger=new DayLedger(day);
         Evaluation Rules(Policy p,string host)=>BudgetEngine.Evaluate(p,"mia",now,zone,ledger,_=>new([],[]),"chrome",host);
         var cut=Rules(policy,"play.games.example");

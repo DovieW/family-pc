@@ -213,13 +213,25 @@ internal static class AlertChecks
         check(true,rollover);
         check(!File.Exists(files.PathOf("reports/notice-attempt-"+phone.Id+".json")),
             "successful delivery clears the separate retry identity");
-        broker.Save(phone.Id,new(address,opts with{Programs=true}),start.AddSeconds(late+481));
+        var afterMidnight=start.AddSeconds(late+481);
+        broker.Save(phone.Id,new(address,new AlertOptions(Programs:true,Digest:true)),afterMidnight);
+        foreach(var kind in new[]{"profile","category","together"})
+            files.History.Event("mia","requested",kind,"",start.AddSeconds(late+419));
+        files.History.Event("mia","digest","week","",afterMidnight);
+        await Tick(late+482);
+        check(receiver.Received.Count==12,"skip expired requests and a weekly alert after a child has turned digests off");
+        Files.Write(files.PolicyFile,files.LoadPolicy(device) with {Family=Demo.Examples()});
+        files.History.Event("noah","digest","week","",afterMidnight);
+        await Tick(late+483);
+        check(receiver.Received.Count==13 && receiver.Received.Last().Route=="digest/"+files.History.NewestEvent(),
+            "deliver the opted-in weekly notification for an enabled profile");
         // The cleanup delay uses a real file timestamp. Pin it to the simulation.
         File.SetLastWriteTimeUtc(files.PathOf("control/alerts-"+phone.Id+".json"),start.AddSeconds(late).UtcDateTime);
         phones.Revoke(phone.Id);
         files.History.Event("mia","requested","time","",start.AddSeconds(late+482));
         await Tick(late+483);
-        check(receiver.Received.Count==12 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")) &&
+        check(receiver.Received.Count==13 && !File.Exists(files.PathOf("reports/alerts-"+phone.Id+".json")) &&
+            !File.Exists(files.PathOf("control/digest-notices-"+phone.Id+".json")) &&
             !File.Exists(files.PathOf("control/program-notices-"+phone.Id+".json")),
             "revoked phone never receives another alert and its delivery record is removed");
     }
