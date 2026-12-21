@@ -33,6 +33,8 @@ internal static class ViewsChecks
         var rule=policy.Rules[child.Id];
         var now=DateTimeOffset.UtcNow;
         var today=DateOnly.FromDateTime(now.DateTime);
+        policy.Rules[child.Id]=rule=rule with {Grants=[new("site","library.example",now.AddMinutes(25))]};
+        Files.Write(files.PolicyFile,policy);
         var usage=files.LoadUsage() with {Updated=now};
         files.History.Save(usage,[],today);
         using(var parent=new AdminPanel(files))
@@ -48,6 +50,26 @@ internal static class ViewsChecks
                 if(i==5)Expect(Find<ListView>(parent).Any(v=>v.Visible && v.Items.Count>=5),"program inventory");
             }
             tabs.SelectedIndex=0;
+            void Preview(string action,string shot)
+            {
+                bool taken=false;
+                parent.BeginInvoke(()=>
+                {
+                    var modal=Application.OpenForms.Cast<Form>().Single(f=>f.Modal);
+                    modal.PerformLayout();
+                    modal.Refresh();
+                    capture(modal,shot);
+                    taken=true;
+                    modal.DialogResult=DialogResult.Cancel;
+                });
+                Hit(parent,action);
+                Expect(taken,action+" dialog");
+            }
+            Preview("Temporary access","current-access");
+            Preview("Protection","protection");
+            Preview("Live View","sharing");
+            Preview("Default hours","hours");
+            Preview("Give access","grant");
             parent.Size=parent.MinimumSize;
             Application.DoEvents();
             capture(parent,"admin-compact");
@@ -118,6 +140,9 @@ internal static class ViewsChecks
         Show(kids);
         kids.Display(view);
         Application.DoEvents();capture(kids,"my-time");
+        Hit(kids,"View pending");
+        Expect(Find<ChildList>(kids).Single(l=>l.AccessibleName=="My requests").SelectedIndex==0,"pending time request");
+        capture(kids,"pending-time");
         Hit(kids,"Internet for an app");
         capture(kids,"ask-internet");
         string? sent=null;

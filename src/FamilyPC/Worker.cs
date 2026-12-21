@@ -178,6 +178,8 @@ public sealed class Worker(Device device, Files files, CompanionLink link, Acces
                 Problem("chrome",previous?.Chrome,recovery.Extension);
                 Problem("programs",previous?.Launch,applied.Launch);
                 Problem("internet",previous?.Internet,applied.Internet);
+                Problem("browser",previous?.Websites,readings[child.Id].Coverage!.Websites);
+                Problem("storage",previous?.Storage,readings[child.Id].Coverage!.Storage);
             }
             access.Submit([..intents],policy.Checks.Inventory);
             if (usage.Revision != policy.Revision || now - usage.Updated >= TimeSpan.FromSeconds(15) ||

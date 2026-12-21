@@ -269,6 +269,12 @@ internal sealed partial class AdminPanel : Form
             string sync = !fresh ? "No recent worker report" : usage.Revision==revision ? "Worker current" : "Waiting for worker";
             state.Text = (device.Enforce ? "Enforcement enabled" : "Preview only") + "   ·   " + sync;
             int warnings = fresh ? usage.Health?.Values.Count(v=>v.StartsWith("Check ·",StringComparison.Ordinal)) ?? 0 : 0;
+            var problems=new List<(string Child,string Control,string Detail)>();
+            if(fresh && usage.Revision==revision)
+                foreach(var child in device.Children)
+                    foreach(var item in usage.Now.GetValueOrDefault(child.Id)?.Coverage?.Issues()??[])
+                        problems.Add((child.Name,item.Key,item.Value));
+            warnings+=problems.Count;
             tabs.Pages[6].Text = warnings>0 ? $"PC health ({warnings})" : "PC health";
             if (warnings>0) state.Text += $"   ·   {warnings} health {(warnings==1 ? "alert" : "alerts")}";
             pause.Text=selected.Paused ? "Resume":"Pause";
@@ -339,13 +345,15 @@ internal sealed partial class AdminPanel : Form
                 if (fresh && usage.Health!=null)
                     foreach(var item in usage.Health.Where(p=>p.Value.StartsWith("Check ·",StringComparison.Ordinal)))
                         Add(item.Key,item.Value);
+                foreach(var problem in problems)
+                    Add(problem.Child+" · "+problem.Control,"Check · "+problem.Detail);
                 Add("Dashboard","https://"+device.Host+":8443");
                 Add("Worker",sync);
                 Add("Browser rules",fresh ? active?.Web ?? "Unknown":"Stale");
                 Add("Storage policy",fresh ? active?.Storage ?? "Unknown":"Stale");
                 Add("App companion",!options.Activity ? "Activity tracking off" :
                     fresh && active?.Companion==true ? "Reporting":"No current connection");
-                if(fresh && active?.Coverage is {} coverage)
+                if(fresh && usage.Revision==revision && active?.Coverage is {} coverage)
                 {
                     Add("Launch controls",coverage.Launch.State+" · "+coverage.Launch.Detail);
                     Add("Internet controls",coverage.Internet.State+" · "+coverage.Internet.Detail);

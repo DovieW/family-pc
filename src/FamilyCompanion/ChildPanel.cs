@@ -28,6 +28,8 @@ internal sealed partial class ChildPanel : Form
     private ChildOptions options = ChildOptions.Defaults;
     private bool ready, showingRequests;
     private int kind;
+    private Wish[] awaiting=[];
+    private string? pendingId;
     private string shareMode = "off";
     private SharePrompt? sharing;
     internal bool ShareReady => shareMode == "signin" && sharing is { Visible:true, Permit:not null };
@@ -136,6 +138,7 @@ internal sealed partial class ChildPanel : Form
         Wide(ask,6);
         Wide(feedback,7);
         ask.Click+=(_,_)=>Submit();
+        target.TextChanged+=(_,_)=>ShowPending();
         target.KeyDown+=(_,e)=>{ if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Submit();} };
 
         for(int i=0;i<displays.Length;i++) screenChoice.Items.Add($"Display {i+1}" + (displays[i].Primary ? " · Main" : ""));
@@ -214,17 +217,45 @@ internal sealed partial class ChildPanel : Form
         target.PlaceholderText=kind switch {1=>"Website, like example.org",2=>"App name, like mspaint",5=>"App name, like chrome",_=>"Program name"};
         hint.Text = !ready ? "Connecting to the PC…" : !ask.Enabled ? "New requests are off." :
             kind==0 ? "Add 15 minutes to today’s time." : "Use a removable drive for 15 minutes.";
+        ShowPending();
         if (focus)
         {
             feedback.Text="";
             if (typed) target.Focus();
         }
     }
+    private void ShowPending()
+    {
+        string choice=kinds[kind];
+        string? key=target.Text.Trim();
+        if(choice is "time" or "usb")key="";
+        else if(key.Length>0)
+        {
+            try
+            {
+                if(choice=="site")key=Guard.Domain(key);
+                if(choice is "app" or "internet")key=Guard.App(key);
+            }
+            catch(InvalidDataException){key=null;}
+        }
+        pendingId=ask.Enabled ? awaiting.FirstOrDefault(w=>w.Kind==choice && w.Target==key)?.Id : null;
+        ask.Text=pendingId==null?"Send request":"View pending request";
+        if(pendingId!=null && choice is "time" or "usb")hint.Text="You already asked. Check for a reply.";
+        else if(ask.Enabled && choice is "time" or "usb")
+            hint.Text=choice=="time" ? "Add 15 minutes to today’s time." : "Use a removable drive for 15 minutes.";
+    }
     private void Submit()
     {
         if (!ready || !options.CanAsk(kinds[kind])) return;
         if (target.Visible && string.IsNullOrWhiteSpace(target.Text)) { Feedback("Enter a domain or program name."); target.Focus(); return; }
         ShowRequests(true);
+        if(pendingId!=null)
+        {
+            for(int i=0;i<wishes.Items.Count;i++)
+                if(wishes.Items[i] is ChildRow row && row.Key==pendingId){wishes.SelectedIndex=i;break;}
+            Feedback("Your request is waiting for a reply.");
+            return;
+        }
         Feedback("Sending…");
         Send?.Invoke(kinds[kind],target.Text);
     }
@@ -384,7 +415,9 @@ internal sealed partial class ChildPanel : Form
             w.Status!="approved",w.Updated.AddMinutes(15))).ToList();
         if (requests.Count==0) requests.Add(new("empty","message","No requests yet","Your replies will appear here.",""));
         wishes.ShowRows(requests);
-        int count=view.Requests.Count(w=>w.Status=="pending");
+        awaiting=[..view.Requests.Where(w=>w.Status=="pending")];
+        ShowPending();
+        int count=awaiting.Length;
         string label=count>0 ? $"My requests ({count})" : "My requests";
         if (requestsTab.Text!=label) requestsTab.Text=label;
         UpdateReminder();

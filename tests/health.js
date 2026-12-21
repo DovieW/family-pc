@@ -28,7 +28,13 @@ async demoPage => {
     warning=false;
     await page.evaluate(()=>window.dispatchEvent(new Event('online')));
     await status('PC online');
-    return 'Health-only changes raise and clear a PC alert without changing any child activity';
+    data.children[1].issues={'Internet controls':'Check which applications can go online.'};
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await status('1 PC alert');
+    await page.getByRole('button',{name:'1 PC alert'}).click();
+    await page.getByRole('button',{name:/Noah · Internet controls/}).click({timeout:4000});
+    await page.getByText('Noah’s protection',{exact:true}).waitFor({timeout:4000});
+    return 'Health changes and a different child’s protection problems raise actionable alerts';
   } finally {
     await context.close();
   }

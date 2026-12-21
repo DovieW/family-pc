@@ -28,6 +28,8 @@ internal static class CalendarChecks
             rule.At(start.DateTime.AddHours(4),0).Reason=="available" && rule.At(start.DateTime.AddHours(14),0).Reason=="available",
             "weekly overrides support disjoint windows, exact close and end of day");
         check(rule.NextHours(start.DateTime)!.EndsWith("13:00") && rule.Day(day.AddDays(1)).Minutes==90,"next window and weekday fallback");
+        check(rule.NextHours(start.DateTime,0)==rule.NextHours(start.Date.AddHours(23.5),0) &&
+            rule.NextHours(start.DateTime,0)!.EndsWith("07:00"),"a used-up daily limit skips later windows today");
         Invalid(()=>Save(new(0,"calendar",Key:"2026-02-31",Day:new(0,[]))),"invalid holiday");
         Invalid(()=>Save(new(0,"calendar",Key:"Monday",Day:new(90,[new("07:00","10:00"),new("09:30","14:00")]))),"overlap");
         Save(new(0,"calendar",Key:"2026-12-21",Day:new(55,[])));

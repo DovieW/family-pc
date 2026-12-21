@@ -11,7 +11,7 @@ async page => {
       window.chrome??={};
       const flags = new URL(location.href).searchParams;
       const profile={name:'Mia',remaining:4560,reason:'available',webMode:'approved',approved:['typing.com','math.example'],
-        blocked:['games.example'],requests:[],enforce:true};
+        blocked:['games.example'],requests:[],enforce:true,reporting:{level:'full',required:true,media:true}};
       const tab=flags.has('restricted')?'chrome://settings':'https://science.example/lesson/2?q=private#test';
       window.sent=[];
       window.queries=0;
@@ -56,6 +56,7 @@ async page => {
     await go('');
     ensure(await field.inputValue()==='science.example','suggestion omitted or wrong');
     ensure(JSON.stringify(await page.evaluate(()=>window.sent))===JSON.stringify([{action:'status',value:null}]),'unrequested URL sent');
+    ensure((await snap()).includes('URLs, page titles and time'),'reporting disclosure missing');
     await shot('ask');
     await hit('Ask to open this site');
     ensure((await snap()).includes('Request sent.'),'send confirmation missing');

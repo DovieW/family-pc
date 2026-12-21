@@ -4,6 +4,13 @@ internal static class RecoveryChecks
     internal static void Run(Action<bool,string> check)
     {
         var start=DateTimeOffset.Parse("2026-12-21T12:00:00Z");
+        var ok=Protection.Applied("applied");
+        var issue=Protection.Missing("conflict");
+        var coverage=new Coverage(ok,ok,issue,issue,ok,issue,"reading.example",true);
+        check(coverage.Issues().Keys.SequenceEqual(["Windows launch rules","Internet controls","USB storage"]) &&
+            coverage.Visible(new(Activity:false)) is {Domain:null,Playing:false} &&
+            coverage.Visible(new(WebHistory:true)) is {Domain:"reading.example",Playing:true},
+            "parent alerts include every unavailable control and instantly honor visibility switches");
         var state=new Recovery();
         Rule rule=new(new(15,"08:00","18:00"),new(15,"08:00","18:00"),[],
             Options:new(InternetControl:true,RequireChrome:true));

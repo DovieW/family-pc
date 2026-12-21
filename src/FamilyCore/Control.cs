@@ -215,10 +215,11 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
             var local = TimeZoneInfo.ConvertTime(now, zone);
             var today = DateOnly.FromDateTime(local.DateTime);
             var fresh = demo || (now - usage.Updated).TotalSeconds is >= -5 and <= 35;
+            var applied = demo || (fresh && policy.Revision == usage.Revision);
             return new
             {
                 device.Name, device.TimeZone, device.Enforce, demo, local, health = fresh ? usage.Health : null,
-                policy.Revision, computer = policy.Checks, fresh, applied = demo || (fresh && policy.Revision == usage.Revision),
+                policy.Revision, computer = policy.Checks, fresh, applied,
                 updated = demo ? now : usage.Updated == DateTimeOffset.MinValue ? (DateTimeOffset?)null : usage.Updated,
                 children = device.Children.Select(c =>
                 {
@@ -227,11 +228,17 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
                     var decision = rule.At(local.DateTime, used, now);
                     var reading = fresh ? usage.Now.GetValueOrDefault(c.Id) : null;
                     if (demo && decision.Reason != "available") reading = new Reading("locked", "preview");
-                    if (!rule.Controls.Activity && reading?.App != null) reading = reading with { App=null };
+                    if(reading!=null)reading=reading with
+                    {
+                        App=rule.Controls.Activity?reading.App:null,
+                        Coverage=applied?reading.Coverage?.Visible(rule.Controls):null,
+                        Warning=applied?reading.Warning:null
+                    };
                     return new
                     {
+                        issues=reading?.Coverage?.Issues(),
                         c.Id, c.Name, rule.School, rule.Weekend, rule.Sites, rule.Paused,
-                        schedule=rule.Calendar, nextHours=rule.NextHours(local.DateTime), grants=rule.Active(now),
+                        schedule=rule.Calendar, nextHours=rule.NextHours(local.DateTime,decision.Remaining), grants=rule.Active(now),
                         internetApps=rule.Network, siteLimits=rule.DomainLimits, rule.ShareMode, options = rule.Controls,
                         requests = files.History.Requests(c.Id, rule.Answers),
                         storageBlocked = rule.StorageBlocked(now), rule.AllowStorageUntil,

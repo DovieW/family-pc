@@ -513,6 +513,12 @@ function devices() {
   const health = el('section','card',el('h2','','PC health'));
   health.append(row('devices','PC options','Health checks and automatic updates',()=>preferences(true)));
   health.append(row('activity','Health history','Recent problems and recoveries',activityLog.healthLog));
+  for(const person of data.children)
+    for(const [label,detail] of Object.entries(person.issues ?? {})) {
+      const issue=row('devices',person.name+' · '+label,detail,()=>access.coverage(person));
+      issue.classList.add('checkWarning');
+      health.append(issue);
+    }
   const checks = Object.entries(data.health ?? {}).sort((a,b)=>Number(needsReview(b[1]))-Number(needsReview(a[1])));
   for (const [label,value] of checks) {
     const item = row('devices',label,value);
@@ -534,7 +540,8 @@ function render() {
   const focused = document.activeElement;
   const focusIndex = [...document.querySelectorAll('main button')].indexOf(focused);
   const status = $('#status');
-  const alerts = Object.values(data.health ?? {}).filter(needsReview).length;
+  const alerts = Object.values(data.health ?? {}).filter(needsReview).length+
+    data.children.reduce((total,c)=>total+Object.keys(c.issues??{}).length,0);
   status.dataset.stale = String(!data.fresh || offline || alerts > 0);
   status.textContent = offline ? 'Offline' : data.demo ? 'Local demo' : !data.fresh ? 'No report'
     : alerts ? alerts + (alerts === 1 ? ' PC alert' : ' PC alerts') : 'PC online';
@@ -545,6 +552,8 @@ function render() {
   if (child.reading?.state === 'active' && !child.reading.companion && child.options?.activity!==false)
     warnings.push('The app companion is offline. App limits and app names are unavailable.');
   if (child.reading?.warning) warnings.push(child.reading.warning);
+  const attention=Object.keys(child.issues ?? {}).filter(name=>!['USB storage','Browser policy','Child dashboard'].includes(name));
+  if(attention.length)warnings.push('Check '+attention.join(', ')+' in Devices.');
   if (['conflict','error'].includes(child.reading?.storage)) warnings.push('Removable storage rules need review.');
   if (['error','conflict','retained'].includes(child.reading?.web)) warnings.push('Review browser rules in Devices.');
   $('#notice').textContent = warnings.join(' ');

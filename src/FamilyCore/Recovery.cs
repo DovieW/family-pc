@@ -10,7 +10,30 @@ public sealed record Protection(string State,string Detail)
 }
 
 public sealed record Coverage(Protection Companion,Protection Chrome,Protection Launch,Protection Internet,
-    Protection Websites,Protection Storage,string? Domain=null,bool Playing=false);
+    Protection Websites,Protection Storage,string? Domain=null,bool Playing=false)
+{
+    public Dictionary<string,string> Issues()
+    {
+        var issues=new Dictionary<string,string>();
+        void Add(string name,Protection current)
+        {
+            if(current.State=="unavailable")issues[name]=current.Detail;
+        }
+        Add("Child dashboard",Companion);
+        Add("Chrome reporting",Chrome);
+        Add("Windows launch rules",Launch);
+        Add("Internet controls",Internet);
+        Add("Browser policy",Websites);
+        Add("USB storage",Storage);
+        return issues;
+    }
+
+    public Coverage Visible(ChildOptions options) => this with
+    {
+        Domain=options.Activity && options.WebHistory ? Domain : null,
+        Playing=options.Activity && options.Accounting=="playback" && Playing
+    };
+}
 
 public sealed record RecoveryActions(bool Restart,bool Lock,bool PauseChrome,Protection ChildApp,Protection Extension);
 

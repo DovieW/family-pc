@@ -22,7 +22,8 @@ async page => {
       ensure(await page.locator('body').evaluate(el=>el.scrollWidth<=innerWidth+2),'page overflow '+name+' '+width);
       if(await sheet.isVisible())ensure(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'dialog overflow '+name+' '+width);
     }
-    await page.screenshot({path:'artifacts/screenshots/v2/'+name+'.png',animations:'disabled'});
+    await page.waitForFunction(()=>!document.querySelector('#toast')?.textContent,null,{timeout:6000});
+    await page.screenshot({path:'artifacts/screenshots/v2/'+name+'.png',animations:'disabled',caret:'hide'});
   };
   try {
     await page.goto(new URL(page.url()).origin+'/#today');

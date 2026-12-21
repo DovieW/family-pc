@@ -94,12 +94,13 @@ public sealed partial record Rule
 
     // Only a change in hours can be predicted here. Manual pauses and daily
     // exhaustion are displayed separately from the next scheduled opening.
-    public string? NextHours(DateTime local)
+    public string? NextHours(DateTime local,int? remaining=null)
     {
         if (!Controls.Hours) return null;
         var today=DateOnly.FromDateTime(local);
         for (int offset=0; offset<=373; offset++)
         {
+            if(offset==0 && remaining==0 && Controls.Activity && Controls.DailyLimit)continue;
             var date=today.AddDays(offset);
             var day=Day(date);
             if (Controls.Activity && Controls.DailyLimit && day.Minutes==0 && (date!=BonusDate || BonusMinutes==0)) continue;

@@ -79,7 +79,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         var panel = message.Panel ? new ChildView(child.Name, device.Enforce, decision.Reason, limits.Remaining,
             decision.Plan.Start, decision.Plan.End, rule.WebMode, rule.Sites, rule.BlockedSites ?? [],
             rule.Apps ?? [], rule.StorageBlocked(now), limits.Restricted.ToArray(), files.History.Requests(child.Id,rule.Answers),decision.Budget,rule.Controls,
-            rule.NextHours(local),rule.Active(now),rule.Network,rule.DomainLimits,
+            rule.NextHours(local,decision.Remaining),rule.Active(now),rule.Network,rule.DomainLimits,
             message.Before!=null?files.History.Timeline(child.Id,zone,before:message.Before,requestsOnly:true,size:25):null,
             rule.Day(day).Describe(),rule.AllowStorageUntil>now?rule.AllowStorageUntil:null,
             rule.Apps?.Count>0?files.History.Day(child.Id,day).Apps.ToDictionary(x=>x.App,x=>x.Seconds):null,

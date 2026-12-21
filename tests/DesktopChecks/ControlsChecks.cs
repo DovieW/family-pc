@@ -130,6 +130,13 @@ internal static class ControlsChecks
         Check(sent==1,"a ready reminder sends once");
         child.Display(example with { Options=new ChildOptions(Reminders:false) });
         Check(!remind.Enabled,"reminders can be disabled separately");
+        Button("Website").PerformClick();
+        var target=Find<TextBox>(child).Single(t=>t.AccessibleName=="Site or program name");
+        target.Text="BOOKS.example";
+        Button("View pending").PerformClick();
+        Check(sent==1 && inbox.SelectedIndex==0,"a duplicate request opens the existing request without resending");
+        child.Display(example with {Requests=[request with {Status="approved"}]});
+        Check(Button("Send request").Enabled,"a new request becomes available after a decision");
         Console.WriteLine("PASS Windows controls, narrow layout, saved settings, child actions and reminder cooldown");
     }
 }
