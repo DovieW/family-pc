@@ -1,11 +1,22 @@
 name: Desktop build and isolated UI tests
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      soakMinutes:
+        description: Additional real-time Windows dashboard exercise in minutes
+        type: choice
+        required: false
+        default: '0'
+        options:
+          - '0'
+          - '15'
+          - '60'
 permissions:
   contents: read
 jobs:
   test:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.soakMinutes == '60' && 80 || inputs.soakMinutes == '15' && 35 || 15 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,3 +49,8 @@ jobs:
           .\tests\Policy.Tests.ps1
           .\tests\Update.Tests.ps1
           .\tests\Chrome.Tests.ps1
+      - name: Measure native Windows dashboard resources in real time
+        if: ${{ inputs.soakMinutes == '15' || inputs.soakMinutes == '60' }}
+        env:
+          MINUTES: ${{ inputs.soakMinutes }}
+        run: dotnet run --project tests/DesktopChecks -c Release --no-build -- --soak-minutes $env:MINUTES
