@@ -28,8 +28,6 @@ jobs:
         run: python -B tests/check-docs.py
       - name: Validate filtering rules with the Windows SDK and an aborted transaction
         run: dotnet run --project tests/Checks -c Release --no-build -- --wfp-rehearsal
-      - name: Exercise the local database with a simulated day
-        run: dotnet run --project tests/Checks -c Release --no-build -- --endurance 24
       - run: node --test tests/notice.test.mjs tests/chrome/domain.test.mjs tests/chrome/reporter.test.mjs tests/chrome/budget.test.mjs
       - run: dotnet run --project tests/DesktopChecks -c Release --no-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -50,6 +48,12 @@ jobs:
           .\tests\AppLocker.Tests.ps1
           .\tests\Update.Tests.ps1
           .\tests\Chrome.Tests.ps1
+      - name: Open the unsigned Windows package in a temporary loopback demo
+        env:
+          PYTHONUTF8: '1'
+        run: python -B tests/package-demo.py
+      - name: Exercise the local database with a simulated day
+        run: dotnet run --project tests/Checks -c Release --no-build -- --endurance 24
       - name: Measure native Windows dashboard resources in real time
         if: ${{ inputs.soakMinutes == '15' || inputs.soakMinutes == '60' }}
         env:

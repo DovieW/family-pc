@@ -16,6 +16,8 @@ On Windows use `dotnet run --project tests/DesktopChecks -c Release --no-build`.
 
 The Windows workflow also runs `tests/AppLocker.Tests.ps1` in Windows PowerShell. The [offline evaluator](https://learn.microsoft.com/en-us/powershell/module/applocker/test-applockerpolicy?view=windowsserver2025-ps) reads three generated XML policies against the same local account to test enrollment, a reviewed program block and an unrestricted account. No policy is applied and no sample is executed. This complements the template checks in `tests/Policy.Tests.ps1` and the separate, authorized on-device pilot.
 
+On the isolated Windows runner, `python -B tests/package-demo.py` builds and verifies a fresh self-contained test ZIP, starts its `FamilyPC.exe showcase` on loopback and checks every served public asset against the offline worker. It opens a fictional shared software change and verifies an edit through the packaged dashboard. No Windows service or browser policy is installed.
+
 ## Browser behavior
 
 Start `dotnet run --project src/FamilyPC -c Release --no-build -- demo 5094` in a separate console. Use an isolated Playwright CLI profile with installed browsers. Run the following in a POSIX shell.

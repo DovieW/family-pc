@@ -19,7 +19,7 @@ Invoke-Dotnet restore --locked-mode
 Invoke-Dotnet build -c Release --no-restore
 Invoke-Dotnet run --project tests/Checks -c Release --no-build
 Invoke-Dotnet publish src/FamilyPC -r win-x64 -c Release --self-contained '-p:DebugType=None' '--no-restore' -o "$release/app"
-Invoke-Dotnet publish src/FamilyCompanion -r win-x64 -c Release --self-contained '-p:DebugType=None' -o "$release/app"
+Invoke-Dotnet publish src/FamilyCompanion -r win-x64 -c Release --self-contained '-p:DebugType=None' '--no-restore' -o "$release/app"
 Copy-Item 'docs/windows.md' $release
 Copy-Item 'docs/chrome.md' $release
 Copy-Item 'docs/settings.md' $release
