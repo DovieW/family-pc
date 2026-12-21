@@ -47,6 +47,7 @@ jobs:
             if ($issues.Count) { throw $issues }
           }
           .\tests\Policy.Tests.ps1
+          .\tests\AppLocker.Tests.ps1
           .\tests\Update.Tests.ps1
           .\tests\Chrome.Tests.ps1
       - name: Measure native Windows dashboard resources in real time

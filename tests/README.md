@@ -14,6 +14,8 @@ The first two commands simulate a day and 31 days respectively. They advance a t
 
 On Windows use `dotnet run --project tests/DesktopChecks -c Release --no-build`. It exercises the native dashboards, renders synthetic frames and saves PNGs under `screens/`. A manual desktop workflow run can add 15 or 60 minutes of real-time resource sampling in a disposable Windows runner with synthetic screens and a temporary database. The default run skips this extra step. The optional `-- --soak-minutes 1440` runs the desktop exercise for a real day on an available test machine. This is distinct from an accelerated simulation. For a separate Linux latency check, use `python3 -B tests/measure.py <demo-process-id>` against a dedicated local demo or showcase. It reads 6,000 synthetic dashboard responses and reports median and p95 latency, resident memory and descriptor counts.
 
+The Windows workflow also runs `tests/AppLocker.Tests.ps1` in Windows PowerShell. The [offline evaluator](https://learn.microsoft.com/en-us/powershell/module/applocker/test-applockerpolicy?view=windowsserver2025-ps) reads three generated XML policies against the same local account to test enrollment, a reviewed program block and an unrestricted account. No policy is applied and no sample is executed. This complements the template checks in `tests/Policy.Tests.ps1` and the separate, authorized on-device pilot.
+
 ## Browser behavior
 
 Start `dotnet run --project src/FamilyPC -c Release --no-build -- demo 5094` in a separate console. Use an isolated Playwright CLI profile with installed browsers. Run the following in a POSIX shell.
