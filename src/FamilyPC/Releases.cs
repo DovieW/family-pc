@@ -79,8 +79,9 @@ public sealed record ReleaseInfo(int Schema, string Product, string Repository, 
                 "Private files cannot be included in a release.");
         }
         Guard.That(new[]{"app/FamilyPC.exe","app/FamilyPC.dll","app/FamilyCompanion.exe","app/FamilyCompanion.dll",
-            "app/wwwroot/index.html","app/wwwroot/manifest.webmanifest","Release.ps1","Common.ps1","Update.ps1",
-            "Refresh-Maintenance.ps1"}.All(names.Contains),
+            "Release.ps1","Common.ps1","Update.ps1","Refresh-Maintenance.ps1","Policy.ps1",
+            "Application-Control.ps1","Backup.ps1"}.All(names.Contains) &&
+            WebShell.Assets.All(asset=>names.Contains("app/wwwroot/"+asset)),
             "Incomplete release.");
     }
     public void Extract(string file, string folder)

@@ -37,15 +37,29 @@ public sealed partial class History(string path)
         using var transaction = db.BeginTransaction();
         using var cmd = db.CreateCommand();
         cmd.Transaction = transaction;
+        // The old worker reads "live" with strict JSON field validation.
+        // Keep new coverage in a separate singleton. SQLite clears the extra
+        // row on any legacy overwrite, even after an interrupted activation.
+        var live=current with {Now=current.Now.ToDictionary(p=>p.Key,p=>p.Value with {Coverage=null})};
+        var coverage=current.Now.Where(p=>p.Value.Coverage!=null).ToDictionary(p=>p.Key,p=>p.Value.Coverage);
         cmd.CommandText = RequestTables + BrowsingSchema + """
             CREATE TABLE IF NOT EXISTS live (id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS live_coverage (id INTEGER PRIMARY KEY CHECK(id=1), details TEXT NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS clear_coverage AFTER INSERT ON live BEGIN
+                DELETE FROM live_coverage;
+            END;
+            CREATE TRIGGER IF NOT EXISTS clear_updated_coverage AFTER UPDATE ON live BEGIN
+                DELETE FROM live_coverage;
+            END;
             CREATE TABLE IF NOT EXISTS activity (
                 child TEXT NOT NULL, day TEXT NOT NULL, hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),
                 app TEXT NOT NULL, seconds INTEGER NOT NULL CHECK(seconds>0),
                 PRIMARY KEY (child, day, hour, app)) WITHOUT ROWID;
             INSERT OR REPLACE INTO live VALUES (1, $snapshot);
+            INSERT INTO live_coverage VALUES (1, $details);
             """;
-        cmd.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(current, Files.Json));
+        cmd.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(live, Files.Json));
+        cmd.Parameters.AddWithValue("$details", JsonSerializer.Serialize(coverage, Files.Json));
         cmd.ExecuteNonQuery();
         cmd.Parameters.Clear();
         MigrateHistory(cmd);
@@ -76,9 +90,17 @@ public sealed partial class History(string path)
         if (!File.Exists(path)) return Usage.Empty();
         using var db = Open(false);
         using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT snapshot FROM live WHERE id=1";
-        var value = (string?)cmd.ExecuteScalar();
-        return value == null ? Usage.Empty() : JsonSerializer.Deserialize<Usage>(value, Files.Json)!;
+        cmd.CommandText="SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_coverage'";
+        cmd.CommandText=cmd.ExecuteScalar()==null ? "SELECT snapshot,NULL FROM live WHERE id=1" :
+            "SELECT snapshot,details FROM live LEFT JOIN live_coverage USING(id) WHERE live.id=1";
+        using var reader=cmd.ExecuteReader();
+        if(!reader.Read())return Usage.Empty();
+        var usage=JsonSerializer.Deserialize<Usage>(reader.GetString(0),Files.Json)!;
+        if(!reader.IsDBNull(1))
+            foreach(var (child,coverage) in JsonSerializer.Deserialize<Dictionary<string,Coverage>>(reader.GetString(1),Files.Json)!)
+                if(usage.Now.TryGetValue(child,out var status))
+                    usage.Now[child]=status with {Coverage=coverage};
+        return usage;
     }
 
     public DateOnly FirstDay(string id, DateOnly fallback)

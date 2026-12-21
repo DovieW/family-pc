@@ -71,6 +71,12 @@ public static class Dashboard
                 return;
             }
             if (!req.Path.StartsWithSegments("/api")) { await next(); return; }
+            if(!demo && files.Activating)
+            {
+                res.StatusCode=503;
+                res.Headers.RetryAfter="5";
+                return;
+            }
             if (req.Headers["Sec-Fetch-Site"] == "cross-site" || req.Headers["X-Family-PC"] != "1" || (req.Method != "GET" &&
                 (!req.HasJsonContentType() || req.Headers.Origin != origin)))
             {

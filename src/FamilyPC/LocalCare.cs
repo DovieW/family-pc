@@ -73,6 +73,12 @@ internal sealed class LocalCare(Files files,Device device,LocalVault vault,ILogg
         switch(args)
         {
             case [_,_,"list"]: result=backups.List();break;
+            case [_,_,"before-update"]:
+                root.CheckReady();
+                if(!root.LoadPolicy(root.LoadDevice()).Checks.Backups)
+                    result=new{state="Disabled by parent"};
+                else result=backups.Create(DateTimeOffset.UtcNow);
+                break;
             case [_,_,"create"]: result=backups.Create(DateTimeOffset.UtcNow);break;
             case [_,_,"verify",var id]:result=backups.Verify(id);break;
             case [_,_,"restore",var name,var scope,"--replace-history"] when scope is "history" or "history-and-settings":

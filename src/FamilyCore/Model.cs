@@ -92,7 +92,8 @@ public sealed record Policy(int Revision, Dictionary<string, Rule> Rules, Comput
 }
 
 public sealed record Reading(string State, string Web, string? Warning = null, string? App = null, bool Companion = false,
-    string Storage = "pending", bool ShareReady = false, Coverage? Coverage=null);
+    string Storage = "pending", bool ShareReady = false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Coverage? Coverage=null);
 public sealed record Usage(DateTimeOffset Updated, int Revision, Dictionary<string, Reading> Now,
     Dictionary<string, Dictionary<DateOnly, int>> Days, Dictionary<string,string>? Health = null)
 {
@@ -140,6 +141,8 @@ public sealed class Files(string root)
         RespectRequiredConstructorParameters = true
     };
     public string PathOf(string file) => Path.Combine(root, file);
+    public bool Activating => File.Exists(PathOf("activation.json"));
+    public void CheckReady() => Guard.That(!Activating,"Family PC is updating. Check the latest settings and try again.");
     public string PolicyFile => PathOf("control/policy.json");
     public History History { get; } = new(Path.Combine(root, "reports", "family.db"));
     public Device LoadDevice()

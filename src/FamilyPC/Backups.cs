@@ -93,6 +93,7 @@ internal sealed class Backups(Files files,LocalVault vault)
             var device=files.LoadDevice();
             var policy=files.LoadPolicy(device);
             files.History.CopyTo(tmp);
+            new History(tmp).PrepareCopy(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,device.Zone()).Date));
             Guard.That(files.LoadPolicy(device).Revision==policy.Revision,"Rules changed while backing up. Try again.");
             var info=new BackupInfo(id,now,new FileInfo(tmp).Length,policy.Revision);
             var header=new SnapshotHeader(info,FamilySettings.From(policy),device.Children.ToDictionary(c=>c.Id,c=>c.Sid));

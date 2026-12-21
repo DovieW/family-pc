@@ -65,7 +65,8 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
         {
             try
             {
-                if (!rule.Controls.CanAsk(message.Kind)) feedback = "Your family turned off this kind of request.";
+                if(files.Activating) feedback="Updating Family PC. Please try again in a moment.";
+                else if (!rule.Controls.CanAsk(message.Kind)) feedback = "Your family turned off this kind of request.";
                 else if (message.Kind == "remind" && !files.History.Requests(child.Id,rule.Answers)
                     .Any(w => w.Id == message.Value && w.Status == "pending" && rule.Controls.CanAsk(w.Kind)))
                     feedback = "Select a pending request you can remind a parent about.";
@@ -133,7 +134,7 @@ public sealed class CompanionLink(Device device, Files files, ILogger<CompanionL
                 {
                     // A popup must never refresh the PC companion heartbeat or
                     // replace its foreground app or screen-sharing permission.
-                    if (!rules.TryGetValue(child.Id, out var status)) continue;
+                    if (files.Activating || !rules.TryGetValue(child.Id, out var status)) continue;
                     var now=DateTimeOffset.UtcNow;
                     bool foreground=console.GetValueOrDefault(child.Id) && Recent(child.Id,now).App=="chrome";
                     var answer = ChromeRequests.Handle(buffer.AsSpan(1,count-2), files.History, child,

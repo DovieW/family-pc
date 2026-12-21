@@ -83,14 +83,15 @@ internal static class ReleaseTests
         server.Redirect=true;
         try { await feed.Latest(default); throw new Exception("Unexpected redirect followed"); }
         catch(InvalidDataException) { check(true,"third-party release redirect refused"); }
-        static void Inspect(string? extra)
+        static void Inspect(string? extra,string? omit=null)
         {
             using var file=new MemoryStream();
             using (var zip=new ZipArchive(file,ZipArchiveMode.Create,true))
             {
                 foreach(var name in new[]{"app/FamilyPC.exe","app/FamilyPC.dll","app/FamilyCompanion.exe","app/FamilyCompanion.dll",
-                    "app/wwwroot/index.html","app/wwwroot/manifest.webmanifest","Common.ps1","Release.ps1","Update.ps1","Refresh-Maintenance.ps1"})
-                    zip.CreateEntry(name);
+                    "Common.ps1","Release.ps1","Update.ps1","Refresh-Maintenance.ps1","Policy.ps1","Application-Control.ps1","Backup.ps1"}
+                    .Concat(WebShell.Assets.Select(asset=>"app/wwwroot/"+asset)))
+                    if(name!=omit)zip.CreateEntry(name);
                 if (extra!=null) zip.CreateEntry(extra);
             }
             file.Position=0;
@@ -98,6 +99,8 @@ internal static class ReleaseTests
             ReleaseInfo.Inspect(reader);
         }
         Inspect(null);
+        foreach(var omitted in new[]{"app/wwwroot/live.js","app/wwwroot/alerts.js","Application-Control.ps1","Policy.ps1"})
+            check(Refused(()=>Inspect(null,omitted)),"incomplete update rejected before activation");
         foreach (var bad in new[]{"app/../escape","app/FamilyPC.EXE","app/control/policy.json","app/household.pfx","app/b:stream","/outside"})
             check(Refused(()=>Inspect(bad)),"archive entry constraints");
     }

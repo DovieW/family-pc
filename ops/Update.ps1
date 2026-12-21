@@ -38,6 +38,18 @@ try {
         $seen = [version](Get-Content "$root\update-floor.json" -Encoding UTF8 -Raw | ConvertFrom-Json).version
         if ($seen -gt [version]$from.ToString(3)) { $floor = $seen }
     }
+    # The incoming program verifies a local encrypted snapshot before an
+    # upgrade. On rollback, use the current program to read the current schema.
+    $reader = if ($Rollback) { $previous } else { $next }
+    try {
+        Invoke-FamilyNative "$reader\FamilyPC.exe" @('backup',$root,'before-update')
+    } catch {
+        if (-not $Rollback) {
+            Confirm-FamilyPCRelease $next
+            Remove-Item -LiteralPath $next -Recurse -Force
+        }
+        throw
+    }
     if ($Automatic) {
         # Check again after staging, under the same lock used for SSH updates.
         if ([version]$to.ToString(3) -le [version]$floor.ToString(3)) { throw 'Release already installed or held.' }

@@ -72,6 +72,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
         lock (gate)
         {
             using var writer = new FileStream(files.PathOf("control/revision.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            files.CheckReady();
             var policy = files.LoadPolicy(device);
             if (policy.Revision != change.Revision) throw new StalePolicyException();
             if (!policy.Rules.TryGetValue(id, out var rule)) throw new InvalidDataException("Unknown profile.");
@@ -189,6 +190,7 @@ public sealed class Control(Device device, Files files, TimeProvider clock, bool
         lock (gate)
         {
             using var writer = new FileStream(files.PathOf("control/revision.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            files.CheckReady();
             var policy = files.LoadPolicy(device);
             if (policy.Revision != expectedRevision) throw new StalePolicyException();
             Files.Write(files.PolicyFile, settings.Merge(policy,device));

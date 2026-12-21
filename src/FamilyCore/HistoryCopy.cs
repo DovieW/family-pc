@@ -13,6 +13,23 @@ public sealed partial class History
         source.BackupDatabase(target);
     }
 
+    // Only call on the private copy, before encrypting. Upgrade old databases
+    // there so a verification failure leaves the original bytes untouched.
+    public void PrepareCopy(DateOnly today)
+    {
+        using(var db=Open(false))
+        using(var cmd=db.CreateCommand())
+        {
+            cmd.CommandText="PRAGMA user_version";
+            var version=Convert.ToInt32(cmd.ExecuteScalar());
+            if(version==2)return;
+            Guard.That(version is 0 or 1,"Use a newer program for this database.");
+            cmd.CommandText="SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('live','activity','requests')";
+            Guard.That(Convert.ToInt32(cmd.ExecuteScalar())==3,"Missing legacy history tables.");
+        }
+        Save(Snapshot(),[],today);
+    }
+
     public void CheckIntegrity()
     {
         using var db=Open(false);
