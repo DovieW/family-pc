@@ -66,6 +66,7 @@ static class Mutations
         ("AdminAccount.cs","flags&Locked","flags&Disabled"),
         ("Model.cs","if(!previous.Checks.Notifications && next.Checks.Notifications)","if(false)"),
         ("Alerts.cs","state.Through<floor","false"),
+        ("Alerts.cs","!State(paired.Id,prior).Expired","true"),
         ("Alerts.cs","state.Retry>now","false"),
         ("Alerts.cs","state.Expired)continue","false)continue"),
         ("Alerts.cs","if(!enabled)","if(false)"),

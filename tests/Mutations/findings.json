@@ -34,5 +34,14 @@
     "resolution": "Record one extension while access remains continuous and update the watched deadline atomically.",
     "red": "660a57b65184329874bb004528a19b78b0c5d579",
     "green": "682db738b9016e924f9106e8a85a20da4e0cc688"
+  },
+  {
+    "id": "MT-005",
+    "found": "2026-12-21",
+    "survivor": "Alerts.cs — replacing state.Through<floor with false left an imported alert setting test green because the reused phone address had already expired.",
+    "failure": "After the delivery service returned HTTP 410, the web app resubmitted the dead address and the dashboard reported this phone as subscribed again.",
+    "resolution": "Reject known expired addresses on the PC and replace the stale browser subscription when a parent turns alerts back on.",
+    "red": "2b01b0ba5f491a2e1f686086d44c0969e2c3f522",
+    "green": "6573de325d7004070209be79d9fb3eee422795e4"
   }
 ]

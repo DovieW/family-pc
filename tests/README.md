@@ -20,14 +20,14 @@ Start `dotnet run --project src/FamilyPC -c Release --no-build -- demo 5094` in 
 
 ```sh
 playwright-cli -s=family-demo open http://127.0.0.1:5094 --browser=chromium
-for suite in controls browser pwa viewer health
+for suite in controls browser pwa viewer health alerts
 do
     playwright-cli -s=family-demo run-code --filename="tests/$suite.js"
 done
 playwright-cli -s=family-demo close
 ```
 
-Review each result for an error. The fixtures exercise actual interface controls with fictional data. For the request popup and packaged bridge, follow the [Chrome fixture instructions](../docs/chrome.md#test-the-popup-without-installing-it). Neither registers a real extension or uses a real Windows account.
+Review each result for an error. The fixtures exercise actual interface controls with fictional data. The alerts check simulates the browser’s push subscription and the dashboard’s response. It verifies renewal, editing and opt-out without using the network for delivery. For the request popup and packaged bridge, follow the [Chrome fixture instructions](../docs/chrome.md#test-the-popup-without-installing-it). Neither registers a real extension or uses a real Windows account.
 
 ## Assemble the screenshot gallery
 
