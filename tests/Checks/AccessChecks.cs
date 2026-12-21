@@ -25,6 +25,14 @@ internal static class AccessChecks
         var paused=AccessIntent.For(d,r,new(60,[]),true).Resolve(catalog);
         check(paused.Internet.Allowed is [game] && paused.Launch.Blocked.Length==0,
             "reporter loss affects Chrome internet only");
+        // Independent expected values from Microsoft's fwpmu.h, also checked
+        // against the installed SDK and the live filtering API on Windows CI.
+        check(InternetRule.V4==new Guid("c38d57d1-05a7-4c33-904f-7fbceee60e82") &&
+            InternetRule.V6==new Guid("4a72393b-319f-44bc-84c3-ba54dcb3b6b4"),
+            "WFP connect layer IDs match the Microsoft SDK");
+        check(InternetRule.AppId==new Guid("d78e1e87-8644-4ea5-9437-d809ecefc971") &&
+            InternetRule.UserId==new Guid("af043a0a-b34d-4f86-979c-c90371af6e66"),
+            "WFP condition IDs match the Microsoft SDK");
         var rules=InternetRule.Plan([blocked.Internet,paused.Internet]).ToArray();
         foreach(var layer in new[]{InternetRule.V4,InternetRule.V6})
         {

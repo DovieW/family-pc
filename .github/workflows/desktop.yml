@@ -15,6 +15,8 @@ jobs:
       - run: dotnet run --project tests/Checks -c Release --no-build
       - name: Verify documented settings, examples and local links
         run: python -B tests/check-docs.py
+      - name: Validate filtering rules with the Windows SDK and an aborted transaction
+        run: dotnet run --project tests/Checks -c Release --no-build -- --wfp-rehearsal
       - name: Exercise the local database with a simulated day
         run: dotnet run --project tests/Checks -c Release --no-build -- --endurance 24
       - run: node --test tests/chrome/domain.test.mjs tests/chrome/reporter.test.mjs

@@ -2,6 +2,13 @@ using FamilyPC;
 using System.Text.Json;
 using PrivacyAction = FamilyPC.ChromePrivacy.Action;
 
+if(args is ["--wfp-rehearsal"])
+{
+    if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
+    WindowsNetworkChecks.Run();
+    return;
+}
+
 if (args is ["--endurance",var hours])
 {
     Endurance.Run(int.Parse(hours,System.Globalization.CultureInfo.InvariantCulture));
